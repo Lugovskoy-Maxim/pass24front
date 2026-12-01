@@ -987,7 +987,9 @@ function Setup({
   const [rooms, setRooms] = useState<{ id: number; title: string }[]>([]);
   const [onlinePayment, setOnlinePayment] = useState<KioskPaymentSetup>();
   const [roomId, setRoomId] = useState(0);
-  const [busy, setBusy] = useState(false);
+  const [action, setAction] = useState<'bind' | 'revoke' | null>(null);
+  const [confirmRevoke, setConfirmRevoke] = useState(false);
+  const busy = action !== null;
   const [error, setError] = useState('');
   const [catalogStatus, setCatalogStatus] = useState<
     'loading' | 'loaded' | 'failed'
@@ -1030,7 +1032,7 @@ function Setup({
   }, [session.token, boundRoomId, catalogAttempt]);
   async function save(reset = false) {
     if (busy) return;
-    setBusy(true);
+    setAction(reset ? 'revoke' : 'bind');
     setError('');
     try {
       if (reset) {
@@ -1043,7 +1045,7 @@ function Setup({
     } catch (e) {
       if (active.current) setError(getErrorMessage(e));
     } finally {
-      if (active.current) setBusy(false);
+      if (active.current) setAction(null);
     }
   }
   const paymentSetupMessage = {
@@ -1111,20 +1113,47 @@ function Setup({
       {catalogStatus === 'loaded' && rooms.length > 0 && (
         <button
           className="btn btn-primary"
-          disabled={busy || !roomId}
+          disabled={busy || confirmRevoke || !roomId || roomId === boundRoomId}
           onClick={() => void save()}
         >
-          {busy ? 'Сохранение…' : 'Привязать планшет'}
+          {action === 'bind'
+            ? 'Привязываем…'
+            : roomId === boundRoomId
+              ? 'Планшет уже привязан'
+              : 'Привязать планшет'}
         </button>
       )}
-      {deviceToken && (
+      {deviceToken && !confirmRevoke && (
         <button
           className="btn btn-secondary"
           disabled={busy}
-          onClick={() => void save(true)}
+          onClick={() => setConfirmRevoke(true)}
         >
           Отозвать доступ планшета
         </button>
+      )}
+      {confirmRevoke && (
+        <div className="kiosk-stack">
+          <p role="status">
+            После отзыва планшет перестанет показывать расписание. Для
+            восстановления понадобится повторная привязка.
+          </p>
+          <button
+            autoFocus
+            className="btn btn-secondary"
+            disabled={busy}
+            onClick={() => setConfirmRevoke(false)}
+          >
+            Отмена
+          </button>
+          <button
+            className="btn btn-secondary"
+            disabled={busy}
+            onClick={() => void save(true)}
+          >
+            {action === 'revoke' ? 'Отзываем…' : 'Подтвердить отзыв доступа'}
+          </button>
+        </div>
       )}
       {catalogStatus === 'loaded' && onlinePayment && (
         <details className="kiosk-payment-diagnostic">

@@ -22,7 +22,7 @@ export function RatingForm({
 }) {
   const base = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:4000/api';
   const url = base + '/quality-rating/' + encodeURIComponent(token);
-  const [rating, setRating] = useState<Rating>(demo ? { title: 'Заявка №1842 · Настройка доступа в офис', closed: false } : undefined);
+  const [rating, setRating] = useState<Rating | undefined>(demo ? { title: 'Заявка №1842 · Настройка доступа в офис', closed: false } : undefined);
   const [score, setScore] = useState(0);
   const [comment, setComment] = useState('');
   const [pending, setPending] = useState(false);
