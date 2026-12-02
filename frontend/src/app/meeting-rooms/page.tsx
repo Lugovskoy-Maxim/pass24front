@@ -1,14 +1,20 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BookingPayerFields,
+  validBookingPayer,
+} from '@/components/BookingPayerFields';
 import { ProtectedLayout } from '@/components/ProtectedLayout';
 import { useAuth } from '@/lib/auth';
 import { getErrorMessage, getErrorStatus } from '@/lib/api';
 import {
   BookingContext,
   BookingDraft,
+  BookingPayer,
   BookingQuote,
   officeBookings,
   officeMoney,
+  validBookingEmail,
 } from '@/lib/office-services';
 const timeLabel = (n: number) =>
   `${Math.floor(n / 60)
@@ -29,6 +35,9 @@ export default function MeetingRoomsPage() {
   const [start, setStart] = useState(-1);
   const [end, setEnd] = useState(-1);
   const [useHours, setUseHours] = useState(false);
+  const [email, setEmail] = useState('');
+  const [payer, setPayer] = useState<BookingPayer>();
+  const [contactName, setContactName] = useState('');
   const [comment, setComment] = useState('');
   const [quote, setQuote] = useState<BookingQuote | null>(null);
   const [quoteKey, setQuoteKey] = useState('');
@@ -106,13 +115,28 @@ export default function MeetingRoomsPage() {
     ++quoteRequest.current;
     setQuote(null);
     setCommandKey(crypto.randomUUID());
-  }, [start, end, useHours, comment, officeId, roomId, date]);
+  }, [
+    start,
+    end,
+    useHours,
+    comment,
+    email,
+    contactName,
+    payer,
+    officeId,
+    roomId,
+    date,
+  ]);
   const selectedRoom = context?.rooms.find((r) => r.id === roomId);
   const hoursAllowed =
     context?.canSpendHours &&
     (!selectedRoom?.office_service ||
       selectedRoom.office_service.mode === 'quota');
   const step = selectedRoom?.config.slot_step_min || 30;
+  const needsEmail = context?.bookingContact?.hasEmail === false;
+  const needsName = context?.bookingContact?.hasName === false;
+  const contactValid =
+    (!needsEmail || validBookingEmail(email)) && validBookingPayer(payer);
   const draft: BookingDraft = {
     officeId,
     roomId,
@@ -127,6 +151,8 @@ export default function MeetingRoomsPage() {
         : 0,
     paymentMethod: 'cash',
     comment,
+    email: needsEmail ? email.trim() || undefined : undefined,
+    contactName: needsName ? contactName.trim() || undefined : undefined,
   };
   const draftKey = JSON.stringify(draft);
   const currentDraft = useRef(draftKey);
@@ -165,8 +191,8 @@ export default function MeetingRoomsPage() {
     }
   }
   async function reserve() {
-    if (!currentQuote || !valid || busy) return;
-    const bookedDraft = draft;
+    if (!currentQuote || !valid || !contactValid || busy) return;
+    const bookedDraft = { ...draft, payer };
     setBusy(true);
     setError('');
     try {
@@ -181,6 +207,7 @@ export default function MeetingRoomsPage() {
         `Бронирование ${result.booking.number || result.booking.id} создано: ${result.booking.status_label}`,
       );
       setQuote(null);
+      setPayer(undefined);
       setStart(-1);
       setEnd(-1);
       const [nextSlots, nextContext] = await Promise.all([
@@ -361,6 +388,39 @@ export default function MeetingRoomsPage() {
                   мин)
                 </label>
               )}
+            {needsEmail && (
+              <label className="block text-sm">
+                Электронная почта для бронирования
+                <input
+                  className="input mt-1"
+                  type="email"
+                  autoComplete="email"
+                  required
+                  maxLength={191}
+                  value={email}
+                  disabled={busy}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </label>
+            )}
+            {needsName && (
+              <label className="block text-sm">
+                Имя для бронирования
+                <input
+                  className="input mt-1"
+                  autoComplete="name"
+                  maxLength={191}
+                  value={contactName}
+                  disabled={busy}
+                  onChange={(e) => setContactName(e.target.value)}
+                />
+              </label>
+            )}
+            <BookingPayerFields
+              payer={payer}
+              onChange={setPayer}
+              disabled={busy}
+            />
             <label className="block text-sm">
               Комментарий
               <textarea
@@ -378,7 +438,9 @@ export default function MeetingRoomsPage() {
                 </p>
                 <button
                   className="btn btn-primary"
-                  disabled={busy || !valid || context?.mode !== 'pass'}
+                  disabled={
+                    busy || !valid || !contactValid || context?.mode !== 'pass'
+                  }
                   onClick={() => void reserve()}
                 >
                   Подтвердить бронирование

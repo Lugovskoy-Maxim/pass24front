@@ -437,7 +437,12 @@ export class MstylePrivateDataService {
     );
   }
 
-  async snapshotResident(profileId: string, dto: ResidentCreateSnapshotDto) {
+  async snapshotResident(
+    profileId: string,
+    dto: ResidentCreateSnapshotDto,
+    bookingContact?: { email?: string; displayName?: string },
+    bookingPayer?: { values: Record<string, unknown>; name?: string },
+  ) {
     const profile = await this.requireProfile(profileId);
     const doc = await this.privateData.findOne({
       partyType: 'resident_profile',
@@ -473,6 +478,12 @@ export class MstylePrivateDataService {
       profileId,
       dto.contactPurpose,
     );
+    if (dto.snapshotKind === 'booking_request_snapshot' && bookingContact) {
+      if (!contacts.email && bookingContact.email)
+        contacts.email = bookingContact.email;
+      if (!contacts.displayName && bookingContact.displayName)
+        contacts.displayName = bookingContact.displayName;
+    }
     if (!contacts.phone && !contacts.email)
       problem(409, 'CONFLICT', {
         title: 'Verified primary contact is required',
@@ -487,7 +498,8 @@ export class MstylePrivateDataService {
     )
       problem(412, 'PRECONDITION_FAILED');
     const payload = {
-      values: canonicalPrivateValues(values, profile.type, profile.legalForm),
+      values: bookingPayer?.values ?? canonical,
+      ...(bookingPayer?.name && { billingName: bookingPayer.name }),
       contacts,
       sourceRevisions,
     };
@@ -1095,9 +1107,10 @@ export class MstylePrivateDataService {
     };
   }
 
-  async hasVerifiedBookingContact(profileId: string) {
-    const { phone, email } = await this.revealProfileContactsValues(profileId);
-    return Boolean(phone || email);
+  async bookingContactStatus(profileId: string) {
+    const { email, displayName } =
+      await this.revealProfileContactsValues(profileId);
+    return { hasEmail: Boolean(email), hasName: Boolean(displayName) };
   }
 
   private async revealProfileContactsValues(

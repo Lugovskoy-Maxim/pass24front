@@ -16,7 +16,10 @@ export function guestInvoicePayload(value: GuestInvoiceParty) {
   return { ...value, values };
 }
 
-const fields: Record<string, Array<[string, string, string?]>> = {
+export const invoicePartyFields: Record<
+  string,
+  Array<[string, string, string?]>
+> = {
   individual: [
     ['individual.birthDate', 'Дата рождения *', 'date'],
     ['individual.inn', 'ИНН'],
@@ -75,7 +78,7 @@ export function GuestInvoiceFields({
         </select>
       </label>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {fields[type].map(([key, label, inputType]) => (
+        {invoicePartyFields[type].map(([key, label, inputType]) => (
           <label key={key} className="block text-sm">
             {label}
             <input

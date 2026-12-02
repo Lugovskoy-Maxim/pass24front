@@ -117,6 +117,35 @@ describe('resident booking without private questionnaire', () => {
     expect(f.profile.privateDataComplete).toBe(false);
   });
 
+  it('saves declared booking contacts when the profile has no verified contacts', async () => {
+    const f = fixture();
+    f.selected.phone = null;
+    const contact = { email: 'booking@example.com', displayName: 'Resident' };
+    await f.service.snapshotResident('prf_test', f.dto, contact);
+    const saved = f.snapshots.create.mock.calls[0][0];
+    const payload: any = decryptJson(f.secret, saved.payloadEnc);
+    expect(payload.contacts).toEqual(contact);
+    await expect(f.service.bookingContactStatus('prf_test')).resolves.toEqual({
+      hasEmail: false,
+      hasName: false,
+    });
+  });
+
+  it('stores the declared payer separately from the booking contact', async () => {
+    const f = fixture();
+    const payer = {
+      name: 'Invoice recipient',
+      values: { individual: { birthDate: '2000-01-01' } },
+    };
+    await f.service.snapshotResident('prf_test', f.dto, undefined, payer);
+    const saved = f.snapshots.create.mock.calls[0][0];
+    const payload: any = decryptJson(f.secret, saved.payloadEnc);
+    expect(payload.values).toEqual(payer.values);
+    expect(payload.billingName).toBe(payer.name);
+    expect(payload.contacts.displayName).toBe('Synthetic resident');
+    expect(f.profile.privateDataRevision).toBeNull();
+  });
+
   it('still requires data for a legal snapshot and reports the missing field', async () => {
     const f = fixture();
     await expect(

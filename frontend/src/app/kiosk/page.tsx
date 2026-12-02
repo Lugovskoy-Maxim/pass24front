@@ -18,6 +18,10 @@ import {
   Smartphone,
   WifiOff,
 } from 'lucide-react';
+import {
+  BookingPayerFields,
+  validBookingPayer,
+} from '@/components/BookingPayerFields';
 import QRCode from 'react-qr-code';
 import { getErrorMessage, getErrorStatus, isNetworkError } from '@/lib/api';
 import { normalizeRuMobilePhone } from '@/lib/phone';
@@ -35,7 +39,13 @@ import {
   KioskSlot,
   KioskStatus,
 } from '@/lib/kiosk';
-import { BookingDraft, BookingQuote, officeMoney } from '@/lib/office-services';
+import {
+  BookingDraft,
+  BookingPayer,
+  BookingQuote,
+  officeMoney,
+  validBookingEmail,
+} from '@/lib/office-services';
 import { SiteBrand } from '@/components/SiteBrand';
 import { useTheme } from '@/components/ThemeProvider';
 import { MSTYLE_BRAND_DEFAULTS, resolveSiteIcon } from '@/lib/brand-defaults';
@@ -1159,6 +1169,10 @@ function Booking({
   const date = selectedDate < status.date ? status.date : selectedDate;
   const isToday = date === status.date;
   const [context, setContext] = useState<KioskBookingContext | null>(null);
+  const [email, setEmail] = useState('');
+  const [payer, setPayer] = useState<BookingPayer>();
+  const [contactName, setContactName] = useState('');
+  const [comment, setComment] = useState('');
   const [slots, setSlots] = useState<KioskSlot[]>([]);
   const [slotRefreshFailed, setSlotRefreshFailed] = useState(false);
   const [start, setStart] = useState(-1);
@@ -1221,10 +1235,7 @@ function Booking({
       const nextContext = await kioskApi.context(session.token, officeId);
       if (!active) return;
       setContext(nextContext);
-      if (
-        nextContext.bookingProfileReady !== false &&
-        nextContext.rooms.some((room) => room.id === status.room.id)
-      ) {
+      if (nextContext.rooms.some((room) => room.id === status.room.id)) {
         const result = await kioskApi.slots(
           session.token,
           officeId,
@@ -1250,10 +1261,9 @@ function Booking({
     };
   }, [session.token, officeId, status.room.id, date, availabilityKey, onExit]);
   const loaded = loadedKey === availabilityKey;
-  const room =
-    loaded && context?.bookingProfileReady !== false
-      ? context?.rooms.find((r) => r.id === status.room.id)
-      : undefined;
+  const room = loaded
+    ? context?.rooms.find((r) => r.id === status.room.id)
+    : undefined;
   const canRefreshSlots = !!room;
   useEffect(() => {
     if (!canRefreshSlots) return;
@@ -1325,6 +1335,8 @@ function Booking({
     useHours && hoursAllowed
       ? Math.min(chosenMinutes ?? maxWriteoff, maxWriteoff)
       : 0;
+  const needsEmail = context?.bookingContact?.hasEmail === false;
+  const needsName = context?.bookingContact?.hasName === false;
   const draft: BookingDraft = {
     officeId,
     roomId: status.room.id,
@@ -1333,7 +1345,9 @@ function Booking({
     endMinute: end,
     writeoffMinutes,
     paymentMethod,
-    comment: '',
+    comment,
+    email: needsEmail ? email.trim() || undefined : undefined,
+    contactName: needsName ? contactName.trim() || undefined : undefined,
   };
   const key = JSON.stringify(draft);
   const currentSubmissionError = retry
@@ -1393,9 +1407,11 @@ function Booking({
     start > serverMinute &&
     connected &&
     !slotRefreshFailed &&
-    context?.mode === 'pass';
+    context?.mode === 'pass' &&
+    (!needsEmail || validBookingEmail(email));
+  const canSubmit = valid && (!currentQuote || validBookingPayer(payer));
   async function submit() {
-    if ((!valid && !retry) || working.current) return;
+    if ((!canSubmit && !retry) || working.current) return;
     let command = retry;
     working.current = true;
     setBusy(true);
@@ -1407,6 +1423,7 @@ function Booking({
         command = {
           draft: {
             ...draft,
+            payer,
             pricingFingerprint: currentQuote.pricing_fingerprint,
           },
           key: Array.from(nonce, (byte) =>
@@ -1510,41 +1527,9 @@ function Booking({
             </p>
           )}
           {loading && <p role="status">Загрузка свободного времени…</p>}
-          {loaded && context?.bookingProfileReady === false && (
-            <div className="kiosk-panel kiosk-stack">
-              <h2>Заполните профиль для бронирования</h2>
-              <p>
-                Для брони нужен подтверждённый телефон или адрес электронной
-                почты.
-              </p>
-              <div className="kiosk-qr">
-                <QRCode
-                  value={
-                    new URL(
-                      '/login?next=%2Fprofile%23booking-contact',
-                      window.location.origin,
-                    ).href
-                  }
-                  size={224}
-                  title="QR-код для заполнения профиля Pass"
-                />
-              </div>
-              <p>Отсканируйте код, чтобы открыть профиль на телефоне.</p>
-              <button
-                className="btn btn-primary"
-                onClick={() => setRevision((value) => value + 1)}
-              >
-                Проверить профиль
-              </button>
-            </div>
+          {loaded && !loading && context && !room && (
+            <p role="alert">Эта переговорная недоступна вашему офису.</p>
           )}
-          {loaded &&
-            !loading &&
-            context &&
-            context.bookingProfileReady !== false &&
-            !room && (
-              <p role="alert">Эта переговорная недоступна вашему офису.</p>
-            )}
           {room && (
             <>
               <h2>
@@ -1674,6 +1659,49 @@ function Booking({
               <Clock3 size={22} />
               {kioskTime(start)}–{kioskTime(end)} · {durationLabel(end - start)}
             </p>
+            {needsEmail && (
+              <label className="block text-sm">
+                Электронная почта для бронирования
+                <input
+                  className="input"
+                  type="email"
+                  autoComplete="off"
+                  required
+                  maxLength={191}
+                  value={email}
+                  disabled={busy || !!retry}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </label>
+            )}
+            {needsName && (
+              <label className="block text-sm">
+                Имя для бронирования
+                <input
+                  className="input"
+                  autoComplete="off"
+                  maxLength={191}
+                  value={contactName}
+                  disabled={busy || !!retry}
+                  onChange={(e) => setContactName(e.target.value)}
+                />
+              </label>
+            )}
+            <BookingPayerFields
+              payer={payer}
+              onChange={setPayer}
+              disabled={busy || !!retry}
+            />
+            <label>
+              Комментарий
+              <textarea
+                className="input"
+                maxLength={4000}
+                value={comment}
+                disabled={busy || !!retry}
+                onChange={(e) => setComment(e.target.value)}
+              />
+            </label>
             {currentQuote?.total_amount_minor !== 0 && (
               <div>
                 <label htmlFor="kiosk-booking-payment">Способ оплаты</label>
@@ -1752,7 +1780,7 @@ function Booking({
             )}
             <button
               className="btn btn-primary"
-              disabled={(!valid && !retry) || busy}
+              disabled={(!canSubmit && !retry) || busy}
               onClick={() => void submit()}
             >
               {busy

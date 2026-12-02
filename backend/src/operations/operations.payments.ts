@@ -710,23 +710,25 @@ export class OperationsPayments implements OnModuleInit, OnModuleDestroy {
           .collection('invoices')
           .findOne({ id: invoiceId }, { session });
         if (!row) {
-          const frozen = booking.profile_id
-            ? await (invoiceParty ||= this.bookings.identities.party(
-                {
-                  ...actor,
-                  kind: 'admin',
-                  permissions: ['admin.panel', 'bookings.manage'],
-                },
-                { profile_id: booking.profile_id, payment_method: 'invoice' },
-              ))
-            : input.invoice_party
-              ? await this.bookings.identities.guestInvoiceSnapshot(
-                  actor,
-                  booking,
-                  input.invoice_party,
-                  session,
-                )
-              : null;
+          const frozen = booking.declared_booking_payer
+            ? null
+            : booking.profile_id
+              ? await (invoiceParty ||= this.bookings.identities.party(
+                  {
+                    ...actor,
+                    kind: 'admin',
+                    permissions: ['admin.panel', 'bookings.manage'],
+                  },
+                  { profile_id: booking.profile_id, payment_method: 'invoice' },
+                ))
+              : input.invoice_party
+                ? await this.bookings.identities.guestInvoiceSnapshot(
+                    actor,
+                    booking,
+                    input.invoice_party,
+                    session,
+                  )
+                : null;
           const due = input.due_at
             ? textValue(input.due_at, 30)
             : paymentPolicy(
@@ -813,6 +815,9 @@ export class OperationsPayments implements OnModuleInit, OnModuleDestroy {
       invoice,
       party: {
         ...party,
+        ...(party.billingName && {
+          contacts: { ...party.contacts, displayName: party.billingName },
+        }),
         profileType: invoice.profile_type || row.profile_type,
         legalForm: invoice.legal_form || row.legal_form,
       },
