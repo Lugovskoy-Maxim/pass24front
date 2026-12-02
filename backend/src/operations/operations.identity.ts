@@ -92,8 +92,12 @@ export class OperationsIdentity {
       if (ensured.identityStatus === 'active') identity = ensured;
     }
     if (!identity) fail('forbidden', 'Профиль пользователя недоступен.', 403);
+    const accountEmail =
+      typeof user.accountEmail === 'string' ? user.accountEmail.trim() : '';
     return {
       kind: 'resident',
+      ...(accountEmail.length <= 191 &&
+        isEmail(accountEmail) && { accountEmail }),
       ref: 'resident:' + identity.subject,
       subject: identity.subject,
       name: identity.displayName,
@@ -559,7 +563,7 @@ export class OperationsIdentity {
         (payer || input.payment_method !== 'invoice')
           ? input.booking_contact
           : undefined;
-      const email = bookingContact?.email;
+      const email = actor.accountEmail ? undefined : bookingContact?.email;
       if (
         email != null &&
         (typeof email !== 'string' || email.length > 191 || !isEmail(email))
@@ -577,9 +581,10 @@ export class OperationsIdentity {
             contactPurpose: 'primary',
             expectedSourceRevisions: item.snapshotSources.primary,
           },
-          bookingContact && {
+          (bookingContact || actor.accountEmail) && {
+            accountEmail: actor.accountEmail,
             email,
-            displayName: textValue(bookingContact.displayName, 191),
+            displayName: textValue(bookingContact?.displayName, 191),
           },
           payer,
         )

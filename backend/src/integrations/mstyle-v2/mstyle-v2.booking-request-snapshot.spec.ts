@@ -131,6 +131,18 @@ describe('resident booking without private questionnaire', () => {
     });
   });
 
+  it('uses the account email ahead of a manually entered address', async () => {
+    const f = fixture();
+    f.selected.phone = null;
+    await f.service.snapshotResident('prf_test', f.dto, {
+      accountEmail: 'account@example.com',
+      email: 'manual@example.com',
+    });
+    const saved = f.snapshots.create.mock.calls[0][0];
+    const payload: any = decryptJson(f.secret, saved.payloadEnc);
+    expect(payload.contacts.email).toBe('account@example.com');
+  });
+
   it('stores the declared payer separately from the booking contact', async () => {
     const f = fixture();
     const payer = {

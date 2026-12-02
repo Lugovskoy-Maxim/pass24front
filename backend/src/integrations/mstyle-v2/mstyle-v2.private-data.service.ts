@@ -440,7 +440,11 @@ export class MstylePrivateDataService {
   async snapshotResident(
     profileId: string,
     dto: ResidentCreateSnapshotDto,
-    bookingContact?: { email?: string; displayName?: string },
+    bookingContact?: {
+      accountEmail?: string;
+      email?: string;
+      displayName?: string;
+    },
     bookingPayer?: { values: Record<string, unknown>; name?: string },
   ) {
     const profile = await this.requireProfile(profileId);
@@ -479,8 +483,9 @@ export class MstylePrivateDataService {
       dto.contactPurpose,
     );
     if (dto.snapshotKind === 'booking_request_snapshot' && bookingContact) {
-      if (!contacts.email && bookingContact.email)
-        contacts.email = bookingContact.email;
+      const email =
+        bookingContact.accountEmail || contacts.email || bookingContact.email;
+      if (email) contacts.email = email;
       if (!contacts.displayName && bookingContact.displayName)
         contacts.displayName = bookingContact.displayName;
     }

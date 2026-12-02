@@ -67,6 +67,7 @@ export type OperationsActor = {
   kind: 'admin' | 'resident' | 'guest' | 'system';
   subject?: string;
   guestPartyId?: string;
+  accountEmail?: string;
   name?: string;
   permissions?: string[];
   role?: string;
