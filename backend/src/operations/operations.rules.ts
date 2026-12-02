@@ -200,22 +200,13 @@ export function isPendingKioskCash(row: any): boolean {
 }
 export function blocksAvailability(row: any, now = Date.now()): boolean {
   if (isPendingKioskCash(row)) return false;
-  if (['cancelled', 'draft', 'guest_request'].includes(row.status))
-    return false;
+  if (['confirmed', 'paid', 'blocked'].includes(row.status)) return true;
   if (
-    row.expires_at &&
-    Number.isFinite(parseMoscow(row.expires_at)) &&
-    parseMoscow(row.expires_at) <= now
+    !['hold', 'awaiting_payment', 'awaiting_confirmation'].includes(row.status)
   )
     return false;
-  return [
-    'hold',
-    'awaiting_payment',
-    'awaiting_confirmation',
-    'confirmed',
-    'paid',
-    'blocked',
-  ].includes(row.status);
+  const expiresAt = parseMoscow(row.expires_at || '');
+  return !Number.isFinite(expiresAt) || expiresAt > now;
 }
 export function bookingNeedsAction(row: any): boolean {
   if (row.requires_attention) return true;

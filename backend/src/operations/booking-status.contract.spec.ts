@@ -1,3 +1,4 @@
+import { blocksAvailability } from './operations.rules';
 import {
   bookingStatusTone,
   canBookingAction,
@@ -30,5 +31,32 @@ describe('booking status UI contract', () => {
     expect(bookingStatusTone('awaiting_resolution')).toBe('danger');
     expect(bookingStatusTone('cancelled')).toBe('muted');
     expect(bookingStatusTone('awaiting_payment')).toBe('warning');
+  });
+});
+
+describe('booking availability', () => {
+  const now = Date.parse('2026-12-01T10:00:00+03:00');
+  const expires_at = '2026-12-01 09:00:00';
+
+  it.each(['confirmed', 'paid', 'blocked'])(
+    'keeps %s slots occupied even if a legacy expiration remains',
+    (status) => {
+      expect(blocksAvailability({ status, expires_at }, now)).toBe(true);
+    },
+  );
+
+  it('does not occupy slots for expired holds or pending kiosk cash', () => {
+    expect(blocksAvailability({ status: 'hold', expires_at }, now)).toBe(false);
+    expect(
+      blocksAvailability(
+        {
+          source: 'kiosk',
+          status: 'awaiting_payment',
+          payment_method: 'cash',
+          payment_status: 'pending',
+        },
+        now,
+      ),
+    ).toBe(false);
   });
 });
