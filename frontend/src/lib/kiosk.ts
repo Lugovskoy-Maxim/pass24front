@@ -19,7 +19,6 @@ export type KioskStatus = {
 export type KioskSession = { token: string; user: User };
 export type KioskBookingContext = BookingContext & {
   onlinePayment?: KioskPaymentSetup;
-  bookingProfileReady?: boolean;
 };
 export type KioskLoginChallenge = {
   approvalCode: string;

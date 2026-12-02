@@ -194,6 +194,7 @@ export type BookingRoom = {
   office_service?: OfficeService;
 };
 export type BookingContext = {
+  bookingContact: { hasEmail: boolean; hasName: boolean };
   rooms: BookingRoom[];
   officeId: string;
   profileId: string;
@@ -202,6 +203,12 @@ export type BookingContext = {
   canSpendHours: boolean;
   mode: string;
 };
+export type BookingPayer = {
+  type: 'individual' | 'ooo' | 'ip';
+  name?: string;
+  values: Record<string, Record<string, string>>;
+};
+
 export type BookingDraft = {
   officeId: string;
   roomId: number;
@@ -211,8 +218,14 @@ export type BookingDraft = {
   writeoffMinutes: number;
   paymentMethod: string;
   comment: string;
+  email?: string;
+  contactName?: string;
+  payer?: BookingPayer;
   pricingFingerprint?: string;
 };
+export const validBookingEmail = (email: string) =>
+  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+
 export type BookingQuote = {
   total_amount_minor: number;
   base_amount_minor: number;

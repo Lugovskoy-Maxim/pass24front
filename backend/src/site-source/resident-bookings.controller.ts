@@ -101,11 +101,11 @@ export class ResidentBookingsController {
       monthlyMinutes: quota,
       canSpendHours,
       mode: (await this.identity.store.ownership())?.mode || 'mstyle',
+      bookingContact: await this.identity.bookingContactStatus(
+        profile.profileId,
+      ),
       ...(kiosk === '1' && {
         onlinePayment: await this.payments.kioskSetupStatus(),
-        bookingProfileReady: await this.identity.hasVerifiedBookingContact(
-          profile.profileId,
-        ),
       }),
     };
   }
@@ -149,6 +149,17 @@ export class ResidentBookingsController {
         },
       ],
       comment_client: body.comment || '',
+      ...(body.email || body.contactName
+        ? {
+            booking_contact: {
+              email:
+                typeof body.email === 'string'
+                  ? body.email.trim() || undefined
+                  : body.email,
+              displayName: body.contactName,
+            },
+          }
+        : {}),
       pricing_fingerprint: body.pricingFingerprint,
     };
     const [segment] = input.segments;
@@ -204,7 +215,10 @@ export class ResidentBookingsController {
       actor,
       await this.bookings.create(
         actor,
-        input,
+        {
+          ...input,
+          ...(body.payer !== undefined && { booking_payer: body.payer }),
+        },
         key || randomUUID(),
         deferGateway
           ? (contact) => this.payments.validateKioskPayment(contact)

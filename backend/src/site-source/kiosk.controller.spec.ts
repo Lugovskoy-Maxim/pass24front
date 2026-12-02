@@ -205,6 +205,68 @@ describe('meeting room kiosk access', () => {
     ).resolves.toEqual({ total_amount_minor: 0 });
   });
 
+  it.each(['create', 'createKiosk'] as const)(
+    'forwards booking payer data through %s',
+    async (method) => {
+      const actor = { kind: 'resident' };
+      const identities = {
+        residentActor: jest.fn().mockResolvedValue(actor),
+        profileIds: jest.fn().mockResolvedValue(['profile']),
+        profile: jest
+          .fn()
+          .mockResolvedValue({
+            profile: { profileId: 'profile' },
+            resource: {},
+          }),
+      };
+      const result = { booking: { id: 1 } };
+      const create = jest.fn().mockResolvedValue(result);
+      const api = new ResidentBookingsController(
+        identities as unknown as OperationsIdentity,
+        { create } as unknown as OperationsBookings,
+        {
+          finishCreate: jest.fn().mockResolvedValue(result),
+        } as unknown as OperationsPayments,
+        {
+          officeForProfile: jest.fn().mockResolvedValue({ _id: 'office' }),
+        } as unknown as OfficeServicesService,
+      );
+      const payer = {
+        type: 'ooo',
+        values: {
+          company: {
+            fullName: 'Test company',
+            inn: '1234567890',
+            ogrn: '1234567890123',
+          },
+        },
+      };
+      const draft = {
+        roomId: 301,
+        officeId: 'office',
+        date: '2026-11-27',
+        startMinute: 600,
+        endMinute: 660,
+        payer,
+      };
+      await expect(
+        api[method](
+          { user: { permissions: ['requests.create'] } },
+          draft,
+          'test-key',
+        ),
+      ).resolves.toEqual(result);
+      expect(create.mock.calls[0].slice(0, 3)).toEqual([
+        actor,
+        expect.objectContaining({
+          profile_id: 'profile',
+          booking_payer: payer,
+        }),
+        'test-key',
+      ]);
+    },
+  );
+
   it('requires administrator access and rejects rooms outside the scoped catalog', async () => {
     identity.nativeActor.mockResolvedValueOnce({
       kind: 'admin',

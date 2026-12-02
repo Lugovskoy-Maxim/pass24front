@@ -1,3 +1,4 @@
+import { isEmail } from 'class-validator';
 import { Injectable, Optional } from '@nestjs/common';
 import { ClientSession, ObjectId } from 'mongodb';
 import { OperationsStore } from './operations.store';
@@ -13,6 +14,8 @@ import { MstyleIdentityService } from '../integrations/mstyle-v2/mstyle-v2.ident
 import { MstylePrivateDataService } from '../integrations/mstyle-v2/mstyle-v2.private-data.service';
 import { MstyleV2Config } from '../integrations/mstyle-v2/mstyle-v2.config';
 import {
+  getPath,
+  setPath,
   normalizeResidentInput,
   validateResidentValues,
 } from '../integrations/mstyle-v2/mstyle-v2.private-values';
@@ -22,6 +25,51 @@ import {
   encryptJson,
   hmacHex,
 } from '../integrations/mstyle-v2/mstyle-v2.crypto';
+
+const bookingPayerFields = {
+  individual: [
+    'individual.birthDate',
+    'individual.inn',
+    'individual.registrationAddress',
+  ],
+  ooo: [
+    'company.fullName',
+    'company.inn',
+    'company.ogrn',
+    'company.kpp',
+    'company.legalAddress',
+  ],
+  ip: [
+    'entrepreneur.inn',
+    'entrepreneur.ogrnip',
+    'entrepreneur.registrationAddress',
+  ],
+};
+
+function bookingPayer(input: any) {
+  const type = input?.type;
+  if (type !== 'individual' && type !== 'ooo' && type !== 'ip')
+    fail('validation_error', 'Выберите тип заказчика бронирования.', 422);
+  const fields = bookingPayerFields[type as keyof typeof bookingPayerFields];
+  const values: Record<string, unknown> = {};
+  for (const field of fields) {
+    const value = textValue(getPath(input.values, field), 500);
+    if (value) setPath(values, field, value);
+  }
+  const profileType = type === 'individual' ? 'individual' : 'company';
+  const legalForm = type === 'individual' ? null : (type as 'ooo' | 'ip');
+  const name = type === 'ooo' ? undefined : textValue(input.name, 191, true);
+  try {
+    validateResidentValues(values, profileType, legalForm);
+  } catch {
+    fail(
+      'profile_data_required',
+      'Проверьте обязательные реквизиты заказчика.',
+      422,
+    );
+  }
+  return { values, name, profileType, legalForm };
+}
 
 @Injectable()
 export class OperationsIdentity {
@@ -429,8 +477,8 @@ export class OperationsIdentity {
       legal_form: legalForm,
     };
   }
-  hasVerifiedBookingContact(profileId: string) {
-    return this.privateData.hasVerifiedBookingContact(profileId);
+  bookingContactStatus(profileId: string) {
+    return this.privateData.bookingContactStatus(profileId);
   }
 
   async party(actor: OperationsActor, input: any) {
@@ -464,7 +512,17 @@ export class OperationsIdentity {
       };
     }
     const { profile, resource } = await this.profile(actor, input.profile_id);
-    if (input.payment_method === 'invoice' && !profile.privateDataComplete)
+    const payer =
+      actor.kind === 'resident' &&
+      !input.snapshot_id &&
+      input.booking_payer !== undefined
+        ? bookingPayer(input.booking_payer)
+        : undefined;
+    if (
+      input.payment_method === 'invoice' &&
+      !payer &&
+      !profile.privateDataComplete
+    )
       fail(
         'profile_data_required',
         'Для оплаты по счёту заполните и сохраните раздел «Данные резидента».',
@@ -496,16 +554,35 @@ export class OperationsIdentity {
         (p: any) => p.profileId === profile.profileId,
       );
       if (!item) fail('profile_unavailable', 'Не найден профиль.');
+      const bookingContact =
+        actor.kind === 'resident' &&
+        (payer || input.payment_method !== 'invoice')
+          ? input.booking_contact
+          : undefined;
+      const email = bookingContact?.email;
+      if (
+        email != null &&
+        (typeof email !== 'string' || email.length > 191 || !isEmail(email))
+      )
+        fail('validation_error', 'Проверьте адрес электронной почты.', 422);
       const frozen: any = (
-        await this.privateData.snapshotResident(profile.profileId, {
-          schemaVersion: '2.0',
-          snapshotKind:
-            input.payment_method === 'invoice'
-              ? 'booking_legal_snapshot'
-              : 'booking_request_snapshot',
-          contactPurpose: 'primary',
-          expectedSourceRevisions: item.snapshotSources.primary,
-        })
+        await this.privateData.snapshotResident(
+          profile.profileId,
+          {
+            schemaVersion: '2.0',
+            snapshotKind:
+              input.payment_method === 'invoice' && !payer
+                ? 'booking_legal_snapshot'
+                : 'booking_request_snapshot',
+            contactPurpose: 'primary',
+            expectedSourceRevisions: item.snapshotSources.primary,
+          },
+          bookingContact && {
+            email,
+            displayName: textValue(bookingContact.displayName, 191),
+          },
+          payer,
+        )
       ).body;
       snapshotId = frozen.snapshotId;
     }
@@ -523,8 +600,9 @@ export class OperationsIdentity {
       pass_snapshot_id: snapshot.snapshotId,
       requester: this.contact(snapshot),
       client_type: 'resident',
-      profile_type: profile.type,
-      legal_form: profile.legalForm,
+      profile_type: payer?.profileType ?? profile.type,
+      legal_form: payer ? payer.legalForm : profile.legalForm,
+      ...(payer && { declared_booking_payer: true }),
     };
   }
   async snapshot(
