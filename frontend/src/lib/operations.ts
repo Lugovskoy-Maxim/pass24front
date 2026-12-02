@@ -203,7 +203,11 @@ export async function command<T>(
   method = 'POST',
 ): Promise<T> {
   const fingerprint = method + path + JSON.stringify(body);
-  const key = pending.get(fingerprint) || crypto.randomUUID();
+  const key =
+    pending.get(fingerprint) ||
+    Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+      byte.toString(16).padStart(2, '0'),
+    ).join('');
   pending.set(fingerprint, key);
   try {
     const result = await request<T>(path, {
