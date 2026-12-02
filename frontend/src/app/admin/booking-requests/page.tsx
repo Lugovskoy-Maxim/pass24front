@@ -292,6 +292,12 @@ export default function BookingRequestsPage() {
     }
   };
   const b = detail?.booking;
+  const paymentConfirmation =
+    b?.payment_method === 'cash'
+      ? 'Подтвердить получение наличных'
+      : b?.payment_method === 'invoice'
+        ? 'Подтвердить оплату по счёту'
+        : 'Подтвердить получение оплаты';
   const showList = !selectedBookingId && !editor;
   const hasFilters = !!(
     filters.search ||
@@ -742,7 +748,7 @@ export default function BookingRequestsPage() {
                       onClick={() => setAction('confirm')}
                     >
                       <Check className="w-4 h-4" />
-                      Подтвердить
+                      Подтвердить бронирование
                     </button>
                   </>
                 )}
@@ -756,9 +762,7 @@ export default function BookingRequestsPage() {
                       onClick={() => setAction('mark-paid')}
                     >
                       <Wallet className="w-4 h-4" />
-                      {b.payment_method === 'cash'
-                        ? 'Наличные получены'
-                        : 'Отметить оплату'}
+                      Зафиксировать оплату
                     </button>
                   )}
                 {canBookingAction(b.status, 'edit') && (
@@ -905,7 +909,7 @@ export default function BookingRequestsPage() {
                           'resolve-attention':
                             'Зафиксировать решение конфликта',
                           confirm: 'Подтвердить бронирование',
-                          'mark-paid': 'Подтвердить получение оплаты',
+                          'mark-paid': paymentConfirmation,
                           cancel: 'Отменить бронирование',
                           comment: 'Комментарий администратора',
                           hours: 'Корректировка часов',
@@ -989,7 +993,13 @@ export default function BookingRequestsPage() {
                       }
                       onClick={() => void run()}
                     >
-                      {busy ? 'Сохранение…' : 'Выполнить'}
+                      {busy
+                        ? 'Сохранение…'
+                        : action === 'mark-paid'
+                          ? 'Зафиксировать оплату'
+                          : action === 'confirm'
+                            ? 'Подтвердить бронирование'
+                            : 'Выполнить'}
                     </button>
                     <button
                       className="btn btn-secondary"
@@ -999,7 +1009,7 @@ export default function BookingRequestsPage() {
                         setNote('');
                       }}
                     >
-                      Назад
+                      Закрыть форму
                     </button>
                   </div>
                 </div>
