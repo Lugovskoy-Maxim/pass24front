@@ -161,6 +161,21 @@ export default function BookingRequestsPage() {
       .catch(() => undefined);
   }, []);
   useEffect(() => {
+    if (view !== 'calendar' || !catalog) return;
+    const room =
+      catalog.rooms.find(
+        (item) => item.title.trim().toLowerCase() === 'переговорная комната',
+      ) ??
+      catalog.rooms.find((item) => item.type === 'meeting') ??
+      catalog.rooms[0];
+    if (!room) return;
+    setFilters((previous) =>
+      previous.room_id
+        ? previous
+        : { ...previous, room_id: String(room.id), page: 1 },
+    );
+  }, [catalog, view]);
+  useEffect(() => {
     const query = new URLSearchParams(window.location.search);
     const id = Number(query.get('id'));
     if (id) {
@@ -416,8 +431,6 @@ export default function BookingRequestsPage() {
                     setFilters((previous) => ({
                       ...previous,
                       date: previous.date || bookingDay(),
-                      room_id:
-                        previous.room_id || String(catalog?.rooms[0]?.id || ''),
                       page: 1,
                     }));
                   }}
