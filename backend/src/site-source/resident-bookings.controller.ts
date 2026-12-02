@@ -88,6 +88,9 @@ export class ResidentBookingsController {
     } catch {
       canSpendHours = false;
     }
+    const bookingContact = await this.identity.bookingContactStatus(
+      profile.profileId,
+    );
     return {
       rooms:
         req.user.kioskRoomId === undefined
@@ -101,9 +104,10 @@ export class ResidentBookingsController {
       monthlyMinutes: quota,
       canSpendHours,
       mode: (await this.identity.store.ownership())?.mode || 'mstyle',
-      bookingContact: await this.identity.bookingContactStatus(
-        profile.profileId,
-      ),
+      bookingContact: {
+        ...bookingContact,
+        hasEmail: Boolean(actor.accountEmail || bookingContact.hasEmail),
+      },
       ...(kiosk === '1' && {
         onlinePayment: await this.payments.kioskSetupStatus(),
       }),
@@ -149,11 +153,12 @@ export class ResidentBookingsController {
         },
       ],
       comment_client: body.comment || '',
-      ...(body.email || body.contactName
+      ...((!actor.accountEmail && body.email) || body.contactName
         ? {
             booking_contact: {
-              email:
-                typeof body.email === 'string'
+              email: actor.accountEmail
+                ? undefined
+                : typeof body.email === 'string'
                   ? body.email.trim() || undefined
                   : body.email,
               displayName: body.contactName,
