@@ -486,7 +486,10 @@ export class MstylePrivateDataService {
     }
     if (!contacts.phone && !contacts.email)
       problem(409, 'CONFLICT', {
-        title: 'Verified primary contact is required',
+        title:
+          dto.snapshotKind === 'booking_request_snapshot'
+            ? 'Укажите электронную почту для бронирования.'
+            : 'Подтвердите телефон или электронную почту в профиле.',
       });
     const sourceRevisions = await this.residentSourceRevisions(
       profile,

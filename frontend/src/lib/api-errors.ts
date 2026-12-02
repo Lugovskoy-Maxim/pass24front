@@ -46,7 +46,7 @@ const MESSAGE_REPLACEMENTS: Array<[RegExp, string]> = [
   [/^not found\.?$/i, 'Запрошенные данные не найдены.'],
   [
     /^conflict\.?$/i,
-    'Данные уже используются. Измените значения и попробуйте снова.',
+    'Запрос не удалось выполнить из-за конфликта данных. Обновите страницу и попробуйте снова.',
   ],
   [
     /^too many requests\.?$/i,
@@ -179,6 +179,7 @@ export function extractApiMessage(data?: {
   message?: unknown;
   error?: unknown;
   statusCode?: unknown;
+  title?: unknown;
 }): string | undefined {
   if (!data) return undefined;
 
@@ -203,6 +204,9 @@ export function extractApiMessage(data?: {
     return humanizePart(data.error);
   }
 
+  if (typeof data.title === 'string')
+    return humanizePart(data.title) || undefined;
+
   return undefined;
 }
 
@@ -223,7 +227,7 @@ export function messageForStatus(
     case 404:
       return 'Запрошенные данные не найдены.';
     case 409:
-      return 'Такие данные уже используются (например, email или телефон).';
+      return 'Запрос не удалось выполнить из-за конфликта данных. Обновите страницу и попробуйте снова.';
     case 422:
       return 'Данные не прошли проверку. Исправьте поля и отправьте снова.';
     case 429:
@@ -282,10 +286,13 @@ export async function parseErrorBody(
 ): Promise<{ message?: string; error?: string }> {
   const contentType = res.headers.get('content-type') || '';
 
-  if (contentType.includes('application/json')) {
+  if (
+    contentType.includes('application/json') ||
+    contentType.includes('application/problem+json')
+  ) {
     const data = await res.json().catch(() => ({}));
     const extracted = extractApiMessage(
-      data as { message?: unknown; error?: unknown },
+      data as { message?: unknown; error?: unknown; title?: unknown },
     );
     return {
       message: extracted,
