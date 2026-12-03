@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { Skeleton } from '@/components/ui/Skeleton';
 import {
   getErrorMessage,
   getErrorStatus,
@@ -10,6 +11,7 @@ import {
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { kioskApi } from '@/lib/kiosk';
+import { KioskLoading } from '../KioskLoading';
 import '../kiosk.css';
 
 export default function KioskApprovalPage() {
@@ -32,7 +34,13 @@ export default function KioskApprovalPage() {
         <section className="kiosk-panel kiosk-checkout kiosk-stack">
           <h1>Вход на планшете</h1>
           {loading || code === null ? (
-            <p role="status">Проверяем сессию Pass…</p>
+            <KioskLoading
+              label="Проверяем сессию Pass…"
+              className="kiosk-skeleton-copy"
+            >
+              <Skeleton className="kiosk-skeleton-line w-3/4 mx-auto" />
+              <Skeleton className="kiosk-skeleton-line w-1/2 mx-auto" />
+            </KioskLoading>
           ) : !/^[a-f0-9]{64}$/.test(code) ? (
             <p>Отсканируйте QR-код с экрана планшета.</p>
           ) : (
@@ -143,7 +151,19 @@ function Approval({ code, userName }: { code: string; userName: string }) {
               </button>
             </>
           ) : (
-            !error && <p role="status">Проверяем QR-код…</p>
+            !error && (
+              <KioskLoading
+                label="Проверяем QR-код…"
+                className="kiosk-stack w-full"
+              >
+                <div className="kiosk-skeleton-copy">
+                  <Skeleton className="kiosk-skeleton-line w-3/4 mx-auto" />
+                  <Skeleton className="kiosk-skeleton-line w-1/2 mx-auto" />
+                </div>
+                <Skeleton className="kiosk-skeleton-line kiosk-pair-code w-1/4 mx-auto" />
+                <Skeleton className="kiosk-skeleton-control" />
+              </KioskLoading>
+            )
           )}
           {error && (
             <p className="kiosk-error" role="alert">

@@ -138,6 +138,25 @@
   flex-direction: column;
   gap: var(--kiosk-gap);
 }
+.kiosk-skeleton-line {
+  height: 1em;
+}
+.kiosk-skeleton-copy {
+  display: grid;
+  align-content: center;
+  gap: 6px;
+  width: 100%;
+}
+.kiosk-skeleton-control {
+  min-height: var(--kiosk-control);
+  border-radius: 14px;
+}
+.kiosk-room-title-loading {
+  width: min(9em, 50vw);
+  max-width: 100%;
+  min-height: 1.2em;
+  align-content: center;
+}
 .kiosk .btn {
   min-height: var(--kiosk-control);
   font-size: 1em;
@@ -317,8 +336,12 @@
   border-radius: 18px;
 }
 .kiosk-qr svg {
+  display: block;
   width: 100%;
   height: auto;
+}
+.kiosk-qr.kiosk-qr-loading {
+  background: var(--surface-muted);
 }
 .kiosk-scan-layout,
 .kiosk-scan-instructions {
@@ -597,6 +620,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .kiosk .skeleton,
   .kiosk-standby-gesture svg,
   .kiosk-standby-gesture::after {
     animation: none;
@@ -844,7 +868,7 @@
   grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
   gap: 6px;
 }
-.kiosk-slots .btn {
+.kiosk-slots :is(.btn, .kiosk-skeleton-slot) {
   font-size: 0.75em;
   padding: 10px 4px;
   font-variant-numeric: tabular-nums;
@@ -853,6 +877,9 @@
   flex-direction: column;
   gap: 2px;
   min-height: 60px;
+}
+.kiosk-slots .kiosk-skeleton-slot {
+  border-radius: 14px;
 }
 .kiosk .kiosk-slots .kiosk-slot-unavailable:disabled {
   background: #f9dedc;
@@ -866,6 +893,10 @@
 .kiosk-history-item {
   display: grid;
   gap: 5px;
+}
+.kiosk-skeleton-history-title {
+  font-size: 1.35em;
+  height: 1.4em;
 }
 .kiosk-history-pagination {
   display: flex;
@@ -1050,6 +1081,14 @@
   height: 1.25em;
   flex-shrink: 0;
 }
+.kiosk-dashboard-screen .kiosk-skeleton-state {
+  display: grid;
+  align-items: center;
+  min-height: 1.2em;
+}
+.kiosk-dashboard-screen .kiosk-state .kiosk-skeleton-line {
+  height: 0.76em;
+}
 .kiosk-dashboard-screen .kiosk-until {
   color: var(--foreground);
   font-size: clamp(18px, 4.8vw, 50px);
@@ -1059,14 +1098,18 @@
   display: block;
   margin-top: clamp(8px, 1.8vw, 24px);
 }
-.kiosk-dashboard-screen .kiosk-dashboard-actions .btn-primary {
+.kiosk-dashboard-screen
+  .kiosk-dashboard-actions
+  :is(.btn-primary, .kiosk-skeleton-action) {
   width: 100%;
   min-height: clamp(54px, 14vw, 144px);
+  border-radius: clamp(12px, 3vw, 28px);
+}
+.kiosk-dashboard-screen .kiosk-dashboard-actions .btn-primary {
   padding: 0.3em;
   justify-content: center;
   background: var(--accent);
   border-color: var(--accent);
-  border-radius: clamp(12px, 3vw, 28px);
   color: var(--on-accent);
   font-size: clamp(22px, 6.8vw, 72px);
   font-weight: 800;
@@ -1093,14 +1136,20 @@
   border-radius: 14px;
   background: var(--surface-muted);
 }
+.kiosk-schedule-days :is(button, .kiosk-skeleton-day) {
+  min-height: clamp(48px, 6.5vmin, 70px);
+  border-radius: 10px;
+}
+.kiosk-skeleton-day-detail {
+  width: min(6em, 75%);
+  height: 1.2em;
+}
 .kiosk-schedule-days button {
   display: grid;
   align-content: center;
   justify-items: center;
   gap: 3px;
-  min-height: clamp(48px, 6.5vmin, 70px);
   padding: 7px 5px;
-  border-radius: 10px;
   color: var(--foreground);
   font-size: clamp(15px, 2.3vmin, 23px);
   font-weight: 700;
@@ -1172,6 +1221,10 @@
 }
 .kiosk-dashboard-screen .kiosk-schedule-row.is-free {
   --row-state: var(--status-active);
+}
+.kiosk-dashboard-screen .kiosk-skeleton-schedule-row {
+  --row-state: var(--border-strong);
+  min-height: 2.5em;
 }
 .kiosk-dashboard-screen .kiosk-schedule-row strong {
   color: var(--row-state);
@@ -1276,8 +1329,12 @@
   .kiosk-dashboard-screen .kiosk-dashboard-actions {
     margin-top: clamp(12px, 5vh, 54px);
   }
-  .kiosk-dashboard-screen .kiosk-dashboard-actions .btn-primary {
+  .kiosk-dashboard-screen
+    .kiosk-dashboard-actions
+    :is(.btn-primary, .kiosk-skeleton-action) {
     min-height: clamp(52px, 15vh, 146px);
+  }
+  .kiosk-dashboard-screen .kiosk-dashboard-actions .btn-primary {
     font-size: clamp(24px, 4vw, 76px);
   }
   .kiosk-dashboard-schedule {

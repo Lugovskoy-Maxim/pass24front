@@ -23,6 +23,7 @@ import {
   validBookingPayer,
 } from '@/components/BookingPayerFields';
 import QRCode from 'react-qr-code';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { getErrorMessage, getErrorStatus, isNetworkError } from '@/lib/api';
 import { normalizeRuMobilePhone } from '@/lib/phone';
 import {
@@ -52,6 +53,11 @@ import { useTheme } from '@/components/ThemeProvider';
 import { MSTYLE_BRAND_DEFAULTS, resolveSiteIcon } from '@/lib/brand-defaults';
 import { useConfig } from '@/hooks/useConfig';
 import { KioskHistory } from './KioskHistory';
+import {
+  KioskDashboardLoading,
+  KioskLoading,
+  KioskScheduleLoading,
+} from './KioskLoading';
 import './kiosk.css';
 
 const minutePlural = new Intl.PluralRules('ru');
@@ -1088,7 +1094,13 @@ function Setup({
         </p>
       )}
       {catalogStatus === 'loading' && (
-        <p role="status">Загружаем переговорные…</p>
+        <KioskLoading label="Загрузка переговорных…" className="kiosk-stack">
+          <div>
+            <p>Переговорная</p>
+            <Skeleton className="kiosk-skeleton-control mt-[5px]" />
+          </div>
+          <Skeleton className="kiosk-skeleton-control" />
+        </KioskLoading>
       )}
       {catalogStatus === 'failed' && (
         <button
@@ -1414,6 +1426,10 @@ function Booking({
     .split(':')
     .map(Number);
   const serverMinute = isToday ? hour * 60 + minute : -1;
+  const availabilityLoading = loading || (!loaded && !error);
+  const loadingSlotCount = availabilityLoading
+    ? status.slots.filter((slot) => slot.start_minute > serverMinute).length
+    : 0;
   const availableSlots = isToday ? status.slots : slots;
   const availabilityByStart = new Map(
     availableSlots.map((slot) => [slot.start_minute, slot.state]),
@@ -1660,7 +1676,28 @@ function Booking({
             <p className="kiosk-small kiosk-muted">
               Бронь на выходные оформляет администратор.
             </p>
-            {loading && <p role="status">Загрузка свободного времени…</p>}
+            {availabilityLoading && (
+              <KioskLoading
+                label="Загрузка свободного времени…"
+                className="kiosk-stack"
+              >
+                <h2>
+                  <CalendarDays size={22} aria-hidden="true" />
+                  {isToday ? `Сегодня · ${dateLabel}` : dateLabel}
+                </h2>
+                <Skeleton className="kiosk-skeleton-line w-1/4" />
+                {loadingSlotCount > 0 && (
+                  <>
+                    <Skeleton className="kiosk-skeleton-line w-3/4" />
+                    <div className="kiosk-slots">
+                      {Array.from({ length: loadingSlotCount }, (_, index) => (
+                        <Skeleton className="kiosk-skeleton-slot" key={index} />
+                      ))}
+                    </div>
+                  </>
+                )}
+              </KioskLoading>
+            )}
             {loaded && !loading && context && !room && (
               <p role="alert">Эта переговорная недоступна вашему офису.</p>
             )}
@@ -2080,6 +2117,10 @@ function Payment({
     pending && status?.confirmationUrl?.startsWith('https://')
       ? status.confirmationUrl
       : null;
+  const waitingForCode =
+    pending &&
+    !checkout &&
+    (!status?.preparation || status.preparation === 'retrying');
   const preparationMessage = {
     expired: 'Время оплаты вышло. Проверяем окончательный статус брони.',
     contact_required:
@@ -2138,21 +2179,34 @@ function Payment({
       {!isPass && payment.bookingNumber && (
         <p className="kiosk-booking-reference">Бронь {payment.bookingNumber}</p>
       )}
-      {checkout ? (
+      {checkout || waitingForCode ? (
         <div className="kiosk-scan-layout">
-          <div className="kiosk-qr">
-            <QRCode
-              value={checkout}
-              size={224}
-              title="QR-код для оплаты через СБП"
-            />
+          <div
+            className={`kiosk-qr${waitingForCode ? ' kiosk-qr-loading' : ''}`}
+          >
+            {checkout ? (
+              <QRCode
+                value={checkout}
+                size={224}
+                title="QR-код для оплаты через СБП"
+              />
+            ) : (
+              <Skeleton className="aspect-square w-full" />
+            )}
           </div>
           <div className="kiosk-scan-instructions">
             <p className="kiosk-price">{officeMoney(payment.amount)}</p>
-            <p>
-              Откройте камеру телефона и наведите её на QR-код. Нажмите на
-              появившуюся ссылку и оплатите через СБП.
-            </p>
+            {checkout ? (
+              <p>
+                Откройте камеру телефона и наведите её на QR-код. Нажмите на
+                появившуюся ссылку и оплатите через СБП.
+              </p>
+            ) : (
+              <div className="kiosk-skeleton-copy">
+                <Skeleton className="kiosk-skeleton-line" />
+                <Skeleton className="kiosk-skeleton-line w-3/4" />
+              </div>
+            )}
             {paymentState}
           </div>
         </div>
@@ -2554,16 +2608,15 @@ export default function KioskPage() {
     (s) => s.start_minute <= minute && s.end_minute > minute,
   );
   const available = currentSlot?.state === 'free';
+  const dashboardLoading = !ready || Boolean(deviceToken && !status && !error);
   const state =
-    !status && !error
-      ? 'Загружаем расписание'
-      : !connected || status?.date !== today
-        ? 'Нет актуальных данных'
-        : !currentSlot
-          ? 'Вне часов работы'
-          : available
-            ? 'Свободна'
-            : 'Занята';
+    !connected || status?.date !== today
+      ? 'Нет актуальных данных'
+      : !currentSlot
+        ? 'Вне часов работы'
+        : available
+          ? 'Свободна'
+          : 'Занята';
   const todaySchedule = groupSchedule(status?.slots);
   const currentPeriod = todaySchedule.find(
     (s) => s.start_minute <= minute && s.end_minute > minute,
@@ -2586,6 +2639,7 @@ export default function KioskPage() {
       status: liveSchedule ? status : null,
       firstFree: nextFree,
       tomorrow: false,
+      loading: false,
     },
     {
       label: 'Завтра',
@@ -2596,6 +2650,7 @@ export default function KioskPage() {
           ? firstBookableSlot(currentTomorrowStatus.slots)
           : undefined,
       tomorrow: true,
+      loading: !currentTomorrowStatus && !tomorrowError,
     },
   ];
   const schedule = scheduleTomorrow
@@ -2617,7 +2672,7 @@ export default function KioskPage() {
   return (
     <main
       ref={kioskRoot}
-      className={`kiosk kiosk-screen-${screen}${screen === 'status' && deviceToken ? ' kiosk-dashboard-screen' : ''}`}
+      className={`kiosk kiosk-screen-${screen}${screen === 'status' && (!ready || deviceToken) ? ' kiosk-dashboard-screen' : ''}`}
       onPointerDownCapture={(event) => {
         event.currentTarget.toggleAttribute('data-pointer-focus', true);
         if (!(
@@ -2645,9 +2700,15 @@ export default function KioskPage() {
             className="kiosk-brand"
           />
           {logoIncludesName && <span className="sr-only">M-STYLE</span>}
-          <p className="kiosk-room-title">
-            {status?.room.title || 'Планшет переговорной'}
-          </p>
+          {dashboardLoading && screen === 'status' ? (
+            <div className="kiosk-room-title kiosk-room-title-loading">
+              <Skeleton className="kiosk-skeleton-line" />
+            </div>
+          ) : (
+            <p className="kiosk-room-title">
+              {status?.room.title || 'Планшет переговорной'}
+            </p>
+          )}
         </div>
         <div className="kiosk-clock">
           <strong>{ready ? clock : '—:—'}</strong>
@@ -2663,8 +2724,8 @@ export default function KioskPage() {
         </div>
       </header>
       <div className="kiosk-content">
-        {!ready ? (
-          <p role="status">Загрузка…</p>
+        {screen === 'status' && dashboardLoading ? (
+          <KioskDashboardLoading />
         ) : (
           <>
             {receipt && (
@@ -2815,6 +2876,11 @@ export default function KioskPage() {
                                   ? `С ${kioskTime(day.firstFree.start_minute)}`
                                   : 'Нет интервала от 1 часа'}
                               </>
+                            ) : day.loading ? (
+                              <span
+                                className="skeleton kiosk-skeleton-day-detail"
+                                aria-hidden="true"
+                              />
                             ) : day.status ? (
                               'Нет рабочих часов'
                             ) : (
@@ -2830,7 +2896,7 @@ export default function KioskPage() {
                     {!shownStatus &&
                       !error &&
                       !(scheduleTomorrow && tomorrowError) && (
-                        <p role="status">Загрузка расписания…</p>
+                        <KioskScheduleLoading />
                       )}
                     {shownStatus && !shownStatus.slots.length && (
                       <p>Рабочие интервалы не заданы.</p>
@@ -3022,7 +3088,7 @@ export default function KioskPage() {
       </div>
       {screen === 'status' && (
         <footer className="kiosk-footer">
-          {!deviceToken && (
+          {ready && !deviceToken && (
             <span>
               {connected
                 ? 'Расписание обновляется автоматически'
