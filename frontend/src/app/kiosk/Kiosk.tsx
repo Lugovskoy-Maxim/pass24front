@@ -1415,9 +1415,16 @@ function Booking({
     .map(Number);
   const serverMinute = isToday ? hour * 60 + minute : -1;
   const availableSlots = isToday ? status.slots : slots;
+  const availabilityByStart = new Map(
+    availableSlots.map((slot) => [slot.start_minute, slot.state]),
+  );
   const upcomingSlots = slots
     .filter((slot) => slot.start_minute > serverMinute)
     .map((slot) => {
+      const state =
+        slot.state === 'free'
+          ? (availabilityByStart.get(slot.start_minute) ?? slot.state)
+          : slot.state;
       const minimumEnd = slots.find(
         (item) => item.end_minute >= slot.start_minute + MIN_BOOKING_MINUTES,
       )?.end_minute;
@@ -1432,13 +1439,14 @@ function Booking({
         kioskRangeFree(availableSlots, start, slot.end_minute);
       return {
         ...slot,
+        state,
         minimumEnd,
         canStart,
         canExtend,
         selectable:
           canStart ||
           canExtend ||
-          (slot.state === 'free' && slot.start_minute === start),
+          (state === 'free' && slot.start_minute === start),
       };
     });
   const hasAvailableSlots = upcomingSlots.some((slot) => slot.selectable);
@@ -1686,13 +1694,20 @@ function Booking({
                       const selected =
                         s.start_minute >= start && s.end_minute <= end;
                       const occupied =
-                        s.state !== 'free' || (!s.selectable && !selected);
+                        s.state !== 'free' && s.state !== 'blocked';
+                      const unavailable =
+                        s.state === 'blocked' || (!s.selectable && !selected);
+                      const slotStatus = occupied
+                        ? 'Занято'
+                        : unavailable
+                          ? 'Недоступно'
+                          : null;
                       const startCell = selected && s.start_minute === start;
                       const endCell = selected && s.end_minute === end;
                       return (
                         <button
                           key={s.start_minute}
-                          className={`btn ${selected ? 'btn-primary' : 'btn-secondary'}${occupied ? ' kiosk-slot-occupied' : ''}`}
+                          className={`btn ${selected ? 'btn-primary' : 'btn-secondary'}${slotStatus ? ' kiosk-slot-unavailable' : ''}`}
                           disabled={
                             !s.selectable ||
                             busy ||
@@ -1717,7 +1732,7 @@ function Booking({
                           }}
                         >
                           {kioskTime(s.start_minute)}–{kioskTime(s.end_minute)}
-                          {occupied && <small>Занято</small>}
+                          {slotStatus && <small>{slotStatus}</small>}
                           {startCell && <small>Начало</small>}
                           {endCell && <small>Окончание</small>}
                         </button>
@@ -1726,7 +1741,9 @@ function Booking({
                   </div>
                 )}
                 {!hasAvailableSlots && (
-                  <p>На выбранный день свободных интервалов нет.</p>
+                  <p>
+                    На выбранный день нет доступного времени для бронирования.
+                  </p>
                 )}
                 {upcomingSlots.length > 0 && (
                   <p className="kiosk-small kiosk-muted">Время московское.</p>

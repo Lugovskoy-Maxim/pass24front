@@ -854,7 +854,7 @@
   gap: 2px;
   min-height: 60px;
 }
-.kiosk .kiosk-slots .kiosk-slot-occupied:disabled {
+.kiosk .kiosk-slots .kiosk-slot-unavailable:disabled {
   background: #f9dedc;
   border-color: #e7b2ae;
   color: #702a28;
