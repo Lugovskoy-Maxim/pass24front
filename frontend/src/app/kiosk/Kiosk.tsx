@@ -2390,8 +2390,10 @@ export default function KioskPage() {
     const hide = () => {
       if (document.hidden) finish();
     };
-    const restoreKeyboardFocus = () =>
-      kioskRoot.current?.removeAttribute('data-pointer-focus');
+    const restoreKeyboardFocus = (event: KeyboardEvent) => {
+      if (event.key === 'Tab' || event.key.startsWith('Arrow'))
+        kioskRoot.current?.removeAttribute('data-pointer-focus');
+    };
     window.addEventListener('pagehide', leave);
     window.addEventListener('pageshow', leave);
     window.addEventListener('keydown', restoreKeyboardFocus, true);

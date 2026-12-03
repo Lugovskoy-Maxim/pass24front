@@ -195,18 +195,24 @@
   color: var(--kiosk-muted);
   opacity: 1;
 }
-.kiosk :is(button, select, input):focus-visible {
+.kiosk :is(select, input):focus-visible {
   outline: 3px solid var(--focus-border);
   outline-offset: 3px;
 }
 .kiosk :is(button, a.btn) {
   -webkit-tap-highlight-color: transparent;
 }
-.kiosk[data-pointer-focus] :is(button, a.btn):focus-visible,
-.kiosk[data-pointer-focus]
-  .kiosk-standby-wake:focus-visible
-  .kiosk-standby-cta {
+.kiosk :is(button, a.btn):focus {
   outline: none;
+}
+.kiosk:not([data-pointer-focus])
+  :is(button, a.btn):not(.kiosk-standby-wake):focus-visible {
+  background-color: color-mix(
+    in srgb,
+    var(--surface-elevated) 65%,
+    var(--focus-border)
+  );
+  color: var(--foreground);
 }
 .kiosk-muted {
   color: var(--kiosk-muted);
@@ -286,10 +292,6 @@
   background: var(--status-active);
   color: var(--kiosk-on-selected);
   font-weight: 750;
-}
-.kiosk-method-option:focus-visible {
-  outline: 3px solid var(--focus-border);
-  outline-offset: 1px;
 }
 .kiosk-checkout {
   align-items: center;
@@ -617,12 +619,11 @@
   max-height: clamp(36px, 9vmin, 96px);
   object-fit: contain;
 }
-.kiosk .kiosk-standby-wake:focus-visible {
-  outline: none;
-}
-.kiosk-standby-wake:focus-visible .kiosk-standby-cta {
-  outline: 2px solid #fff;
-  outline-offset: 3px;
+.kiosk:not([data-pointer-focus])
+  .kiosk-standby-wake:focus-visible
+  .kiosk-standby-cta {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
 }
 .kiosk-availability {
   --room-state: var(--muted);
