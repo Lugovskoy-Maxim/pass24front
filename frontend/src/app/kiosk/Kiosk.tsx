@@ -2150,8 +2150,8 @@ function Payment({
           <div className="kiosk-scan-instructions">
             <p className="kiosk-price">{officeMoney(payment.amount)}</p>
             <p>
-              Отсканируйте QR-код с экрана планшета и подтвердите оплату через
-              СБП.
+              Откройте камеру телефона и наведите её на QR-код. Нажмите на
+              появившуюся ссылку и оплатите через СБП.
             </p>
             {paymentState}
           </div>
