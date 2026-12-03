@@ -147,6 +147,11 @@ export function parseMoscow(value: string): number {
     value.includes('T') ? value : value.replace(' ', 'T') + '+03:00',
   );
 }
+export function isWeekend(date: string) {
+  const day = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return day === 0 || day === 6;
+}
+
 export function dateValue(value: unknown): string {
   const s = String(value ?? '');
   if (

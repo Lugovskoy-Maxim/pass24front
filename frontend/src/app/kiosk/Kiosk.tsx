@@ -1,6 +1,7 @@
 'use client';
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   ArrowLeft,
   ArrowRight,
@@ -11,7 +12,6 @@ import {
   CheckCircle2,
   Clock3,
   Hand,
-  KeyRound,
   Mail,
   QrCode,
   Settings,
@@ -43,6 +43,7 @@ import {
   BookingDraft,
   BookingPayer,
   BookingQuote,
+  MeetingPassOffer,
   officeMoney,
   validBookingEmail,
 } from '@/lib/office-services';
@@ -50,9 +51,16 @@ import { SiteBrand } from '@/components/SiteBrand';
 import { useTheme } from '@/components/ThemeProvider';
 import { MSTYLE_BRAND_DEFAULTS, resolveSiteIcon } from '@/lib/brand-defaults';
 import { useConfig } from '@/hooks/useConfig';
+import { KioskHistory } from './KioskHistory';
 import './kiosk.css';
 
 const minutePlural = new Intl.PluralRules('ru');
+const hourNumber = new Intl.NumberFormat('ru', { maximumFractionDigits: 2 });
+function hoursLabel(minutes: number) {
+  const hours = minutes / 60;
+  const form = minutePlural.select(hours);
+  return `${hourNumber.format(hours)} ${form === 'one' ? 'час' : form === 'many' ? 'часов' : 'часа'}`;
+}
 function durationLabel(minutes: number) {
   const form = minutePlural.select(minutes);
   return `${minutes} ${form === 'one' ? 'минута' : form === 'few' ? 'минуты' : 'минут'}`;
@@ -63,7 +71,7 @@ const IDLE_MS = 60_000;
 const STANDBY_IDLE_MS = 45_000;
 const MIN_BOOKING_MINUTES = 60;
 const SCHEDULE_REFRESH_MS = 15_000;
-type Screen = 'status' | 'login' | 'booking' | 'payment' | 'admin';
+type Screen = 'status' | 'login' | 'booking' | 'payment' | 'admin' | 'history';
 type BookingReceipt = {
   statusLabel: string;
   bookingNumber?: string;
@@ -73,6 +81,15 @@ function shiftBookingDate(date: string, days: number) {
   const next = new Date(`${date}T00:00:00Z`);
   next.setUTCDate(next.getUTCDate() + days);
   return next.toISOString().slice(0, 10);
+}
+function isWeekend(date: string) {
+  const day = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return day === 0 || day === 6;
+}
+
+function nextBookingDate(date: string) {
+  while (isWeekend(date)) date = shiftBookingDate(date, 1);
+  return date;
 }
 
 const weekdayLabels = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
@@ -150,7 +167,7 @@ function BookingDates({
               key={value}
               type="button"
               className="btn btn-secondary"
-              disabled={disabled}
+              disabled={disabled || isWeekend(value)}
               aria-label={calendarDateLabel.format(day)}
               aria-pressed={date === value}
               onClick={() => choose(value)}
@@ -205,7 +222,7 @@ function BookingDates({
                   key={value}
                   type="button"
                   className="btn btn-secondary"
-                  disabled={disabled || value < today}
+                  disabled={disabled || value < today || isWeekend(value)}
                   style={
                     index === 0 ? { gridColumnStart: offset + 1 } : undefined
                   }
@@ -248,25 +265,18 @@ function firstBookableSlot(slots: KioskSlot[], afterMinute = -1) {
 }
 const LOGIN_METHODS = [
   {
+    id: 'email',
+    label: 'Почта',
+    icon: Mail,
+    hint: 'name@example.ru',
+    type: 'text',
+  },
+  {
     id: 'phone',
     label: 'Телефон',
     icon: Smartphone,
     hint: '+7 (900) 000-00-00',
     type: 'tel',
-  },
-  {
-    id: 'login',
-    label: 'Логин',
-    icon: KeyRound,
-    hint: 'Ваш логин в Pass',
-    type: 'text',
-  },
-  {
-    id: 'email',
-    label: 'Почта',
-    icon: Mail,
-    hint: 'name@example.ru',
-    type: 'email',
   },
 ] as const;
 
@@ -550,7 +560,7 @@ function LoginForm({
   );
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
-  const [sms, setSms] = useState(!admin && !!deviceToken);
+  const [sms, setSms] = useState(false);
   const [smsSent, setSmsSent] = useState(false);
   const [mobile, setMobile] = useState(false);
   const [recover, setRecover] = useState(false);
@@ -705,33 +715,38 @@ function LoginForm({
         </p>
       )}
       <form onSubmit={submit} autoComplete="off" className="kiosk-stack">
-        <div
-          className="kiosk-methods"
-          role="radiogroup"
-          aria-label="Способ входа"
-        >
+        <div className="kiosk-methods" role="group" aria-label="Способ входа">
           {LOGIN_METHODS.map((option) => (
-            <label key={option.id} className="kiosk-method">
-              <input
-                type="radio"
-                name="login-method"
-                disabled={busy}
-                checked={method.id === option.id}
-                onChange={() => {
-                  setMethod(option);
-                  setLogin('');
-                  setPassword('');
-                  setSms(option.id === 'phone' && !admin && !!deviceToken);
-                  setSmsSent(false);
-                  setError('');
-                }}
-              />
-              <span className="kiosk-method-option">
-                <option.icon size={19} aria-hidden="true" />
-                {option.label}
-              </span>
-            </label>
+            <button
+              key={option.id}
+              type="button"
+              className="kiosk-method-option"
+              disabled={busy}
+              aria-pressed={method.id === option.id}
+              onClick={() => {
+                if (method.id === option.id) return;
+                setMethod(option);
+                setLogin('');
+                setPassword('');
+                setSms(option.id === 'phone' && !admin && !!deviceToken);
+                setSmsSent(false);
+                setError('');
+              }}
+            >
+              <option.icon size={19} aria-hidden="true" />
+              {option.label}
+            </button>
           ))}
+          {!admin && deviceToken && (
+            <button
+              type="button"
+              className="kiosk-method-option"
+              disabled={busy}
+              onClick={() => void startQr()}
+            >
+              <QrCode size={19} aria-hidden="true" /> QR-код
+            </button>
+          )}
         </div>
         <label>
           {method.id === 'email' ? 'Электронная почта' : method.label}
@@ -740,6 +755,7 @@ function LoginForm({
             className="input"
             name={`kiosk-${method.id}`}
             type={method.type}
+            inputMode={method.id === 'email' ? 'email' : undefined}
             placeholder={method.hint}
             required
             autoComplete="off"
@@ -850,16 +866,6 @@ function LoginForm({
               }}
             >
               Нет аккаунта? Зарегистрироваться
-            </button>
-          )}
-          {!admin && deviceToken && (
-            <button
-              type="button"
-              className="btn btn-secondary kiosk-qr-button"
-              disabled={busy}
-              onClick={() => void startQr()}
-            >
-              <QrCode size={19} aria-hidden="true" /> Войти по QR-коду
             </button>
           )}
         </div>
@@ -1183,6 +1189,7 @@ function Booking({
   onExit,
   onSuccess,
   onPayment,
+  onHistory,
 }: {
   session: KioskSession;
   status: KioskStatus;
@@ -1191,11 +1198,15 @@ function Booking({
   onExit: () => void;
   onSuccess: (receipt: BookingReceipt) => void;
   onPayment: (payment: KioskPayment) => void;
+  onHistory: () => void;
 }) {
   const offices = session.user.offices || [];
   const [officeId, setOfficeId] = useState(offices[0]?.id || '');
+  const [chooseOffice, setChooseOffice] = useState(false);
   const [selectedDate, setSelectedDate] = useState(initialDate || status.date);
-  const date = selectedDate < status.date ? status.date : selectedDate;
+  const date = nextBookingDate(
+    selectedDate < status.date ? status.date : selectedDate,
+  );
   const isToday = date === status.date;
   const [context, setContext] = useState<KioskBookingContext | null>(null);
   const [email, setEmail] = useState('');
@@ -1238,6 +1249,8 @@ function Booking({
   } | null>(null);
   const summary = useRef<HTMLHeadingElement>(null);
   const [summaryVisible, setSummaryVisible] = useState(false);
+  const [passError, setPassError] = useState('');
+  const passKeys = useRef(new Map<string, string>());
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -1261,7 +1274,7 @@ function Booking({
       return;
     }
     void (async () => {
-      const nextContext = await kioskApi.context(session.token, officeId);
+      const nextContext = await kioskApi.context(session.token, officeId, date);
       if (!active) return;
       setContext(nextContext);
       if (nextContext.rooms.some((room) => room.id === status.room.id)) {
@@ -1353,12 +1366,16 @@ function Booking({
     return () => observer.disconnect();
   }, [hasSelection]);
   const step = room?.config.slot_step_min || 30;
-  const hoursAllowed =
-    context?.canSpendHours &&
-    (!room?.office_service || room.office_service.mode === 'quota');
+  const quotaMinutes =
+    !room?.office_service || room.office_service.mode === 'quota'
+      ? context?.availableMinutes || 0
+      : 0;
+  const passMinutes =
+    room?.office_service?.mode === 'included' ? 0 : context?.passMinutes || 0;
+  const hoursAllowed = context?.canSpendHours && quotaMinutes + passMinutes > 0;
   const maxWriteoff =
     Math.floor(
-      Math.min(context?.availableMinutes || 0, Math.max(0, end - start)) / step,
+      Math.min(quotaMinutes + passMinutes, Math.max(0, end - start)) / step,
     ) * step;
   const writeoffMinutes =
     useHours && hoursAllowed
@@ -1418,7 +1435,10 @@ function Booking({
         minimumEnd,
         canStart,
         canExtend,
-        selectable: canStart || canExtend || slot.start_minute === start,
+        selectable:
+          canStart ||
+          canExtend ||
+          (slot.state === 'free' && slot.start_minute === start),
       };
     });
   const hasAvailableSlots = upcomingSlots.some((slot) => slot.selectable);
@@ -1439,6 +1459,36 @@ function Booking({
     context?.mode === 'pass' &&
     (!needsEmail || validBookingEmail(email));
   const canSubmit = valid && (!currentQuote || validBookingPayer(payer));
+  async function buyPass(offer: MeetingPassOffer) {
+    if (working.current || retry) return;
+    working.current = true;
+    setBusy(true);
+    setPassError('');
+    const offerKey = JSON.stringify([officeId, offer]);
+    const key =
+      passKeys.current.get(offerKey) ||
+      Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+        byte.toString(16).padStart(2, '0'),
+      ).join('');
+    passKeys.current.set(offerKey, key);
+    try {
+      const payment = await kioskApi.buyPass(
+        session.token,
+        officeId,
+        offer,
+        key,
+      );
+      if (alive.current) onPayment(payment);
+    } catch (error) {
+      if (alive.current) {
+        if (getErrorStatus(error) === 401) onExit();
+        else setPassError(getErrorMessage(error));
+      }
+    } finally {
+      working.current = false;
+      if (alive.current) setBusy(false);
+    }
+  }
   async function submit() {
     if ((!canSubmit && !retry) || working.current) return;
     let command = retry;
@@ -1518,314 +1568,440 @@ function Booking({
         <button className="kiosk-back" onClick={onExit}>
           <ArrowLeft size={20} aria-hidden="true" /> Назад
         </button>
-        <span>{session.user.full_name}</span>
-      </div>
-      <h1 tabIndex={-1}>Бронирование</h1>
-      <div
-        className={`kiosk-booking-grid${loaded && start >= 0 ? ' has-summary' : ''}`}
-      >
-        <div className="kiosk-panel kiosk-stack">
-          <div className="kiosk-booking-fields">
-            <div>
-              <label htmlFor="kiosk-booking-office">Ваш офис</label>
-              <select
-                id="kiosk-booking-office"
-                className="input"
-                value={officeId}
-                disabled={busy || !!retry}
-                onChange={(e) => setOfficeId(e.target.value)}
-              >
-                {offices.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.number} · {o.businessCenterName}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <BookingDates
-              today={status.date}
-              date={date}
-              disabled={busy || !!retry}
-              onChange={setSelectedDate}
-            />
-          </div>
-          {!offices.length && (
-            <p role="alert">
-              Для бронирования нужен назначенный офис. Обратитесь к
-              администратору.
-            </p>
-          )}
-          {loading && <p role="status">Загрузка свободного времени…</p>}
-          {loaded && !loading && context && !room && (
-            <p role="alert">Эта переговорная недоступна вашему офису.</p>
-          )}
-          {room && (
-            <>
-              <h2>
-                <CalendarDays size={22} />
-                {isToday ? `Сегодня · ${dateLabel}` : dateLabel}
-              </h2>
-              {hasAvailableSlots && (
-                <p className="kiosk-muted">
-                  Выберите время начала. Минимальная длительность брони — 1 час.
-                  Чтобы продлить бронь, нажмите последний нужный интервал.
-                </p>
-              )}
-              {slotRefreshFailed && (
-                <p role="status" className="kiosk-error">
-                  Не удалось обновить интервалы. Киоск повторит запрос
-                  автоматически.
-                </p>
-              )}
-              {upcomingSlots.length > 0 && (
-                <div
-                  className="kiosk-slots"
-                  role="group"
-                  aria-label="Интервалы бронирования"
-                >
-                  {upcomingSlots.map((s) => {
-                    const selected =
-                      s.start_minute >= start && s.end_minute <= end;
-                    return (
-                      <button
-                        key={s.start_minute}
-                        className={`btn ${selected ? 'btn-primary' : 'btn-secondary'}`}
-                        disabled={
-                          !s.selectable ||
-                          busy ||
-                          !!retry ||
-                          !connected ||
-                          slotRefreshFailed
-                        }
-                        aria-pressed={selected}
-                        aria-label={`${kioskTime(s.start_minute)}–${kioskTime(s.end_minute)}${s.selectable ? '' : ', недоступно'}`}
-                        onClick={() => {
-                          if (s.start_minute === start) {
-                            setStart(-1);
-                            setEnd(-1);
-                          } else if (s.canExtend) {
-                            setEnd(s.end_minute);
-                          } else if (s.canStart && s.minimumEnd !== undefined) {
-                            setStart(s.start_minute);
-                            setEnd(s.minimumEnd);
-                          }
-                        }}
-                      >
-                        {kioskTime(s.start_minute)}–{kioskTime(s.end_minute)}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-              {!hasAvailableSlots && (
-                <p>На выбранный день свободных интервалов нет.</p>
-              )}
-              {upcomingSlots.length > 0 && (
-                <p className="kiosk-small kiosk-muted">
-                  Недоступные интервалы затемнены. Время московское.
-                </p>
-              )}
-              {hoursAllowed && context && context.availableMinutes > 0 && (
-                <label className="kiosk-check">
-                  <input
-                    type="checkbox"
-                    checked={useHours}
-                    disabled={busy || !!retry}
-                    onChange={(e) => setUseHours(e.target.checked)}
-                  />
-                  Использовать бесплатные минуты · остаток{' '}
-                  {durationLabel(context.availableMinutes)}
-                </label>
-              )}
-              {useHours && hoursAllowed && maxWriteoff > 0 && (
-                <label>
-                  Сколько бесплатных минут использовать
-                  <select
-                    className="input"
-                    value={writeoffMinutes}
-                    disabled={busy || !!retry}
-                    onChange={(event) =>
-                      setChosenMinutes(Number(event.target.value))
-                    }
-                  >
-                    {Array.from(
-                      { length: maxWriteoff / step },
-                      (_, index) => (index + 1) * step,
-                    ).map((minutes) => (
-                      <option key={minutes} value={minutes}>
-                        {durationLabel(minutes)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-            </>
+        <div className="kiosk-tenant">
+          <strong>
+            {session.user.company_short_name ||
+              session.user.company ||
+              session.user.full_name}
+          </strong>
+          {offices.length > 0 && (
+            <span>
+              Офисы {offices.map((office) => office.number).join(', ')}
+            </span>
           )}
         </div>
-        {(error || (retry && !hasSelection)) && (
-          <div className="kiosk-error" role="alert">
-            {error || currentSubmissionError}{' '}
-            <button
-              className="kiosk-back"
-              disabled={busy}
-              onClick={() =>
-                retry ? void submit() : setRevision((r) => r + 1)
-              }
-            >
-              {retry ? 'Проверить бронирование' : 'Обновить интервалы'}
-            </button>
-          </div>
-        )}
-        {loaded && start >= 0 && (
-          <div className="kiosk-panel kiosk-stack kiosk-booking-summary">
-            <h2 ref={summary} tabIndex={-1}>
-              Ваша бронь
-            </h2>
-            <p>
-              {status.room.title} · {dateLabel}
-            </p>
-            <p className="kiosk-selection">
-              <Clock3 size={22} />
-              {kioskTime(start)}–{kioskTime(end)} · {durationLabel(end - start)}
-            </p>
-            {needsEmail && (
-              <label className="block text-sm">
-                Электронная почта для бронирования
-                <input
-                  className="input"
-                  type="email"
-                  autoComplete="off"
-                  required
-                  maxLength={191}
-                  value={email}
-                  disabled={busy || !!retry}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </label>
-            )}
-            {needsName && (
-              <label className="block text-sm">
-                Имя для бронирования
-                <input
-                  className="input"
-                  autoComplete="off"
-                  maxLength={191}
-                  value={contactName}
-                  disabled={busy || !!retry}
-                  onChange={(e) => setContactName(e.target.value)}
-                />
-              </label>
-            )}
-            <BookingPayerFields
-              payer={payer}
-              onChange={setPayer}
-              disabled={busy || !!retry}
-            />
-            <label>
-              Комментарий
-              <textarea
-                className="input"
-                maxLength={4000}
-                value={comment}
-                disabled={busy || !!retry}
-                onChange={(e) => setComment(e.target.value)}
-              />
-            </label>
-            {currentQuote?.total_amount_minor !== 0 && (
+      </div>
+      <div className="kiosk-booking-heading">
+        <h1 tabIndex={-1}>Бронирование</h1>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          disabled={busy || !!retry}
+          onClick={onHistory}
+        >
+          История аренды
+        </button>
+      </div>
+      {!offices.length ? (
+        <div className="kiosk-panel" role="alert">
+          В профиле нет назначенного офиса. Обратитесь к администратору
+          бизнес-центра.
+        </div>
+      ) : (
+        <div
+          className={`kiosk-booking-grid${loaded && start >= 0 ? ' has-summary' : ''}`}
+        >
+          <div className="kiosk-panel kiosk-stack">
+            <div className="kiosk-booking-fields">
               <div>
-                <label htmlFor="kiosk-booking-payment">Способ оплаты</label>
-                <select
-                  id="kiosk-booking-payment"
-                  className="input"
-                  value={paymentMethod}
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  aria-expanded={chooseOffice}
                   disabled={busy || !!retry}
-                  onChange={(e) => {
-                    setPaymentMethod(e.target.value);
-                    setQuote(null);
-                  }}
+                  onClick={() => setChooseOffice(!chooseOffice)}
                 >
-                  {qrPaymentAvailable && (
-                    <option value="qr_code">По QR-коду (СБП)</option>
-                  )}
-                  <option value="cash">Наличными / оплата по счёту</option>
-                </select>
-                {paymentMethod === 'cash' && (
-                  <p className="kiosk-muted">
-                    Для оплаты наличными или по счёту обратитесь к
-                    администратору бизнес-центра. Отправка заявки не резервирует
-                    время.
-                  </p>
-                )}
-                {!qrPaymentAvailable && (
-                  <p className="kiosk-muted">
-                    Оплата по QR-коду временно недоступна.
-                  </p>
+                  Офис{' '}
+                  {offices.find((office) => office.id === officeId)?.number}{' '}
+                  <ChevronRight size={18} aria-hidden="true" />
+                </button>
+                {chooseOffice && (
+                  <div
+                    className="kiosk-office-options"
+                    role="group"
+                    aria-label="Выберите офис"
+                  >
+                    {offices.map((office) => (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        key={office.id}
+                        aria-pressed={office.id === officeId}
+                        disabled={busy || !!retry}
+                        onClick={() => {
+                          setOfficeId(office.id);
+                          setChooseOffice(false);
+                          setPassError('');
+                        }}
+                      >
+                        {office.number}
+                        {office.businessCenterName &&
+                          ` · ${office.businessCenterName}`}
+                      </button>
+                    ))}
+                  </div>
                 )}
               </div>
+              <BookingDates
+                today={status.date}
+                date={date}
+                disabled={busy || !!retry}
+                onChange={setSelectedDate}
+              />
+            </div>
+            <p className="kiosk-small kiosk-muted">
+              Бронь на выходные оформляет администратор.
+            </p>
+            {loading && <p role="status">Загрузка свободного времени…</p>}
+            {loaded && !loading && context && !room && (
+              <p role="alert">Эта переговорная недоступна вашему офису.</p>
             )}
-            {(!free || start <= serverMinute) && (
-              <p role="alert" className="kiosk-error">
-                Выбранное время больше недоступно. Выберите другой интервал.
-              </p>
-            )}
-            {currentQuote && (
-              <div className="kiosk-quote" role="status">
-                <dl>
-                  {currentQuote.discount_minor > 0 && (
-                    <>
-                      <div>
-                        <dt>Стоимость по тарифу</dt>
-                        <dd>{officeMoney(currentQuote.base_amount_minor)}</dd>
-                      </div>
-                      <div>
-                        <dt>Скидка</dt>
-                        <dd>−{officeMoney(currentQuote.discount_minor)}</dd>
-                      </div>
-                    </>
-                  )}
-                  {currentQuote.writeoff_min > 0 && (
-                    <div>
-                      <dt>Спишем из бесплатных минут</dt>
-                      <dd>{durationLabel(currentQuote.writeoff_min)}</dd>
+            {room && (
+              <>
+                <h2>
+                  <CalendarDays size={22} />
+                  {isToday ? `Сегодня · ${dateLabel}` : dateLabel}
+                </h2>
+                <p>{room.config.price_label}</p>
+                {hasAvailableSlots && (
+                  <p className="kiosk-muted">
+                    Выберите время начала. Минимальная длительность брони — 1
+                    час. Чтобы продлить бронь, нажмите последний нужный
+                    интервал.
+                  </p>
+                )}
+                {slotRefreshFailed && (
+                  <p role="status" className="kiosk-error">
+                    Не удалось обновить интервалы. Киоск повторит запрос
+                    автоматически.
+                  </p>
+                )}
+                {upcomingSlots.length > 0 && (
+                  <div
+                    className="kiosk-slots"
+                    role="group"
+                    aria-label="Интервалы бронирования"
+                  >
+                    {upcomingSlots.map((s) => {
+                      const selected =
+                        s.start_minute >= start && s.end_minute <= end;
+                      const occupied =
+                        s.state !== 'free' || (!s.selectable && !selected);
+                      const startCell = selected && s.start_minute === start;
+                      const endCell = selected && s.end_minute === end;
+                      return (
+                        <button
+                          key={s.start_minute}
+                          className={`btn ${selected ? 'btn-primary' : 'btn-secondary'}${occupied ? ' kiosk-slot-occupied' : ''}`}
+                          disabled={
+                            !s.selectable ||
+                            busy ||
+                            !!retry ||
+                            !connected ||
+                            slotRefreshFailed
+                          }
+                          aria-pressed={selected}
+                          onClick={() => {
+                            if (s.start_minute === start) {
+                              setStart(-1);
+                              setEnd(-1);
+                            } else if (s.canExtend) {
+                              setEnd(s.end_minute);
+                            } else if (
+                              s.canStart &&
+                              s.minimumEnd !== undefined
+                            ) {
+                              setStart(s.start_minute);
+                              setEnd(s.minimumEnd);
+                            }
+                          }}
+                        >
+                          {kioskTime(s.start_minute)}–{kioskTime(s.end_minute)}
+                          {occupied && <small>Занято</small>}
+                          {startCell && <small>Начало</small>}
+                          {endCell && <small>Окончание</small>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                {!hasAvailableSlots && (
+                  <p>На выбранный день свободных интервалов нет.</p>
+                )}
+                {upcomingSlots.length > 0 && (
+                  <p className="kiosk-small kiosk-muted">Время московское.</p>
+                )}
+                {context?.canSpendHours &&
+                  (quotaMinutes > 0 || passMinutes > 0) && (
+                    <div className="kiosk-hours-balance">
+                      <span>
+                        Резидентские часы · {hoursLabel(quotaMinutes)}
+                      </span>
+                      {passMinutes > 0 && (
+                        <span>
+                          Часы по абонементу · {hoursLabel(passMinutes)}
+                        </span>
+                      )}
                     </div>
                   )}
-                  <div className="kiosk-quote-total">
-                    <dt>
-                      {currentQuote.total_amount_minor === 0
-                        ? 'Оплата не требуется'
-                        : paymentMethod === 'cash'
-                          ? 'К оплате у администратора'
-                          : 'К оплате'}
-                    </dt>
-                    <dd>{officeMoney(currentQuote.total_amount_minor)}</dd>
-                  </div>
-                </dl>
-              </div>
+                {hoursAllowed && (
+                  <label className="kiosk-check">
+                    <input
+                      type="checkbox"
+                      checked={useHours}
+                      disabled={busy || !!retry}
+                      onChange={(e) => setUseHours(e.target.checked)}
+                    />
+                    Использовать часы из баланса
+                  </label>
+                )}
+                {useHours && hoursAllowed && maxWriteoff > 0 && (
+                  <label>
+                    Сколько часов использовать
+                    <select
+                      className="input"
+                      value={writeoffMinutes}
+                      disabled={busy || !!retry}
+                      onChange={(event) =>
+                        setChosenMinutes(Number(event.target.value))
+                      }
+                    >
+                      {Array.from(
+                        { length: maxWriteoff / step },
+                        (_, index) => (index + 1) * step,
+                      ).map((minutes) => (
+                        <option key={minutes} value={minutes}>
+                          {hoursLabel(minutes)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {context?.canSpendHours &&
+                  room.office_service?.mode !== 'included' &&
+                  !!context.meetingPasses?.length && (
+                    <div className="kiosk-stack">
+                      <h2>Абонемент на месяц</h2>
+                      <div className="kiosk-pass-options">
+                        {context.meetingPasses.map((offer) => (
+                          <button
+                            key={offer.hours}
+                            type="button"
+                            className="btn btn-secondary"
+                            disabled={
+                              busy ||
+                              !!retry ||
+                              context.mode !== 'pass' ||
+                              !qrPaymentAvailable
+                            }
+                            onClick={() => void buyPass(offer)}
+                          >
+                            Купить {hoursLabel(offer.hours * 60)} ·{' '}
+                            {officeMoney(offer.priceMinor)}
+                          </button>
+                        ))}
+                      </div>
+                      {!qrPaymentAvailable && (
+                        <p className="kiosk-muted">
+                          Оплата абонемента по QR-коду временно недоступна.
+                        </p>
+                      )}
+                      {passError && (
+                        <p role="alert" className="kiosk-error">
+                          {passError}
+                        </p>
+                      )}
+                    </div>
+                  )}
+              </>
             )}
-            {currentSubmissionError && (
-              <p className="kiosk-error" role="alert">
-                {currentSubmissionError}
-              </p>
-            )}
-            <button
-              className="btn btn-primary"
-              disabled={(!canSubmit && !retry) || busy}
-              onClick={() => void submit()}
-            >
-              {busy
-                ? 'Подождите…'
-                : retry
-                  ? 'Проверить бронирование'
-                  : currentQuote
-                    ? paymentMethod === 'qr_code' &&
-                      currentQuote.total_amount_minor > 0
-                      ? 'Перейти к оплате'
-                      : 'Подтвердить бронирование'
-                    : 'Рассчитать стоимость'}
-            </button>
           </div>
-        )}
-      </div>
+          {(error || (retry && !hasSelection)) && (
+            <div className="kiosk-error" role="alert">
+              {error || currentSubmissionError}{' '}
+              <button
+                className="kiosk-back"
+                disabled={busy}
+                onClick={() =>
+                  retry ? void submit() : setRevision((r) => r + 1)
+                }
+              >
+                {retry ? 'Проверить бронирование' : 'Обновить интервалы'}
+              </button>
+            </div>
+          )}
+          {loaded && start >= 0 && (
+            <div className="kiosk-panel kiosk-stack kiosk-booking-summary">
+              <h2 ref={summary} tabIndex={-1}>
+                Ваша бронь
+              </h2>
+              <p>
+                {status.room.title} · {dateLabel}
+              </p>
+              <p className="kiosk-selection">
+                <Clock3 size={22} />
+                {kioskTime(start)}–{kioskTime(end)} ·{' '}
+                {durationLabel(end - start)}
+              </p>
+              {needsEmail && (
+                <div className="text-sm">
+                  <label htmlFor="kiosk-contact-email">
+                    Электронная почта для бронирования
+                  </label>
+                  <span
+                    id="kiosk-contact-email-hint"
+                    className="kiosk-contact-hint kiosk-muted"
+                  >
+                    В профиле нет электронной почты.
+                  </span>
+                  <input
+                    id="kiosk-contact-email"
+                    aria-describedby="kiosk-contact-email-hint"
+                    className="input"
+                    type="email"
+                    autoComplete="off"
+                    required
+                    maxLength={191}
+                    value={email}
+                    disabled={busy || !!retry}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                </div>
+              )}
+              {needsName && (
+                <div className="text-sm">
+                  <label htmlFor="kiosk-contact-name">
+                    Имя для бронирования
+                  </label>
+                  <span
+                    id="kiosk-contact-name-hint"
+                    className="kiosk-contact-hint kiosk-muted"
+                  >
+                    В профиле нет имени.
+                  </span>
+                  <input
+                    id="kiosk-contact-name"
+                    aria-describedby="kiosk-contact-name-hint"
+                    className="input"
+                    autoComplete="off"
+                    maxLength={191}
+                    value={contactName}
+                    disabled={busy || !!retry}
+                    onChange={(e) => setContactName(e.target.value)}
+                  />
+                </div>
+              )}
+              <BookingPayerFields
+                payer={payer}
+                onChange={setPayer}
+                disabled={busy || !!retry}
+              />
+              <label>
+                Комментарий
+                <textarea
+                  className="input"
+                  maxLength={4000}
+                  value={comment}
+                  disabled={busy || !!retry}
+                  onChange={(e) => setComment(e.target.value)}
+                />
+              </label>
+              {currentQuote?.total_amount_minor !== 0 && (
+                <div>
+                  <label htmlFor="kiosk-booking-payment">Способ оплаты</label>
+                  <select
+                    id="kiosk-booking-payment"
+                    className="input"
+                    value={paymentMethod}
+                    disabled={busy || !!retry}
+                    onChange={(e) => {
+                      setPaymentMethod(e.target.value);
+                      setQuote(null);
+                    }}
+                  >
+                    {qrPaymentAvailable && (
+                      <option value="qr_code">По QR-коду (СБП)</option>
+                    )}
+                    <option value="cash">Наличными / оплата по счёту</option>
+                  </select>
+                  {paymentMethod === 'cash' && (
+                    <p className="kiosk-muted">
+                      Для оплаты наличными или по счёту обратитесь к
+                      администратору бизнес-центра. Отправка заявки не
+                      резервирует время.
+                    </p>
+                  )}
+                  {!qrPaymentAvailable && (
+                    <p className="kiosk-muted">
+                      Оплата по QR-коду временно недоступна.
+                    </p>
+                  )}
+                </div>
+              )}
+              {(!free || start <= serverMinute) && (
+                <p role="alert" className="kiosk-error">
+                  Выбранное время больше недоступно. Выберите другой интервал.
+                </p>
+              )}
+              {currentQuote && (
+                <div className="kiosk-quote" role="status">
+                  <dl>
+                    {currentQuote.discount_minor > 0 && (
+                      <>
+                        <div>
+                          <dt>Стоимость по тарифу</dt>
+                          <dd>{officeMoney(currentQuote.base_amount_minor)}</dd>
+                        </div>
+                        <div>
+                          <dt>Скидка</dt>
+                          <dd>−{officeMoney(currentQuote.discount_minor)}</dd>
+                        </div>
+                      </>
+                    )}
+                    {currentQuote.writeoff_min > 0 && (
+                      <div>
+                        <dt>Спишем из баланса часов</dt>
+                        <dd>{hoursLabel(currentQuote.writeoff_min)}</dd>
+                      </div>
+                    )}
+                    <div className="kiosk-quote-total">
+                      <dt>
+                        {currentQuote.total_amount_minor === 0
+                          ? 'Оплата не требуется'
+                          : paymentMethod === 'cash'
+                            ? 'К оплате у администратора'
+                            : 'К оплате'}
+                      </dt>
+                      <dd>{officeMoney(currentQuote.total_amount_minor)}</dd>
+                    </div>
+                  </dl>
+                </div>
+              )}
+              {currentSubmissionError && (
+                <p className="kiosk-error" role="alert">
+                  {currentSubmissionError}
+                </p>
+              )}
+              <button
+                className="btn btn-primary"
+                disabled={(!canSubmit && !retry) || busy}
+                onClick={() => void submit()}
+              >
+                {busy
+                  ? 'Подождите…'
+                  : retry
+                    ? 'Проверить бронирование'
+                    : currentQuote
+                      ? paymentMethod === 'qr_code' &&
+                        currentQuote.total_amount_minor > 0
+                        ? 'Перейти к оплате'
+                        : 'Подтвердить бронирование'
+                      : 'Рассчитать стоимость'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
       {hasSelection && !summaryVisible && (
         <div className="kiosk-booking-jump">
           <button
@@ -1882,6 +2058,7 @@ function Payment({
     };
   }, [payment]);
   const pending = !status || status.state === 'pending';
+  const isPass = 'passId' in payment;
   const checkout =
     pending && status?.confirmationUrl?.startsWith('https://')
       ? status.confirmationUrl
@@ -1904,7 +2081,9 @@ function Payment({
       {connectionError
         ? 'Не удалось проверить статус. Повторяем запрос…'
         : status && status.state !== 'pending'
-          ? `Статус брони: ${status.statusLabel}`
+          ? isPass
+            ? status.statusLabel
+            : `Статус брони: ${status.statusLabel}`
           : status?.preparation
             ? preparationMessage[status.preparation]
             : checkout
@@ -1915,7 +2094,8 @@ function Payment({
   return (
     <section className="kiosk-panel kiosk-checkout kiosk-stack kiosk-scan-panel">
       <button className="kiosk-back" onClick={onExit}>
-        <ArrowLeft size={20} aria-hidden="true" /> Назад к расписанию
+        <ArrowLeft size={20} aria-hidden="true" />{' '}
+        {isPass ? 'Назад к бронированию' : 'Назад к расписанию'}
       </button>
       {pending ? (
         <QrCode size={30} aria-hidden="true" />
@@ -1935,7 +2115,10 @@ function Payment({
             ? 'Оплата получена'
             : 'Платёж не состоялся'}
       </h1>
-      {payment.bookingNumber && (
+      {isPass && (
+        <p className="kiosk-booking-reference">Абонемент на переговорную</p>
+      )}
+      {!isPass && payment.bookingNumber && (
         <p className="kiosk-booking-reference">Бронь {payment.bookingNumber}</p>
       )}
       {checkout ? (
@@ -2111,9 +2294,17 @@ export default function KioskPage() {
     null,
   );
   const [tomorrowError, setTomorrowError] = useState('');
-  const [screen, setScreen] = useState<Screen>('status');
+  const [currentScreen, setScreen] =
+    useState<Exclude<Screen, 'history'>>('status');
+  const pathname = usePathname();
+  const router = useRouter();
+  const historyRoute = pathname === '/kiosk/history';
   const [initialDate, setInitialDate] = useState<string>();
   const [session, setSession] = useState<KioskSession | null>(null);
+  const screen: Screen =
+    historyRoute && currentScreen === 'booking' && session
+      ? 'history'
+      : currentScreen;
   const [payment, setPayment] = useState<KioskPayment | null>(null);
   const [error, setError] = useState('');
   const [lastUpdate, setLastUpdate] = useState(0);
@@ -2136,6 +2327,9 @@ export default function KioskPage() {
     setScreen('status');
     setFormKey((n) => n + 1);
   }, []);
+  useEffect(() => {
+    if (historyRoute && !session) router.replace('/kiosk');
+  }, [historyRoute, session, router]);
   const touch = useCallback(() => {
     const duration = screen === 'payment' ? 3 * IDLE_MS : IDLE_MS;
     deadline.current = Date.now() + duration;
@@ -2196,12 +2390,16 @@ export default function KioskPage() {
     const hide = () => {
       if (document.hidden) finish();
     };
+    const restoreKeyboardFocus = () =>
+      kioskRoot.current?.removeAttribute('data-pointer-focus');
     window.addEventListener('pagehide', leave);
     window.addEventListener('pageshow', leave);
+    window.addEventListener('keydown', restoreKeyboardFocus, true);
     document.addEventListener('visibilitychange', hide);
     return () => {
       window.removeEventListener('pagehide', leave);
       window.removeEventListener('pageshow', leave);
+      window.removeEventListener('keydown', restoreKeyboardFocus, true);
       document.removeEventListener('visibilitychange', hide);
     };
   }, [finish]);
@@ -2312,7 +2510,7 @@ export default function KioskPage() {
     setLastUpdate(0);
     finish();
   }
-  function open(next: Screen, date?: string) {
+  function open(next: Exclude<Screen, 'history'>, date?: string) {
     deadline.current = Date.now() + IDLE_MS;
     setRemaining(60);
     setSession(null);
@@ -2384,6 +2582,7 @@ export default function KioskPage() {
   const schedule = scheduleTomorrow
     ? groupSchedule(shownStatus?.slots)
     : todaySchedule;
+  const freeDay = schedule.length === 1 && schedule[0].state === 'free';
   const showCurrentPeriod = !scheduleTomorrow && liveSchedule;
   const workStart = schedule[0]?.start_minute ?? 0;
   const workEnd = schedule[schedule.length - 1]?.end_minute ?? 0;
@@ -2401,6 +2600,7 @@ export default function KioskPage() {
       ref={kioskRoot}
       className={`kiosk kiosk-screen-${screen}${screen === 'status' && deviceToken ? ' kiosk-dashboard-screen' : ''}`}
       onPointerDownCapture={(event) => {
+        event.currentTarget.toggleAttribute('data-pointer-focus', true);
         if (!(
           event.target instanceof Element &&
           event.target.closest('.kiosk-idle button')
@@ -2531,8 +2731,8 @@ export default function KioskPage() {
                         !nextFree ||
                         nextFree.start_minute !== currentPeriod.end_minute) && (
                         <p className="kiosk-until">
-                          До {kioskTime(currentPeriod.end_minute)} ·{' '}
-                          {durationLabel(currentPeriod.end_minute - minute)}
+                          {kioskTime(currentPeriod.start_minute)}–
+                          {kioskTime(currentPeriod.end_minute)}
                         </p>
                       )}
                     {nextFree && !available && (
@@ -2616,7 +2816,7 @@ export default function KioskPage() {
                     {shownStatus && !shownStatus.slots.length && (
                       <p>Рабочие интервалы не заданы.</p>
                     )}
-                    {workSpan > 0 && (
+                    {workSpan > 0 && !freeDay && (
                       <div className="kiosk-timeline" aria-hidden="true">
                         <div className="kiosk-timeline-track">
                           {schedule.map((period) => (
@@ -2664,27 +2864,45 @@ export default function KioskPage() {
                       </div>
                     )}
                     <div
-                      className={`kiosk-schedule ${!connected ? 'is-stale' : ''}`}
+                      className={`kiosk-schedule${freeDay ? ' kiosk-schedule-free-day' : ''}${!connected ? ' is-stale' : ''}`}
+                      role={freeDay ? 'group' : undefined}
+                      aria-label={
+                        freeDay
+                          ? 'Переговорная свободна весь рабочий день'
+                          : undefined
+                      }
                     >
-                      {schedule.map((s) => (
-                        <div
-                          key={s.start_minute}
-                          className={`kiosk-schedule-row ${s.state === 'free' ? 'is-free' : ''}`}
-                          aria-current={
-                            showCurrentPeriod && s === currentPeriod
-                              ? 'time'
-                              : undefined
-                          }
-                        >
-                          <span>
-                            {kioskTime(s.start_minute)}–
-                            {kioskTime(s.end_minute)}
-                          </span>
-                          <strong>
-                            {s.state === 'free' ? 'Свободно' : 'Занято'}
-                          </strong>
-                        </div>
-                      ))}
+                      {freeDay
+                        ? [workStart, workEnd].map((time) => (
+                            <div
+                              className="kiosk-schedule-row is-free kiosk-schedule-endpoint"
+                              key={time}
+                            >
+                              <span>{kioskTime(time)}</span>
+                              {time === workStart && <strong>Свободно</strong>}
+                            </div>
+                          ))
+                        : schedule.map((s) => (
+                            <div
+                              key={s.start_minute}
+                              className={`kiosk-schedule-row ${s.state === 'free' ? 'is-free' : ''}`}
+                              aria-current={
+                                showCurrentPeriod &&
+                                s.start_minute <= minute &&
+                                minute < s.end_minute
+                                  ? 'time'
+                                  : undefined
+                              }
+                            >
+                              <span>
+                                {kioskTime(s.start_minute)}–
+                                {kioskTime(s.end_minute)}
+                              </span>
+                              <strong>
+                                {s.state === 'free' ? 'Свободно' : 'Занято'}
+                              </strong>
+                            </div>
+                          ))}
                     </div>
                     {!connected && status && (
                       <p className="kiosk-muted">
@@ -2725,10 +2943,11 @@ export default function KioskPage() {
                 initialDate={initialDate}
                 connected={connected && status.date === today}
                 onExit={finish}
+                onHistory={() => router.push('/kiosk/history')}
                 onPayment={(value) => {
                   deadline.current = Date.now() + 3 * IDLE_MS;
                   setRemaining(180);
-                  setSession(null);
+                  if (!('passId' in value)) setSession(null);
                   setPayment(value);
                   setScreen('payment');
                 }}
@@ -2738,8 +2957,26 @@ export default function KioskPage() {
                 }}
               />
             )}
+            {screen === 'history' && session && (
+              <KioskHistory
+                session={session}
+                onBack={() => router.replace('/kiosk')}
+                onExit={finish}
+                hoursLabel={hoursLabel}
+              />
+            )}
             {screen === 'payment' && payment && (
-              <Payment payment={payment} onExit={finish} />
+              <Payment
+                payment={payment}
+                onExit={() => {
+                  if ('passId' in payment && session) {
+                    setPayment(null);
+                    setScreen('booking');
+                    deadline.current = Date.now() + IDLE_MS;
+                    setRemaining(60);
+                  } else finish();
+                }}
+              />
             )}
             {screen !== 'status' && screen !== 'payment' && remaining <= 15 && (
               <div className="kiosk-idle">

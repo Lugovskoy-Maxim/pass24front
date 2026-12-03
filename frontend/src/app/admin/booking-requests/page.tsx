@@ -299,7 +299,12 @@ export default function BookingRequestsPage() {
       setAction('');
       setNote('');
       await load();
-      toast('Изменения сохранены', 'success');
+      toast(
+        action === 'send-payment-link'
+          ? 'Отправка ссылки поставлена в очередь'
+          : 'Изменения сохранены',
+        'success',
+      );
     } catch (e) {
       toast(getErrorMessage(e), 'error');
     } finally {
@@ -830,6 +835,15 @@ export default function BookingRequestsPage() {
               </div>
               {finance && (
                 <div className="flex flex-wrap gap-2">
+                  {b.status === 'hold' && (
+                    <button
+                      className="btn btn-secondary"
+                      disabled={!writable}
+                      onClick={() => setAction('send-payment-link')}
+                    >
+                      Отправить ссылку на оплату
+                    </button>
+                  )}
                   {!detail.invoice ? (
                     <button
                       className="btn btn-secondary"
@@ -928,6 +942,8 @@ export default function BookingRequestsPage() {
                           hours: 'Корректировка часов',
                           'issue-invoice': 'Выставить счёт',
                           'send-invoice': 'Отправить счёт заказчику',
+                          'send-payment-link':
+                            'Отправить ссылку на оплату заказчику',
                         } as Record<string, string>
                       )[action]
                     }

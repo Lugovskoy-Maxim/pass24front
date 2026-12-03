@@ -364,7 +364,9 @@ function LoginPageInner() {
       lastName: nameParts.lastName.trim(),
       firstName: nameParts.firstName.trim(),
       middleName: nameParts.middleName.trim() || undefined,
-      birthDate: birthDate || undefined,
+      birthDate: birthDate
+        ? birthDate.split('.').reverse().join('-')
+        : undefined,
       fullName: buildFullName(nameParts),
       company: company.trim(),
     };
@@ -764,9 +766,28 @@ function LoginPageInner() {
                 <FormField id="birthDate" label="Дата рождения">
                   <FormInput
                     id="birthDate"
-                    type="date"
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="ДД.ММ.ГГГГ"
+                    pattern="[0-9]{2}\.[0-9]{2}\.[0-9]{4}"
+                    maxLength={10}
                     value={birthDate}
-                    onChange={(e) => setBirthDate(e.target.value)}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      const date = /^\d{4}-\d{2}-\d{2}$/.test(value)
+                        ? value.split('-').reverse().join('.')
+                        : value;
+                      const digits = date.replace(/\D/g, '').slice(0, 8);
+                      setBirthDate(
+                        [
+                          digits.slice(0, 2),
+                          digits.slice(2, 4),
+                          digits.slice(4),
+                        ]
+                          .filter(Boolean)
+                          .join('.'),
+                      );
+                    }}
                   />
                 </FormField>
                 <FormField

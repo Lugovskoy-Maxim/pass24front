@@ -53,7 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     // Shared kiosks authenticate visitors in memory, independently of the site session.
-    if (window.location.pathname === '/kiosk') {
+    if (['/kiosk', '/kiosk/history'].includes(window.location.pathname)) {
       setLoading(false);
       return;
     }

@@ -264,6 +264,8 @@ export class OperationsAdminController {
       return this.payments.invoice(actor, n, body, key);
     if (action === 'send-invoice')
       return this.payments.sendInvoice(actor, n, body, key);
+    if (action === 'send-payment-link')
+      return this.payments.sendPaymentLink(actor, n, body, key);
     if (action === 'transfer' || action === 'extend')
       return this.bookings.change(actor, n, action, body, key);
     if (action === 'repeat') return this.bookings.repeat(actor, n, body, key);
@@ -476,8 +478,10 @@ export class OperationsPrivateController {
       return this.bookings.availability(
         integer(body.room_id, 'room_id', 1),
         String(body.date || ''),
+        false,
+        true,
       );
-    if (body.action === 'catalog') return this.bookings.catalog.get();
+    if (body.action === 'catalog') return this.bookings.publicCatalog();
     if (body.action === 'ownership')
       return this.store.ownership().then((s) => ({
         mode: s?.mode || 'mstyle',

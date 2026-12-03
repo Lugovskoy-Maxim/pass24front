@@ -36,11 +36,13 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       const bookingRead =
         request.method === 'GET' &&
         (path === '/api/office-services/bookings/context' ||
+          path === '/api/office-services/bookings/history' ||
           path ===
             `/api/office-services/bookings/rooms/${payload.kioskRoomId}/slots`);
       const bookingWrite =
         request.method === 'POST' &&
         (path === '/api/office-services/bookings/quote' ||
+          path === '/api/office-services/bookings/meeting-pass' ||
           path === '/api/office-services/bookings/kiosk');
       if (!bookingRead && !bookingWrite) throw new UnauthorizedException();
     }
@@ -70,6 +72,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       kioskRoomId: payload.kioskRoomId,
       email: payload.email,
       accountEmail: user.email,
+      accountPhone: user.phone,
       role: user.role || payload.role,
       fullName: user.fullName,
       company: user.company,

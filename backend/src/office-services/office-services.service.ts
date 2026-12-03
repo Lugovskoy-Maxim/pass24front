@@ -37,7 +37,68 @@ export class OfficeServicesService implements OnModuleInit {
   private collection(name: string) {
     return this.connection.db!.collection<any>(name);
   }
+  async meetingRates() {
+    const saved = await this.collection('office_booking_settings').findOne({
+      key: 'meeting-rates',
+    });
+    return {
+      residentRateMinor: saved?.residentRateMinor ?? 105000,
+      guestRateMinor: saved?.guestRateMinor ?? 126000,
+      passes: saved?.passes ?? [{ hours: 8, priceMinor: 672000 }],
+    } as {
+      residentRateMinor: number;
+      guestRateMinor: number;
+      passes: { hours: number; priceMinor: number }[];
+    };
+  }
+  async saveMeetingRates(body: any, user: any) {
+    this.assertProperty(user, null, true);
+    if (!Array.isArray(body.passes) || body.passes.length > 20)
+      invalid('Укажите до 20 вариантов абонемента');
+    const passes = body.passes.map((pass: any) => ({
+      hours: num(pass?.hours, 1000, 1),
+      priceMinor: num(pass?.priceMinor, 100000000, 100),
+    }));
+    if (new Set(passes.map((pass) => pass.hours)).size !== passes.length)
+      invalid('Количество часов в абонементах должно различаться');
+    const rates = {
+      residentRateMinor: num(body.residentRateMinor, 100000000, 100),
+      guestRateMinor: num(body.guestRateMinor, 100000000, 100),
+      passes,
+    };
+    await this.collection('office_booking_settings').updateOne(
+      { key: 'meeting-rates' },
+      { $set: rates },
+      { upsert: true },
+    );
+    return rates;
+  }
+  async hourlyMeetingCatalog(catalog: any, resident: boolean) {
+    const rates = await this.meetingRates();
+    const price = resident ? rates.residentRateMinor : rates.guestRateMinor;
+    return {
+      ...catalog,
+      version: `${catalog.version}:meeting:${price}`,
+      rooms: catalog.rooms.map((room: any) =>
+        room.type !== 'meeting' || room.office_service
+          ? room
+          : {
+              ...room,
+              config: {
+                ...room.config,
+                price_unit: 'hour',
+                price_amount_minor: price,
+                price_label: `${new Intl.NumberFormat('ru-RU').format(price / 100)} ₽/час с НДС`,
+              },
+            },
+      ),
+    };
+  }
   async onModuleInit() {
+    await this.collection('office_booking_settings').createIndex(
+      { key: 1 },
+      { unique: true },
+    );
     await this.collection('office_categories').createIndex(
       { code: 1 },
       { unique: true },
@@ -323,13 +384,9 @@ export class OfficeServicesService implements OnModuleInit {
         : [];
     });
   }
-  async officeForProfile(
-    profile: any,
-    officeId: string | undefined,
-    session?: ClientSession,
-  ) {
+  async officesForProfile(profile: any, session?: ClientSession) {
     const ids: string[] = profile.officeIds || [];
-    const linked = await this.offices
+    return this.offices
       .find({
         $or: [
           { externalId: { $in: ids } },
@@ -339,6 +396,13 @@ export class OfficeServicesService implements OnModuleInit {
       })
       .session(session || null)
       .lean();
+  }
+  async officeForProfile(
+    profile: any,
+    officeId: string | undefined,
+    session?: ClientSession,
+  ) {
+    const linked = await this.officesForProfile(profile, session);
     if (officeId) {
       const selected = linked.find(
         (o) => String(o._id) === officeId || o.externalId === officeId,
@@ -382,21 +446,7 @@ export class OfficeServicesService implements OnModuleInit {
     profile: any,
     session?: ClientSession,
   ): Promise<number | null> {
-    const ids = profile.officeIds || [];
-    const offices = await this.offices
-      .find({
-        $or: [
-          { externalId: { $in: ids } },
-          {
-            _id: {
-              $in: ids.filter((id: string) => Types.ObjectId.isValid(id)),
-            },
-          },
-        ],
-        isActive: true,
-      })
-      .session(session || null)
-      .lean();
+    const offices = await this.officesForProfile(profile, session);
     let quota: number | null = null;
     for (const office of offices) {
       const services = await this.collection('office_service_prices')
@@ -487,6 +537,7 @@ export class OfficeServicesService implements OnModuleInit {
       rooms,
       version: `${catalog.version}:office:${String(office._id)}:${JSON.stringify(snapshot)}`,
       office_id: String(office._id),
+      office_number: office.number,
     };
   }
 }

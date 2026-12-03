@@ -3,6 +3,7 @@ import type {
   BookingContext,
   BookingDraft,
   BookingQuote,
+  MeetingPassOffer,
 } from './office-services';
 
 export type KioskSlot = {
@@ -19,17 +20,35 @@ export type KioskStatus = {
 export type KioskSession = { token: string; user: User };
 export type KioskBookingContext = BookingContext & {
   onlinePayment?: KioskPaymentSetup;
+  passMinutes?: number;
+  meetingPasses?: MeetingPassOffer[];
 };
 export type KioskLoginChallenge = {
   approvalCode: string;
   claimCode: string;
   displayCode: string;
 };
-export type KioskPayment = {
-  bookingId: number;
-  bookingNumber?: string;
-  token: string;
-  amount: number;
+export type KioskPayment = (
+  | {
+      bookingId: number;
+      bookingNumber?: string;
+      token: string;
+    }
+  | { passId: string }
+) & { amount: number };
+export type KioskHistoryItem = {
+  id: number;
+  number: string;
+  roomTitle?: string;
+  officeId?: string;
+  officeNumber?: string;
+  segments: Array<{ date: string; start_minute: number; end_minute: number }>;
+  status: string;
+  paymentStatus: string;
+  paymentMethod: string;
+  amountMinor: number;
+  hoursDebitedMinutes: number;
+  payments: { method: string | null; amountMinor: number }[];
 };
 export type KioskPaymentStatus = {
   state: 'pending' | 'paid' | 'canceled';
@@ -158,9 +177,9 @@ export const kioskApi = {
       tomorrow ? '/kiosk/status?day=tomorrow' : '/kiosk/status',
       token,
     ),
-  context: (token: string, officeId: string) =>
+  context: (token: string, officeId: string, date: string) =>
     call<KioskBookingContext>(
-      `/office-services/bookings/context?kiosk=1&officeId=${encodeURIComponent(officeId)}`,
+      `/office-services/bookings/context?kiosk=1&officeId=${encodeURIComponent(officeId)}&date=${encodeURIComponent(date)}`,
       token,
     ),
   slots: (token: string, officeId: string, roomId: number, date: string) =>
@@ -170,11 +189,34 @@ export const kioskApi = {
     ),
   quote: (token: string, draft: BookingDraft) =>
     call<BookingQuote>('/office-services/bookings/quote?kiosk=1', token, draft),
-  paymentStatus: ({ bookingId, token }: KioskPayment) =>
-    call<KioskPaymentStatus>('/kiosk/payment-status', null, {
-      bookingId,
+  history: (token: string, page: number) =>
+    call<{ items: KioskHistoryItem[]; total: number }>(
+      `/office-services/bookings/history?page=${page}`,
       token,
-    }),
+    ),
+  buyPass: (
+    token: string,
+    officeId: string,
+    offer: MeetingPassOffer,
+    key: string,
+  ) =>
+    request<{ passId: string; amount: number }>(
+      '/office-services/bookings/meeting-pass',
+      {
+        method: 'POST',
+        body: JSON.stringify({ officeId, ...offer }),
+        headers: { 'Idempotency-Key': key },
+      },
+      { token },
+    ),
+  paymentStatus: (payment: KioskPayment) =>
+    call<KioskPaymentStatus>(
+      '/kiosk/payment-status',
+      null,
+      'passId' in payment
+        ? { passId: payment.passId }
+        : { bookingId: payment.bookingId, token: payment.token },
+    ),
   create: (token: string, draft: BookingDraft, key: string) =>
     request<{
       booking: {
