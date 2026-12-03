@@ -70,6 +70,10 @@ export class OperationsStore implements OnModuleInit {
       id: -1,
     });
     await this.collection('hours_ledger').createIndex({ booking_id: 1, id: 1 });
+    await this.collection('meeting_passes').createIndex({
+      resource_profile_id: 1,
+      valid_until: 1,
+    });
     await this.collection('commands').createIndex({ key: 1 }, { unique: true });
     await this.collection('room_days').createIndex(
       { room_id: 1, date: 1 },

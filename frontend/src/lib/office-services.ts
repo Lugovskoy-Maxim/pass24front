@@ -141,6 +141,13 @@ export const officeServices = {
     request<OfficeCategory>('/office-services/admin/categories', body(value)),
   prices: () =>
     request<{ services: PriceService[] }>('/office-services/admin/prices'),
+  meetingRates: () =>
+    request<MeetingRates>('/office-services/admin/meeting-rates'),
+  saveMeetingRates: (value: MeetingRates) =>
+    request<MeetingRates>(
+      '/office-services/admin/meeting-rates',
+      body(value, 'PATCH'),
+    ),
   savePrice: (value: Omit<PriceService, 'id'>, id?: string) =>
     request<{ service: PriceService }>(
       `/office-services/admin/prices${id ? `/${id}` : ''}`,
@@ -181,6 +188,13 @@ export const officeServices = {
       headers: { 'Idempotency-Key': key },
     }),
 };
+export type MeetingPassOffer = { hours: number; priceMinor: number };
+export type MeetingRates = {
+  residentRateMinor: number;
+  guestRateMinor: number;
+  passes: MeetingPassOffer[];
+};
+
 export type BookingRoom = {
   id: number;
   title: string;

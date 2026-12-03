@@ -142,6 +142,7 @@ describe('Operations with real replica-set transactions', () => {
     });
     await connection.db!.collection('offices').deleteMany({});
     await connection.db!.collection('office_service_prices').deleteMany({});
+    await connection.db!.collection('office_booking_settings').deleteMany({});
     for (const col of await connection.db!.collections())
       if (col.collectionName.startsWith('mstyle_')) await col.deleteMany({});
     await store
@@ -831,6 +832,168 @@ describe('Operations with real replica-set transactions', () => {
     expect(
       (await hours.read(resident, 'prf_test')).account!.available_balance_min,
     ).toBe(120);
+  });
+  it('activates a paid meeting pass once, keeps its balance on quota renewal and refunds to the pass', async () => {
+    const config = jest.spyOn(payments, 'paymentConfig').mockResolvedValue({
+      enabled: true,
+      shop_id: 'test-shop',
+      secret_key: 'test-key',
+      capture: true,
+    });
+    const gateway = jest.spyOn(payments as any, 'gateway');
+    try {
+      const offer = { hours: 8, priceMinor: 672000 };
+      const validate = jest.fn().mockResolvedValue(undefined);
+      const purchase = await payments.buyMeetingPass(
+        resident,
+        'prf_test',
+        offer,
+        {},
+        'pass-purchase',
+        validate,
+      );
+      await expect(
+        payments.buyMeetingPass(
+          resident,
+          'prf_test',
+          offer,
+          {},
+          'pass-purchase',
+          validate,
+        ),
+      ).resolves.toEqual(purchase);
+      expect(validate).toHaveBeenCalledTimes(1);
+      const provider = {
+        id: 'meeting-pass-payment',
+        metadata: { meeting_pass_id: purchase.passId },
+        amount: { value: '6720.00', currency: 'RUB' },
+      };
+      gateway.mockResolvedValue({
+        ...provider,
+        status: 'pending',
+        confirmation: { confirmation_url: 'https://yookassa.ru/checkout/test' },
+      });
+      await payments.tick();
+      expect(await hours.passBalance('prf_test')).toBe(0);
+      expect(await payments.meetingPassStatus(purchase.passId)).toMatchObject({
+        state: 'pending',
+        confirmationUrl: 'https://yookassa.ru/checkout/test',
+      });
+      gateway.mockResolvedValue({
+        ...provider,
+        status: 'succeeded',
+        captured_at: new Date().toISOString(),
+      });
+      await Promise.all([
+        payments.checkPayment(provider.id),
+        payments.checkPayment(provider.id),
+      ]);
+      expect(await payments.meetingPassStatus(purchase.passId)).toMatchObject({
+        state: 'paid',
+        confirmationUrl: null,
+      });
+      expect(await hours.passBalance('prf_test')).toBe(480);
+      const today = new Date().toLocaleDateString('sv-SE', {
+        timeZone: 'Europe/Moscow',
+      });
+      await store.transaction((session) =>
+        hours.change(
+          'prf_test',
+          -60,
+          resident,
+          'Оплата абонементом',
+          42,
+          session,
+          undefined,
+          today,
+          true,
+        ),
+      );
+      expect(await hours.passBalance('prf_test')).toBe(420);
+      await store
+        .collection('hours_accounts')
+        .updateOne(
+          { resource_profile_id: 'prf_test' },
+          { $set: { next_renewal_date: today } },
+        );
+      await hours.read(resident, 'prf_test');
+      expect(await hours.passBalance('prf_test')).toBe(420);
+      await store.transaction((session) =>
+        hours.refund(
+          { id: 42, resource_profile_id: 'prf_test' },
+          resident,
+          'Отмена брони',
+          session,
+        ),
+      );
+      expect(await hours.passBalance('prf_test')).toBe(480);
+      expect(await hours.passBalance('prf_test', '2099-10-20')).toBe(0);
+    } finally {
+      config.mockRestore();
+      gateway.mockRestore();
+    }
+  });
+  it('blocks weekend meetings for residents while leaving manual bookings available', async () => {
+    const weekend = {
+      ...input,
+      segments: [{ ...input.segments[0], date: '2099-10-17' }],
+    };
+    await expect(bookings.quote(resident, weekend)).rejects.toMatchObject({
+      response: { error: { code: 'weekend_booking' } },
+    });
+    await expect(
+      bookings.create(resident, weekend, 'weekend-resident'),
+    ).rejects.toMatchObject({
+      response: { error: { code: 'weekend_booking' } },
+    });
+    await expect(
+      bookings.create(admin, weekend, 'weekend-admin'),
+    ).resolves.toMatchObject({ booking: { date: '2099-10-17' } });
+    const availability = await bookings.availability(
+      1,
+      '2099-10-17',
+      false,
+      true,
+    );
+    expect(availability.slots.every((slot) => slot.state !== 'free')).toBe(
+      true,
+    );
+  });
+  it('queues an emailed payment link for an administrator’s manual booking', async () => {
+    const mail = {
+      isConfigured: () => true,
+      sendServiceRequestEmail: jest.fn().mockResolvedValue(undefined),
+    };
+    const checkout = new OperationsPayments(
+      store,
+      bookings,
+      bookings.catalog,
+      {} as any,
+      mail as any,
+    );
+    const url = 'https://yookassa.ru/checkout/test';
+    await store.collection('bookings').insertOne({
+      id: 400,
+      number: 'B-00400',
+      room_id: 1,
+      room: catalogData.rooms[0],
+      date: '2099-10-17',
+      status: 'hold',
+      revision: 1,
+      payment_url: url,
+      expires_at: '2099-10-17 09:00:00',
+      legacy_requester: { email: 'guest@kiosk.test' },
+    });
+    await expect(
+      checkout.sendPaymentLink(admin, 400, { revision: 1 }, 'send-link'),
+    ).resolves.toEqual({ queued: true });
+    expect(mail.sendServiceRequestEmail).not.toHaveBeenCalled();
+    await checkout.tick();
+    expect(mail.sendServiceRequestEmail).toHaveBeenCalledWith(
+      'guest@kiosk.test',
+      expect.stringContaining('B-00400'),
+      expect.stringContaining(url),
+    );
   });
   it('does not grant another category the VIP quota or expose unpublished room prices', async () => {
     const fixture = await manualOffice('standard_plus');

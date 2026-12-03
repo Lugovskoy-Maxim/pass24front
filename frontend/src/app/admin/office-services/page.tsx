@@ -10,6 +10,7 @@ import { api, BusinessCenter, getErrorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import {
   OfficeCategory,
+  MeetingRates,
   PriceService,
   officeServices,
   servicePrice,
@@ -30,6 +31,8 @@ export default function OfficePricesPage() {
   const { user } = useAuth();
   const [categories, setCategories] = useState<OfficeCategory[]>([]);
   const [services, setServices] = useState<PriceService[]>([]);
+  const [rates, setRates] = useState<MeetingRates | null>(null);
+  const [ratesSaved, setRatesSaved] = useState(false);
   const [centers, setCenters] = useState<BusinessCenter[]>([]);
   const [draft, setDraft] = useState<PriceService | null>(null);
   const [roomIdsText, setRoomIdsText] = useState('');
@@ -45,14 +48,16 @@ export default function OfficePricesPage() {
   const [loaded, setLoaded] = useState(false);
   const load = useCallback(async () => {
     try {
-      const [c, p, b] = await Promise.all([
+      const [c, p, b, meetingRates] = await Promise.all([
         officeServices.categories(),
         officeServices.prices(),
         api.admin.getBusinessCenters(),
+        officeServices.meetingRates(),
       ]);
       setCategories(c.categories);
       setServices(p.services);
       setCenters(b.businessCenters);
+      setRates(meetingRates);
       setLoaded(true);
       setError('');
     } catch (e) {
@@ -62,6 +67,21 @@ export default function OfficePricesPage() {
   useEffect(() => {
     void load();
   }, [load]);
+  async function saveRates(event: FormEvent) {
+    event.preventDefault();
+    if (!rates) return;
+    setBusy(true);
+    setRatesSaved(false);
+    setError('');
+    try {
+      setRates(await officeServices.saveMeetingRates(rates));
+      setRatesSaved(true);
+    } catch (e) {
+      setError(getErrorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   async function save(e: FormEvent) {
     e.preventDefault();
     if (!draft) return;
@@ -116,6 +136,133 @@ export default function OfficePricesPage() {
             Обновить
           </button>
         </p>
+      )}
+      {rates && (
+        <section className="card p-5 mb-5 space-y-4">
+          <h2 className="font-semibold">Тарифы переговорных с НДС</h2>
+          <form onSubmit={saveRates}>
+            <fieldset
+              disabled={busy || user?.role !== 'admin'}
+              className="space-y-4"
+            >
+              <div className="grid gap-3 sm:grid-cols-2">
+                {(
+                  [
+                    ['residentRateMinor', 'Клиент БЦ, ₽ за час'],
+                    ['guestRateMinor', 'Гость БЦ, ₽ за час'],
+                  ] as const
+                ).map(([field, label]) => (
+                  <label key={field}>
+                    {label}
+                    <input
+                      className="input"
+                      type="number"
+                      min="1"
+                      max="1000000"
+                      step="0.01"
+                      required
+                      value={rates[field] ? rates[field] / 100 : ''}
+                      onChange={(event) => {
+                        setRatesSaved(false);
+                        setRates({
+                          ...rates,
+                          [field]: Math.round(Number(event.target.value) * 100),
+                        });
+                      }}
+                    />
+                  </label>
+                ))}
+              </div>
+              <h3 className="font-medium">Абонементы на месяц</h3>
+              {rates.passes.map((offer, index) => (
+                <div className="flex flex-wrap items-end gap-3" key={index}>
+                  <label>
+                    Часов
+                    <input
+                      className="input"
+                      type="number"
+                      min="1"
+                      max="1000"
+                      step="1"
+                      required
+                      value={offer.hours || ''}
+                      onChange={(event) => {
+                        setRatesSaved(false);
+                        setRates({
+                          ...rates,
+                          passes: rates.passes.map((pass, i) =>
+                            i === index
+                              ? { ...pass, hours: Number(event.target.value) }
+                              : pass,
+                          ),
+                        });
+                      }}
+                    />
+                  </label>
+                  <label>
+                    Цена, ₽
+                    <input
+                      className="input"
+                      type="number"
+                      min="1"
+                      max="1000000"
+                      step="0.01"
+                      required
+                      value={offer.priceMinor ? offer.priceMinor / 100 : ''}
+                      onChange={(event) => {
+                        setRatesSaved(false);
+                        setRates({
+                          ...rates,
+                          passes: rates.passes.map((pass, i) =>
+                            i === index
+                              ? {
+                                  ...pass,
+                                  priceMinor: Math.round(
+                                    Number(event.target.value) * 100,
+                                  ),
+                                }
+                              : pass,
+                          ),
+                        });
+                      }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => {
+                      setRatesSaved(false);
+                      setRates({
+                        ...rates,
+                        passes: rates.passes.filter((_, i) => i !== index),
+                      });
+                    }}
+                  >
+                    Удалить вариант
+                  </button>
+                </div>
+              ))}
+              <div className="flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={rates.passes.length >= 20}
+                  onClick={() => {
+                    setRatesSaved(false);
+                    setRates({
+                      ...rates,
+                      passes: [...rates.passes, { hours: 0, priceMinor: 0 }],
+                    });
+                  }}
+                >
+                  Добавить абонемент
+                </button>
+                <button className="btn btn-primary">Сохранить тарифы</button>
+              </div>
+            </fieldset>
+          </form>
+          {ratesSaved && <p role="status">Тарифы сохранены.</p>}
+        </section>
       )}
       <section className="card p-5 mb-5 space-y-4">
         <h2 className="font-semibold">Категории и цвета</h2>

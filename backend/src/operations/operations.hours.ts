@@ -136,9 +136,9 @@ export class OperationsHours {
           (sum, row) =>
             sum +
             (row.type === 'debit'
-              ? row.amount_min
+              ? (row.quota_amount_min ?? row.amount_min)
               : row.type === 'credit'
-                ? -row.amount_min
+                ? -(row.quota_amount_min ?? row.amount_min)
                 : 0),
           0,
         ),
@@ -187,6 +187,39 @@ export class OperationsHours {
       return 0;
     return Math.max(0, account.balance_min || 0);
   }
+  private passes(
+    resourceId: string,
+    bookingDate?: string,
+    session?: ClientSession,
+  ) {
+    const now = new Date();
+    const validAfter = bookingDate
+      ? new Date(`${bookingDate}T00:00:00+03:00`)
+      : now;
+    return this.store
+      .collection('meeting_passes')
+      .find(
+        {
+          resource_profile_id: resourceId,
+          status: 'paid',
+          valid_until: { $gt: validAfter > now ? validAfter : now },
+          balance_min: { $gt: 0 },
+        },
+        { session },
+      )
+      .sort({ valid_until: 1 })
+      .toArray();
+  }
+  async passBalance(
+    resourceId: string,
+    bookingDate?: string,
+    session?: ClientSession,
+  ) {
+    return (await this.passes(resourceId, bookingDate, session)).reduce(
+      (minutes, pass) => minutes + pass.balance_min,
+      0,
+    );
+  }
   async read(actor: OperationsActor, profileId: string) {
     const resource = await this.identities.hoursResource(actor, profileId);
     // Renew lazily during normal service, but keep paused/migration reads read-only.
@@ -226,6 +259,7 @@ export class OperationsHours {
     reason: string,
     bookingId: number | null,
     session: ClientSession,
+    passAllocations: { pass_id: string; minutes: number }[] = [],
   ) {
     await this.store.collection('hours_ledger').insertOne(
       {
@@ -234,6 +268,15 @@ export class OperationsHours {
         booking_id: bookingId,
         type,
         amount_min: amount,
+        ...(passAllocations.length && {
+          pass_allocations: passAllocations,
+          quota_amount_min:
+            amount -
+            passAllocations.reduce(
+              (sum, allocation) => sum + allocation.minutes,
+              0,
+            ),
+        }),
         balance_before_min: before,
         balance_after_min: account.balance_min,
         actor_ref: actor.ref,
@@ -254,19 +297,71 @@ export class OperationsHours {
     bookingId: number | null,
     session: ClientSession,
     type?: string,
+    meetingDate?: string,
+    passOnly = false,
   ) {
     const account = await this.ensure(resourceId, session);
     const before = account.balance_min;
-    if (delta < 0 && this.available(account) < -delta)
-      fail(
-        'insufficient_balance',
-        'Недостаточно доступных резидентских часов.',
-        409,
-        { balance_min: this.available(account) },
-      );
-    if (!Number.isSafeInteger(before + delta) || before + delta < 0)
+    const allocations: { pass_id: string; minutes: number }[] = [];
+    let quotaDelta = delta;
+    if (delta < 0) {
+      const booking =
+        bookingId && !meetingDate
+          ? await this.store
+              .collection('bookings')
+              .findOne({ id: bookingId }, { session })
+          : null;
+      const date =
+        meetingDate ||
+        (booking?.room?.type === 'meeting' &&
+          (booking.segments?.at(-1)?.date || booking.date));
+      const quota =
+        passOnly || booking?.pass_only ? 0 : this.available(account);
+      if (date && quota < -delta) {
+        for (const pass of await this.passes(resourceId, date, session)) {
+          const minutes = Math.min(pass.balance_min, -quotaDelta - quota);
+          if (minutes <= 0) break;
+          allocations.push({ pass_id: pass._id, minutes });
+          quotaDelta += minutes;
+        }
+      }
+      if (quota < -quotaDelta)
+        fail('insufficient_balance', 'Недостаточно доступных часов.', 409);
+    } else if (delta > 0 && bookingId) {
+      const net = new Map<string, number>();
+      const rows = await this.store
+        .collection('hours_ledger')
+        .find(
+          { booking_id: bookingId, resource_profile_id: resourceId },
+          { session },
+        )
+        .sort({ id: 1 })
+        .toArray();
+      for (const row of rows)
+        for (const allocation of row.pass_allocations || [])
+          net.set(
+            allocation.pass_id,
+            (net.get(allocation.pass_id) || 0) +
+              (row.type === 'debit' ? allocation.minutes : -allocation.minutes),
+          );
+      for (const [id, balance] of [...net].reverse()) {
+        const minutes = Math.min(balance, quotaDelta);
+        if (minutes <= 0) continue;
+        allocations.push({ pass_id: id, minutes });
+        quotaDelta -= minutes;
+      }
+    }
+    for (const allocation of allocations)
+      await this.store
+        .collection('meeting_passes')
+        .updateOne(
+          { _id: allocation.pass_id, resource_profile_id: resourceId },
+          { $inc: { balance_min: Math.sign(delta) * allocation.minutes } },
+          { session },
+        );
+    if (!Number.isSafeInteger(before + quotaDelta) || before + quotaDelta < 0)
       fail('invalid_balance', 'Некорректное изменение баланса.');
-    account.balance_min = before + delta;
+    account.balance_min = before + quotaDelta;
     await this.store.collection('hours_accounts').updateOne(
       { resource_profile_id: resourceId },
       {
@@ -284,6 +379,7 @@ export class OperationsHours {
       reason,
       bookingId,
       session,
+      allocations,
     );
     return {
       balance_before_min: before,

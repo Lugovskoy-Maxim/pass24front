@@ -114,10 +114,13 @@ export class OperationsCatalog {
       input.payment_method === 'balance'
         ? duration
         : integer(input.writeoff_min || 0, 'writeoff_min');
+    const passOnly =
+      room.type === 'meeting' && room.office_service?.mode === 'paid';
     if (
       requestedHours > previousWriteoffMin &&
       room.office_service &&
-      room.office_service.mode !== 'quota'
+      room.office_service.mode !== 'quota' &&
+      !passOnly
     )
       fail(
         'hours_not_available',
@@ -214,6 +217,7 @@ export class OperationsCatalog {
       discount_minor: base - paidBase,
       total_amount_minor: paidBase + servicesAmount,
       writeoff_min: requestedHours,
+      ...(passOnly && { pass_only: true }),
       currency: 'RUB',
       catalog_version: catalog.version,
       pricing_fingerprint: fingerprint({

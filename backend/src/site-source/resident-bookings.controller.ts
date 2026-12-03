@@ -1,7 +1,9 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
+  Header,
   Headers,
   Param,
   Post,
@@ -16,7 +18,7 @@ import { OperationsIdentity } from '../operations/operations.identity';
 import { OperationsBookings } from '../operations/operations.bookings';
 import { OperationsPayments } from '../operations/operations.payments';
 import { OperationsExceptionFilter } from '../operations/operations.controller';
-import { fail, integer } from '../operations/operations.rules';
+import { dateValue, fail, integer } from '../operations/operations.rules';
 import { OfficeServicesService } from '../office-services/office-services.service';
 
 @Controller('office-services/bookings')
@@ -29,14 +31,17 @@ export class ResidentBookingsController {
     private readonly payments: OperationsPayments,
     private readonly offices: OfficeServicesService,
   ) {}
-  private async context(user: any, officeId?: string) {
+  private async resident(user: any) {
     if (
       !user.permissions?.some((p: string) =>
         ['passes.view_own', 'requests.create'].includes(p),
       )
     )
       fail('forbidden', 'Бронирование недоступно.', 403);
-    const actor = await this.identity.residentActor(user);
+    return this.identity.residentActor(user);
+  }
+  private async context(user: any, officeId?: string) {
+    const actor = await this.resident(user);
     const ids = await this.identity.profileIds(actor);
     for (const id of ids) {
       const { profile, resource } = await this.identity.profile(actor, id);
@@ -53,26 +58,33 @@ export class ResidentBookingsController {
         const office = await this.offices.officeForProfile(effective, officeId);
         if (office) return { actor, profile, resource, effective, office };
       } catch (e) {
-        if (ids.length === 1) throw e;
+        if (!(e instanceof ForbiddenException)) throw e;
       }
     }
-    fail('forbidden', 'Выберите назначенный вам офис.', 403);
+    fail(
+      'office_required',
+      'В профиле нет доступного офиса. Обратитесь к администратору.',
+      403,
+    );
   }
   @Get('context')
+  @Header('Cache-Control', 'no-store')
   async rooms(
     @Req() req: any,
     @Query('officeId') officeId?: string,
     @Query('kiosk') kiosk?: string,
+    @Query('date') date?: string,
   ) {
     const { actor, profile, resource, effective, office } = await this.context(
       req.user,
       officeId,
     );
-    const catalog = await this.offices.bookingCatalog(
+    let catalog = await this.offices.bookingCatalog(
       await this.bookings.catalog.get(),
       effective,
       String(office._id),
     );
+    catalog = await this.offices.hourlyMeetingCatalog(catalog, true);
     const { account } = await this.bookings.hours.read(
       actor,
       profile.profileId,
@@ -110,8 +122,78 @@ export class ResidentBookingsController {
       },
       ...(kiosk === '1' && {
         onlinePayment: await this.payments.kioskSetupStatus(),
+        passMinutes: await this.bookings.hours.passBalance(
+          resource.profileId,
+          date ? dateValue(date) : undefined,
+        ),
+        meetingPasses: (await this.offices.meetingRates()).passes,
       }),
     };
+  }
+  @Get('history')
+  @Header('Cache-Control', 'no-store')
+  async history(@Req() req: any, @Query('page') page?: string) {
+    return this.bookings.residentHistory(
+      await this.resident(req.user),
+      integer(page || 1, 'page', 1, 100000),
+    );
+  }
+  @Post('meeting-pass')
+  @Header('Cache-Control', 'no-store')
+  async meetingPass(
+    @Req() req: any,
+    @Body() body: any,
+    @Headers('idempotency-key') key: string,
+  ) {
+    const { actor, profile, resource, effective, office } = await this.context(
+      req.user,
+      body.officeId,
+    );
+    await this.identity.assertCanSpendHours(actor, profile.profileId);
+    const offer = {
+      hours: integer(body.hours, 'hours', 1, 1000),
+      priceMinor: integer(body.priceMinor, 'priceMinor', 100, 100000000),
+    };
+    return this.payments.buyMeetingPass(
+      actor,
+      resource.profileId,
+      offer,
+      {
+        email: actor.accountEmail,
+        phone: req.user.accountPhone,
+      },
+      key,
+      async () => {
+        const catalog = await this.offices.bookingCatalog(
+          await this.bookings.catalog.get(),
+          effective,
+          String(office._id),
+        );
+        if (
+          !catalog.rooms.some(
+            (room: any) =>
+              room.type === 'meeting' &&
+              room.active !== false &&
+              room.office_service?.mode !== 'included' &&
+              (req.user.kioskRoomId === undefined ||
+                room.id === req.user.kioskRoomId),
+          )
+        )
+          fail(
+            'room_not_found',
+            'Переговорная недоступна для этого офиса.',
+            404,
+          );
+        if (
+          !(await this.offices.meetingRates()).passes.some(
+            (item) =>
+              item.hours === offer.hours &&
+              item.priceMinor === offer.priceMinor,
+          )
+        )
+          fail('price_changed', 'Цена абонемента изменилась. Обновите тарифы.');
+      },
+    );
   }
   @Get('rooms/:id/slots')
   async slots(
@@ -124,7 +206,7 @@ export class ResidentBookingsController {
     const roomId = integer(id, 'room_id', 1);
     if (!context.rooms.some((r: any) => r.id === roomId))
       fail('room_not_found', 'Переговорная недоступна.', 404);
-    return this.bookings.availability(roomId, date);
+    return this.bookings.availability(roomId, date, false, true);
   }
   private async input(user: any, body: any, kiosk = false) {
     const roomId = integer(body.roomId, 'roomId', 1);

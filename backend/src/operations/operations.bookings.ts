@@ -17,6 +17,7 @@ import {
   dateValue,
   fail,
   integer,
+  isWeekend,
   OperationsActor,
   paymentPolicy,
   parseMoscow,
@@ -85,6 +86,86 @@ export class OperationsBookings {
         .find({ booking_id: id, status: 'paid' }, { session })
         .toArray()
     ).reduce((n, p) => n + Number(p.amount_minor || 0), 0);
+  }
+  async residentHistory(actor: OperationsActor, page: number) {
+    const profiles = await this.identities.profileIds(actor);
+    const query = {
+      status: { $ne: 'blocked' },
+      $or: [
+        { owner_subject: actor.subject },
+        { profile_id: { $in: profiles } },
+      ],
+    };
+    const bookings = this.store.collection('bookings');
+    const [rows, total] = await Promise.all([
+      bookings
+        .find(query, {
+          projection: {
+            id: 1,
+            number: 1,
+            room: 1,
+            office_id: 1,
+            office_number: 1,
+            segments: 1,
+            status: 1,
+            payment_status: 1,
+            payment_method: 1,
+            total_amount_minor: 1,
+            hours_debited_min: 1,
+          },
+        })
+        .sort({ date: -1, start_minute: -1, id: -1 })
+        .skip((page - 1) * 20)
+        .limit(20)
+        .toArray(),
+      bookings.countDocuments(query),
+    ]);
+    const payments = rows.length
+      ? await this.store
+          .collection('payments')
+          .find(
+            { booking_id: { $in: rows.map((row) => row.id) }, status: 'paid' },
+            {
+              projection: { booking_id: 1, payment_method: 1, amount_minor: 1 },
+            },
+          )
+          .toArray()
+      : [];
+    const byBooking = new Map<
+      number,
+      { method: string | null; amountMinor: number }[]
+    >();
+    for (const payment of payments) {
+      const items = byBooking.get(payment.booking_id) || [];
+      items.push({
+        method: payment.payment_method,
+        amountMinor: payment.amount_minor,
+      });
+      byBooking.set(payment.booking_id, items);
+    }
+    return {
+      total,
+      items: rows.map((row) => ({
+        id: row.id,
+        number: row.number,
+        roomTitle: row.room?.title,
+        officeId: row.office_id,
+        officeNumber: row.office_number,
+        segments: (row.segments || []).map(
+          ({ date, start_minute, end_minute }: Segment) => ({
+            date,
+            start_minute,
+            end_minute,
+          }),
+        ),
+        status: BOOKING_STATUSES[row.status] || row.status,
+        paymentStatus: row.payment_status,
+        paymentMethod: row.payment_method,
+        amountMinor: row.total_amount_minor,
+        hoursDebitedMinutes: row.hours_debited_min || 0,
+        payments: byBooking.get(row.id) || [],
+      })),
+    };
   }
   async list(actor: OperationsActor, query: any = {}) {
     const filter: any = {};
@@ -267,7 +348,12 @@ export class OperationsBookings {
         'Выбранное время уже занято. Обновите доступные интервалы.',
       );
   }
-  async availability(roomId: number, date: string, includeBookingIds = false) {
+  async availability(
+    roomId: number,
+    date: string,
+    includeBookingIds = false,
+    selfService = false,
+  ) {
     dateValue(date);
     const catalog = await this.catalog.get();
     const room = catalog.rooms.find((r: any) => r.id === roomId);
@@ -297,6 +383,10 @@ export class OperationsBookings {
       );
     const slots: any[] = [];
     const cfg = room.config;
+    const defaultState =
+      selfService && room.type === 'meeting' && isWeekend(date)
+        ? 'blocked'
+        : 'free';
     for (
       let start = cfg.work_start_minute;
       start < cfg.work_end_minute;
@@ -309,7 +399,7 @@ export class OperationsBookings {
       slots.push({
         start_minute: start,
         end_minute: end,
-        state: range?.slot_state || 'free',
+        state: range?.slot_state || defaultState,
         hold_until: range?.hold_until || null,
         ...(includeBookingIds && range && { booking_id: range.booking_id }),
       });
@@ -343,12 +433,14 @@ export class OperationsBookings {
       actor.kind === 'admin'
         ? await this.adminCatalog(actor)
         : await this.catalog.get();
-    if (!input.profile_id || !this.officeServices) return catalog;
+    if (!this.officeServices) return catalog;
+    if (!input.profile_id)
+      return this.officeServices.hourlyMeetingCatalog(catalog, false);
     const { profile, resource } = await this.identities.profile(
       actor,
       input.profile_id,
     );
-    return this.officeServices.bookingCatalog(
+    const officeCatalog = await this.officeServices.bookingCatalog(
       catalog,
       {
         ...profile,
@@ -361,12 +453,37 @@ export class OperationsBookings {
       },
       input.office_id,
     );
+    return officeCatalog.office_id
+      ? this.officeServices.hourlyMeetingCatalog(officeCatalog, true)
+      : officeCatalog;
+  }
+  async publicCatalog() {
+    const catalog = await this.catalog.get();
+    return this.officeServices
+      ? this.officeServices.hourlyMeetingCatalog(catalog, false)
+      : catalog;
+  }
+  private assertBookingDays(
+    actor: OperationsActor,
+    quote: ReturnType<OperationsCatalog['quote']>,
+  ) {
+    if (
+      ['resident', 'guest'].includes(actor.kind) &&
+      quote.room.type === 'meeting' &&
+      quote.segments.some((segment) => isWeekend(segment.date))
+    )
+      fail(
+        'weekend_booking',
+        'Для бронирования на выходные обратитесь к администратору.',
+        422,
+      );
   }
   async quote(actor: OperationsActor, input: any) {
     const quote = this.catalog.quote(
       await this.pricedCatalog(actor, input),
       input,
     );
+    this.assertBookingDays(actor, quote);
     if (input.profile_id) {
       const { resource } = await this.identities.profile(
         actor,
@@ -375,9 +492,20 @@ export class OperationsBookings {
       const account = await this.store
         .collection('hours_accounts')
         .findOne({ resource_profile_id: resource.profileId });
+      const passBalance =
+        quote.room.type === 'meeting'
+          ? await this.hours.passBalance(
+              resource.profileId,
+              quote.segments.at(-1)!.date,
+            )
+          : 0;
+      if (quote.pass_only && quote.writeoff_min > passBalance)
+        fail('hours_not_available', 'Недостаточно часов по абонементу.', 400);
       return {
         ...quote,
-        available_balance_min: account ? this.hours.available(account) : 0,
+        available_balance_min:
+          (account && !quote.pass_only ? this.hours.available(account) : 0) +
+          passBalance,
       };
     }
     return quote;
@@ -454,8 +582,10 @@ export class OperationsBookings {
     const catalog = await this.pricedCatalog(actor, input);
     const quote = {
       ...this.catalog.quote(catalog, input),
-      office_id: input.office_id || catalog.office_id || null,
+      office_id: catalog.office_id || input.office_id || null,
+      office_number: catalog.office_number || null,
     };
+    this.assertBookingDays(actor, quote);
     if (
       quote.segments.some(
         (s) =>
@@ -505,8 +635,25 @@ export class OperationsBookings {
         const payment = this.initialPayment(
           input.payment_method,
           quote.total_amount_minor,
-          party.pass_party_type === 'guest_party',
+          party.pass_party_type === 'guest_party' &&
+            !(
+              actor.kind === 'admin' &&
+              quote.total_amount_minor > 0 &&
+              ['qr_code', 'card_online'].includes(input.payment_method)
+            ),
         );
+        if (
+          actor.kind === 'admin' &&
+          payment.status === 'hold' &&
+          quote.segments.some((segment) => isWeekend(segment.date))
+        ) {
+          const start =
+            Date.parse(`${quote.date}T00:00:00+03:00`) +
+            quote.start_minute * 60000;
+          payment.expires_at = sqlNow(
+            new Date(Math.min(start, Date.now() + 24 * 3600000)),
+          );
+        }
         if (payment.status === 'hold' && validateHold)
           await validateHold(requester);
         const id = await this.store.nextId('bookings', session);
@@ -621,6 +768,11 @@ export class OperationsBookings {
             'Списание при оформлении бронирования',
             id,
             session,
+            undefined,
+            quote.room.type === 'meeting'
+              ? quote.segments.at(-1)!.date
+              : undefined,
+            quote.pass_only,
           );
           row.hours_debited_min = quote.writeoff_min;
         } else if (quote.writeoff_min) {
@@ -628,7 +780,19 @@ export class OperationsBookings {
             party.resource_profile_id!,
             session,
           );
-          if (this.hours.available(account) < quote.writeoff_min)
+          const passBalance =
+            quote.room.type === 'meeting'
+              ? await this.hours.passBalance(
+                  party.resource_profile_id!,
+                  quote.segments.at(-1)!.date,
+                  session,
+                )
+              : 0;
+          if (
+            (quote.pass_only ? 0 : this.hours.available(account)) +
+              passBalance <
+            quote.writeoff_min
+          )
             fail('insufficient_balance', 'Недостаточно резидентских часов.');
         }
         await this.store.collection('bookings').insertOne(row, { session });
@@ -1050,6 +1214,7 @@ export class OperationsBookings {
       kind === 'extend' ? { ...data, services: [] } : data,
       original.hours_debited_min || 0,
     );
+    this.assertBookingDays(actor, quote);
     if (kind === 'extend' || kind === 'transfer') {
       // Charge only the positive adjustment, retaining all previously applied prices.
       // A shorter reservation refunds hours; monetary refunds remain a separate decision.
@@ -1160,6 +1325,11 @@ export class OperationsBookings {
             'Доплата часами при изменении бронирования',
             id,
             session,
+            undefined,
+            quote.room.type === 'meeting'
+              ? quote.segments.at(-1)!.date
+              : undefined,
+            quote.pass_only,
           );
         if (hoursDelta < 0) {
           const refund = Math.min(

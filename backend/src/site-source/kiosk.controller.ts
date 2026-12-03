@@ -23,6 +23,7 @@ import { OperationsExceptionFilter } from '../operations/operations.controller';
 import {
   fail,
   integer,
+  isWeekend,
   requirePermission,
 } from '../operations/operations.rules';
 
@@ -203,7 +204,11 @@ export class KioskController {
   @Post('payment-status')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
-  paymentStatus(@Body() body: { bookingId: number; token: string }) {
+  paymentStatus(
+    @Body() body: { bookingId: number; token: string; passId?: string },
+  ) {
+    if (typeof body?.passId === 'string' && /^[a-f0-9-]{36}$/.test(body.passId))
+      return this.payments.meetingPassStatus(body.passId);
     return this.payments.kioskStatus(
       integer(body?.bookingId, 'bookingId', 1),
       typeof body?.token === 'string' ? body.token : '',
@@ -334,7 +339,7 @@ export class KioskController {
       slots: data.slots.map((slot: any) => ({
         start_minute: slot.start_minute,
         end_minute: slot.end_minute,
-        state: slot.state === 'free' ? 'free' : 'busy',
+        state: slot.state === 'free' && !isWeekend(date) ? 'free' : 'busy',
       })),
     };
   }

@@ -30,6 +30,16 @@ export class OfficeServicesController {
   prices(@Req() req: any) {
     return this.service.prices(req.user);
   }
+  @Get('admin/meeting-rates')
+  @RequireAllPermissions('admin.panel', 'admin.offices')
+  meetingRates() {
+    return this.service.meetingRates();
+  }
+  @Patch('admin/meeting-rates')
+  @RequireAllPermissions('admin.panel', 'admin.offices')
+  saveMeetingRates(@Req() req: any, @Body() body: any) {
+    return this.service.saveMeetingRates(body, req.user);
+  }
   @Post('admin/prices')
   @RequireAllPermissions('admin.panel', 'admin.offices')
   addPrice(@Body() body: any, @Req() req: any) {

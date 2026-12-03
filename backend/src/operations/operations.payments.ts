@@ -214,6 +214,208 @@ export class OperationsPayments implements OnModuleInit, OnModuleDestroy {
     if (config.receipt_enabled && contact)
       this.requireReceiptContact(contact, 422);
   }
+  private receipt(
+    cfg: any,
+    contact: { email?: string; phone?: string },
+    description: string,
+    amount: { value: string; currency: string },
+  ) {
+    this.requireReceiptContact(contact);
+    return {
+      customer: contact.email
+        ? { email: contact.email }
+        : { phone: contact.phone },
+      ...(cfg.receipt_tax_system_code && {
+        tax_system_code: Number(cfg.receipt_tax_system_code),
+      }),
+      items: [
+        {
+          description,
+          quantity: '1.00',
+          amount,
+          vat_code: Number(cfg.receipt_vat_code || 1),
+          payment_subject: cfg.receipt_payment_subject || 'service',
+          payment_mode: cfg.receipt_payment_mode || 'full_payment',
+        },
+      ],
+    };
+  }
+  async buyMeetingPass(
+    actor: OperationsActor,
+    resourceId: string,
+    offer: { hours: number; priceMinor: number },
+    contact: { email?: string; phone?: string },
+    key: string,
+    validateOffer: () => Promise<void>,
+  ) {
+    const input = { resourceId, ...offer };
+    const prior = await this.store.receipt(
+      actor,
+      key,
+      'meeting-pass.buy',
+      input,
+    );
+    if (prior) return prior.result;
+    await validateOffer();
+    await this.validateKioskPayment(contact);
+    const cfg = await this.paymentConfig();
+    const passId = randomUUID();
+    const description = `Абонемент на переговорную, ${offer.hours} ч`;
+    const amount = {
+      value: (offer.priceMinor / 100).toFixed(2),
+      currency: 'RUB',
+    };
+    const payload = {
+      amount,
+      capture: true,
+      description,
+      confirmation: {
+        type: 'redirect',
+        return_url: cfg.return_url || 'https://mstyle.ru/account/bookings/',
+      },
+      metadata: { meeting_pass_id: passId },
+      payment_method_data: { type: 'sbp' },
+      ...(cfg.receipt_enabled && {
+        receipt: this.receipt(cfg, contact, description, amount),
+      }),
+    };
+    return this.store.command(
+      actor,
+      key,
+      'meeting-pass.buy',
+      input,
+      async (session) => {
+        await this.store.collection('meeting_passes').insertOne(
+          {
+            _id: passId,
+            resource_profile_id: resourceId,
+            minutes: offer.hours * 60,
+            amount_minor: offer.priceMinor,
+            status: 'pending',
+            created_at: new Date(),
+            encrypted_payload: encryptJson(this.config.piiSecret(), payload),
+          },
+          { session },
+        );
+        await this.store.enqueue(
+          'meeting-pass-create:' + passId,
+          'meeting-pass.create',
+          { pass_id: passId },
+          session,
+        );
+        return { passId, amount: offer.priceMinor };
+      },
+    );
+  }
+  async meetingPassStatus(passId: string) {
+    const pass = await this.store
+      .collection('meeting_passes')
+      .findOne({ _id: passId });
+    if (!pass) fail('payment_not_found', 'Платёж не найден.', 404);
+    return {
+      state: pass.status,
+      statusLabel:
+        pass.status === 'paid'
+          ? 'Часы начислены'
+          : pass.status === 'canceled'
+            ? 'Платёж отменён'
+            : 'Ожидает оплаты',
+      confirmationUrl:
+        pass.status === 'pending' ? pass.payment_url || null : null,
+      preparation: null,
+    };
+  }
+  private async createMeetingPassPayment(passId: string) {
+    const passes = this.store.collection('meeting_passes');
+    const pass = await passes.findOne({ _id: passId });
+    if (!pass || pass.status !== 'pending' || pass.provider_payment_id) return;
+    if (Date.now() - +pass.created_at >= 23 * 3600000) {
+      await passes.updateOne(
+        {
+          _id: passId,
+          status: 'pending',
+          provider_payment_id: { $exists: false },
+        },
+        { $set: { status: 'canceled' } },
+      );
+      return;
+    }
+    const payment = await this.gateway(
+      'payments',
+      'POST',
+      decryptJson(this.config.piiSecret(), pass.encrypted_payload),
+      'pass-hours-' + passId,
+    );
+    this.assertMeetingPassPayment(pass, payment);
+    await passes.updateOne(
+      { _id: passId, status: 'pending' },
+      {
+        $set: {
+          provider_payment_id: payment.id,
+          payment_url: payment.confirmation?.confirmation_url || null,
+          next_check_at: new Date(),
+        },
+        $unset: { encrypted_payload: '' },
+      },
+    );
+    await this.completeMeetingPass(payment.id, payment);
+  }
+  private assertMeetingPassPayment(pass: any, payment: any) {
+    if (
+      payment.metadata?.meeting_pass_id !== pass._id ||
+      (pass.provider_payment_id && pass.provider_payment_id !== payment.id) ||
+      payment.amount?.currency !== 'RUB' ||
+      Math.round(Number(payment.amount?.value) * 100) !== pass.amount_minor
+    )
+      fail('payment_mismatch', 'Данные платежа не совпадают.');
+  }
+  private async completeMeetingPass(paymentId: string, payment: any) {
+    if (!['succeeded', 'canceled'].includes(payment.status)) return;
+    await this.store.command(
+      SYSTEM,
+      `meeting-pass-result:${paymentId}:${payment.status}`,
+      'meeting-pass.result',
+      { paymentId },
+      async (session) => {
+        const passes = this.store.collection('meeting_passes');
+        const pass = await passes.findOne(
+          { _id: payment.metadata.meeting_pass_id },
+          { session },
+        );
+        if (!pass || pass.status === 'paid') return;
+        this.assertMeetingPassPayment(pass, payment);
+        const paid = payment.status === 'succeeded';
+        const captured = new Date(payment.captured_at || Date.now());
+        const moscowOffset = 3 * 3600000;
+        const expiry = new Date(+captured + moscowOffset);
+        const day = expiry.getUTCDate();
+        expiry.setUTCDate(1);
+        expiry.setUTCMonth(expiry.getUTCMonth() + 2, 0);
+        expiry.setUTCDate(Math.min(day, expiry.getUTCDate()));
+        await passes.updateOne(
+          { _id: pass._id },
+          {
+            $set: {
+              provider_payment_id: paymentId,
+              status: paid ? 'paid' : 'canceled',
+              ...(paid && {
+                balance_min: pass.minutes,
+                paid_at: captured,
+                valid_until: new Date(+expiry - moscowOffset),
+              }),
+            },
+            $unset: {
+              payment_url: '',
+              encrypted_payload: '',
+              next_check_at: '',
+            },
+          },
+          { session },
+        );
+        return { ok: true };
+      },
+    );
+  }
   async kioskSetupStatus() {
     try {
       const config = await this.paymentConfig();
@@ -298,29 +500,8 @@ export class OperationsPayments implements OnModuleInit, OnModuleDestroy {
         type: row.payment_method === 'qr_code' ? 'sbp' : 'bank_card',
       },
     };
-    if (cfg.receipt_enabled) {
-      this.requireReceiptContact(contact);
-      payload.receipt = {
-        customer: {
-          ...(contact.email
-            ? { email: contact.email }
-            : { phone: contact.phone }),
-        },
-        ...(cfg.receipt_tax_system_code
-          ? { tax_system_code: Number(cfg.receipt_tax_system_code) }
-          : {}),
-        items: [
-          {
-            description: `Бронирование ${row.number}`,
-            quantity: '1.00',
-            amount,
-            vat_code: Number(cfg.receipt_vat_code || 1),
-            payment_subject: cfg.receipt_payment_subject || 'service',
-            payment_mode: cfg.receipt_payment_mode || 'full_payment',
-          },
-        ],
-      };
-    }
+    if (cfg.receipt_enabled)
+      payload.receipt = this.receipt(cfg, contact, payload.description, amount);
     await this.store.command(
       SYSTEM,
       'payment-intent:' + id,
@@ -475,6 +656,10 @@ export class OperationsPayments implements OnModuleInit, OnModuleDestroy {
       'payments/' + encodeURIComponent(paymentId),
       'GET',
     );
+    if (payment.id !== paymentId)
+      fail('payment_mismatch', 'Данные платежа не совпадают.');
+    if (payment.metadata?.meeting_pass_id)
+      return this.completeMeetingPass(paymentId, payment);
     if (!['succeeded', 'canceled'].includes(payment.status)) return;
     let local = await this.store
       .collection('payments')
@@ -560,7 +745,19 @@ export class OperationsPayments implements OnModuleInit, OnModuleDestroy {
             row.resource_profile_id,
             session,
           );
-          if (this.bookings.hours.available(account) < required)
+          const passBalance =
+            row.room?.type === 'meeting'
+              ? await this.bookings.hours.passBalance(
+                  row.resource_profile_id,
+                  row.segments?.at(-1)?.date,
+                  session,
+                )
+              : 0;
+          if (
+            (row.pass_only ? 0 : this.bookings.hours.available(account)) +
+              passBalance <
+            required
+          )
             hoursProblem = true;
           else {
             await this.bookings.hours.change(
@@ -880,6 +1077,61 @@ export class OperationsPayments implements OnModuleInit, OnModuleDestroy {
       },
     );
   }
+  async sendPaymentLink(
+    actor: OperationsActor,
+    id: number,
+    input: any,
+    key: string,
+  ) {
+    requirePermission(actor, 'bookings.finance');
+    const detail = await this.bookings.detail(actor, id);
+    if (
+      detail.booking.status !== 'hold' ||
+      parseMoscow(detail.booking.expires_at) <= Date.now()
+    )
+      fail('invalid_state', 'Бронь больше не ожидает онлайн-оплаты.');
+    if (!detail.booking.requester.email)
+      fail('email_required', 'В профиле заказчика нет электронной почты.');
+    if (!this.mail.isConfigured())
+      fail('mail_unavailable', 'Отправка почты не настроена.', 503);
+    return this.store.command(
+      actor,
+      key,
+      `payment-link.send:${id}`,
+      input,
+      async (session) => {
+        const row = await this.store
+          .collection('bookings')
+          .findOne({ id }, { session });
+        await this.bookings.identities.assertBooking(actor, row, session);
+        checkVersion(row, input.revision);
+        await this.store.enqueue(
+          `payment-link-send:${id}:${key}`,
+          'payment-link.send',
+          { booking_id: id },
+          session,
+        );
+        return { queued: true };
+      },
+    );
+  }
+  private async deliverPaymentLink(id: number) {
+    const row = await this.store.collection('bookings').findOne({ id });
+    if (
+      !row ||
+      row.status !== 'hold' ||
+      parseMoscow(row.expires_at) <= Date.now()
+    )
+      return;
+    if (!row.payment_url?.startsWith('https://'))
+      fail('payment_unavailable', 'ЮKassa ещё не подготовила ссылку.', 503);
+    const contact = await this.bookings.identities.requester(row);
+    await this.mail.sendServiceRequestEmail(
+      contact.email,
+      `Оплата бронирования ${row.number}`,
+      `Здравствуйте!\n\nОплатите бронирование «${row.room.title}» на ${row.date} по ссылке:\n${row.payment_url}`,
+    );
+  }
   async tick() {
     if (this.running || (await this.store.ownership())?.mode !== 'pass') return;
     this.running = true;
@@ -892,6 +1144,8 @@ export class OperationsPayments implements OnModuleInit, OnModuleDestroy {
             $in: [
               'payment.create',
               'payment.check',
+              'meeting-pass.create',
+              'payment-link.send',
               'invoice.create',
               'invoice.send',
             ],
@@ -916,6 +1170,10 @@ export class OperationsPayments implements OnModuleInit, OnModuleDestroy {
             await this.createPayment(job.payload.booking_id);
           else if (job.type === 'payment.check')
             await this.checkPayment(job.payload.payment_id);
+          else if (job.type === 'meeting-pass.create')
+            await this.createMeetingPassPayment(job.payload.pass_id);
+          else if (job.type === 'payment-link.send')
+            await this.deliverPaymentLink(job.payload.booking_id);
           else if (job.type === 'invoice.create')
             await this.invoice(SYSTEM, job.payload.booking_id, {}, job.key);
           else if (job.type === 'invoice.send') {
@@ -964,6 +1222,20 @@ export class OperationsPayments implements OnModuleInit, OnModuleDestroy {
           );
         }
       }
+      const pass = await this.store
+        .collection('meeting_passes')
+        .findOneAndUpdate(
+          {
+            status: 'pending',
+            next_check_at: { $lte: now },
+          },
+          { $set: { next_check_at: new Date(+now + 60000) } },
+          { sort: { next_check_at: 1 } },
+        );
+      if (pass)
+        await this.checkPayment(pass.provider_payment_id).catch(
+          () => undefined,
+        );
       const expired = await this.store
         .collection('bookings')
         .find({ status: 'hold', expires_at: { $lte: sqlNow() } })
