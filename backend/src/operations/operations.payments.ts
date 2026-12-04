@@ -13,6 +13,7 @@ import {
   BOOKING_STATUSES,
   checkVersion,
   fail,
+  isExpiredKioskCash,
   OperationsActor,
   paymentPolicy,
   parseMoscow,
@@ -1132,12 +1133,55 @@ export class OperationsPayments implements OnModuleInit, OnModuleDestroy {
       `Здравствуйте!\n\nОплатите бронирование «${row.room.title}» на ${row.date} по ссылке:\n${row.payment_url}`,
     );
   }
+  private async expireKioskCashRequests(now: Date) {
+    const [date, time] = sqlNow(now).split(' ');
+    const [hours, minutes] = time.split(':').map(Number);
+    const bookings = this.store.collection('bookings');
+    const expired = await bookings
+      .find(
+        {
+          source: 'kiosk',
+          status: 'awaiting_payment',
+          payment_method: 'cash',
+          payment_status: { $ne: 'paid' },
+          paid_at: null,
+          $or: [
+            { date: { $lt: date } },
+            { date, start_minute: { $lte: hours * 60 + minutes } },
+          ],
+        },
+        { projection: { id: 1, revision: 1 } },
+      )
+      .sort({ date: 1, start_minute: 1 })
+      .limit(20)
+      .toArray();
+    for (const { id, revision } of expired) {
+      await this.store.command(
+        SYSTEM,
+        `kiosk-cash-expire:${id}:${revision}`,
+        'booking.expire',
+        { id },
+        async (session) => {
+          const row = await bookings.findOne({ id, revision }, { session });
+          if (row && isExpiredKioskCash(row, +now))
+            await this.bookings.cancelInTransaction(
+              SYSTEM,
+              row,
+              'Время бронирования наступило, оплата наличными не подтверждена.',
+              session,
+            );
+          return { ok: true };
+        },
+      );
+    }
+  }
   async tick() {
     if (this.running || (await this.store.ownership())?.mode !== 'pass') return;
     this.running = true;
     try {
       const lease = randomUUID();
       const now = new Date();
+      await this.expireKioskCashRequests(now);
       const job = await this.store.collection('outbox').findOneAndUpdate(
         {
           type: {

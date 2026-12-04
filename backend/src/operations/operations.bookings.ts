@@ -823,6 +823,9 @@ export class OperationsBookings {
             status: row.status,
             amount_minor: row.total_amount_minor,
             hours_min: row.hours_debited_min,
+            ...(input.booking_rules_accepted === true && {
+              booking_rules_accepted: true,
+            }),
           },
           session,
         );

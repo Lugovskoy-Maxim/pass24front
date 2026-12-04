@@ -1752,10 +1752,18 @@ describe('Operations with real replica-set transactions', () => {
   it('keeps kiosk cash requests non-blocking until an admin records payment', async () => {
     const first = await bookings.create(
       resident,
-      input,
+      { ...input, booking_rules_accepted: true },
       'thin-kiosk-cash-first',
       undefined,
       'kiosk',
+    );
+    expect((await bookings.detail(resident, first.booking.id)).history).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          action: 'booking.created',
+          details: expect.objectContaining({ booking_rules_accepted: true }),
+        }),
+      ]),
     );
     const second = await bookings.create(
       resident,
@@ -1813,6 +1821,94 @@ describe('Operations with real replica-set transactions', () => {
         .collection('payments')
         .countDocuments({ booking_id: second.booking.id }),
     ).toBe(0);
+  });
+
+  it('automatically cancels expired unpaid kiosk cash requests exactly once', async () => {
+    const expired = await bookings.create(
+      resident,
+      input,
+      'kiosk-cash-expired',
+      undefined,
+      'kiosk',
+    );
+    const future = await bookings.create(
+      resident,
+      input,
+      'kiosk-cash-future',
+      undefined,
+      'kiosk',
+    );
+    const expiredId = expired.booking.id;
+    const futureId = future.booking.id;
+    const past = '2000-01-01';
+    const collection = store.collection('bookings');
+    const pastSlot = {
+      date: past,
+      segments: [{ ...expired.booking.segments[0], date: past }],
+    };
+    await collection.updateOne({ id: expiredId }, { $set: pastSlot });
+    await collection.insertMany([
+      {
+        ...expired.booking,
+        ...pastSlot,
+        id: 90,
+        status: 'confirmed',
+        payment_status: 'paid',
+      },
+      { ...expired.booking, ...pastSlot, id: 91, source: 'site' },
+      { ...expired.booking, ...pastSlot, id: 92, paid_at: `${past} 09:00:00` },
+    ]);
+
+    const pending = await bookings.list(admin, { tab: 'pending' });
+    expect(pending.items.map(({ id }) => id).sort((a, b) => a - b)).toEqual([
+      futureId,
+      91,
+      92,
+    ]);
+    const controller = new OperationsAdminController(
+      store,
+      identity,
+      support,
+      bookings,
+      payments,
+      hours,
+    );
+    await expect(
+      controller.counts({
+        user: { userId: 'admin', permissions: admin.permissions },
+      }),
+    ).resolves.toMatchObject({ bookings: 3 });
+    await expect(
+      bookings.action(
+        admin,
+        expiredId,
+        'mark-paid',
+        { revision: expired.booking.revision },
+        'kiosk-cash-expired-payment',
+      ),
+    ).rejects.toMatchObject({ response: { error: { code: 'slot_in_past' } } });
+
+    await payments.tick();
+    await payments.tick();
+
+    const { booking, history } = await bookings.detail(admin, expiredId);
+    expect(booking).toMatchObject({
+      status: 'cancelled',
+      revision: expired.booking.revision + 1,
+      needs_action: false,
+      cancellation_reason: expect.stringContaining('оплата наличными'),
+    });
+    expect(
+      history.filter((entry) => entry.action === 'booking.cancelled'),
+    ).toEqual([expect.objectContaining({ actor_ref: 'system:operations' })]);
+    const bookingId = { booking_id: expiredId };
+    expect(await store.collection('payments').countDocuments(bookingId)).toBe(
+      0,
+    );
+    expect(
+      await store.collection('hours_ledger').countDocuments(bookingId),
+    ).toBe(0);
+    expect(await collection.countDocuments({ status: 'cancelled' })).toBe(1);
   });
 
   it('starts kiosk SBP checkout in the worker and reports only verified payment status', async () => {

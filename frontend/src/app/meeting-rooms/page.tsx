@@ -4,6 +4,7 @@ import {
   BookingPayerFields,
   validBookingPayer,
 } from '@/components/BookingPayerFields';
+import { BookingRules } from '@/components/BookingRules';
 import { ProtectedLayout } from '@/components/ProtectedLayout';
 import { useAuth } from '@/lib/auth';
 import { getErrorMessage, getErrorStatus } from '@/lib/api';
@@ -37,6 +38,7 @@ export default function MeetingRoomsPage() {
   const [useHours, setUseHours] = useState(false);
   const [email, setEmail] = useState('');
   const [payer, setPayer] = useState<BookingPayer>();
+  const [rulesAccepted, setRulesAccepted] = useState(false);
   const [contactName, setContactName] = useState('');
   const [comment, setComment] = useState('');
   const [quote, setQuote] = useState<BookingQuote | null>(null);
@@ -191,7 +193,8 @@ export default function MeetingRoomsPage() {
     }
   }
   async function reserve() {
-    if (!currentQuote || !valid || !contactValid || busy) return;
+    if (!currentQuote || !valid || !contactValid || !rulesAccepted || busy)
+      return;
     const bookedDraft = { ...draft, payer };
     setBusy(true);
     setError('');
@@ -200,6 +203,7 @@ export default function MeetingRoomsPage() {
         {
           ...bookedDraft,
           pricingFingerprint: currentQuote.pricing_fingerprint,
+          rulesAccepted: true,
         },
         commandKey,
       );
@@ -208,6 +212,7 @@ export default function MeetingRoomsPage() {
       );
       setQuote(null);
       setPayer(undefined);
+      setRulesAccepted(false);
       setStart(-1);
       setEnd(-1);
       const [nextSlots, nextContext] = await Promise.all([
@@ -436,10 +441,19 @@ export default function MeetingRoomsPage() {
                   К оплате: {officeMoney(currentQuote.total_amount_minor)} ·
                   Списание: {currentQuote.writeoff_min} мин
                 </p>
+                <BookingRules
+                  checked={rulesAccepted}
+                  onChange={setRulesAccepted}
+                  disabled={busy}
+                />
                 <button
                   className="btn btn-primary"
                   disabled={
-                    busy || !valid || !contactValid || context?.mode !== 'pass'
+                    busy ||
+                    !valid ||
+                    !contactValid ||
+                    !rulesAccepted ||
+                    context?.mode !== 'pass'
                   }
                   onClick={() => void reserve()}
                 >

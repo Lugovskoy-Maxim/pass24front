@@ -1,4 +1,4 @@
-import { blocksAvailability } from './operations.rules';
+import { blocksAvailability, isExpiredKioskCash } from './operations.rules';
 import {
   bookingStatusTone,
   canBookingAction,
@@ -58,5 +58,24 @@ describe('booking availability', () => {
         now,
       ),
     ).toBe(false);
+  });
+});
+
+describe('kiosk cash request expiration', () => {
+  it('expires an unpaid request at its start time in Moscow', () => {
+    const row = {
+      source: 'kiosk',
+      status: 'awaiting_payment',
+      payment_method: 'cash',
+      payment_status: 'unpaid',
+      date: '2026-12-01',
+      start_minute: 600,
+    };
+    const start = Date.parse('2026-12-01T07:00:00Z');
+    expect(isExpiredKioskCash(row, start - 1)).toBe(false);
+    expect(isExpiredKioskCash(row, start)).toBe(true);
+    expect(isExpiredKioskCash({ ...row, payment_status: 'paid' }, start)).toBe(
+      false,
+    );
   });
 });

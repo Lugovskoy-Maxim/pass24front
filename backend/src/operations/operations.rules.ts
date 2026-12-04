@@ -204,6 +204,13 @@ export function isPendingKioskCash(row: any): boolean {
     row.payment_status !== 'paid'
   );
 }
+export function isExpiredKioskCash(row: any, now = Date.now()): boolean {
+  return (
+    isPendingKioskCash(row) &&
+    row.paid_at == null &&
+    parseMoscow(`${row.date} 00:00:00`) + row.start_minute * 60_000 <= now
+  );
+}
 export function blocksAvailability(row: any, now = Date.now()): boolean {
   if (isPendingKioskCash(row)) return false;
   if (['confirmed', 'paid', 'blocked'].includes(row.status)) return true;
@@ -217,6 +224,7 @@ export function blocksAvailability(row: any, now = Date.now()): boolean {
 export function bookingNeedsAction(row: any): boolean {
   if (row.requires_attention) return true;
   if (['cancelled', 'draft', 'blocked'].includes(row.status)) return false;
+  if (isExpiredKioskCash(row)) return false;
   if (row.expires_at && parseMoscow(row.expires_at) <= Date.now()) return false;
   return (
     ['awaiting_confirmation', 'guest_request'].includes(row.status) ||

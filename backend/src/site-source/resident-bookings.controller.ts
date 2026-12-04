@@ -297,6 +297,12 @@ export class ResidentBookingsController {
     key: string,
     deferGateway: boolean,
   ) {
+    if (body?.rulesAccepted !== true)
+      fail(
+        'booking_rules_required',
+        'Подтвердите ознакомление с правилами бронирования и посещения бизнес-центра.',
+        422,
+      );
     const { actor, input } = await this.input(user, body, deferGateway);
     return this.payments.finishCreate(
       actor,
@@ -304,6 +310,7 @@ export class ResidentBookingsController {
         actor,
         {
           ...input,
+          booking_rules_accepted: true,
           ...(body.payer !== undefined && { booking_payer: body.payer }),
         },
         key || randomUUID(),

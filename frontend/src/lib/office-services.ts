@@ -237,6 +237,7 @@ export type BookingDraft = {
   payer?: BookingPayer;
   pricingFingerprint?: string;
 };
+export type BookingSubmission = BookingDraft & { rulesAccepted: true };
 export const validBookingEmail = (email: string) =>
   /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 
@@ -260,7 +261,7 @@ export const officeBookings = {
     ),
   quote: (value: BookingDraft) =>
     request<BookingQuote>('/office-services/bookings/quote', body(value)),
-  create: (value: BookingDraft, key: string) =>
+  create: (value: BookingSubmission, key: string) =>
     request<{ booking: { id: number; number: string; status_label: string } }>(
       '/office-services/bookings',
       { ...body(value), headers: { 'Idempotency-Key': key } },
