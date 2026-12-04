@@ -3,6 +3,7 @@ import type {
   BookingContext,
   BookingDraft,
   BookingQuote,
+  BookingSubmission,
   MeetingPassOffer,
 } from './office-services';
 
@@ -217,7 +218,7 @@ export const kioskApi = {
         ? { passId: payment.passId }
         : { bookingId: payment.bookingId, token: payment.token },
     ),
-  create: (token: string, draft: BookingDraft, key: string) =>
+  create: (token: string, draft: BookingSubmission, key: string) =>
     request<{
       booking: {
         id: number;

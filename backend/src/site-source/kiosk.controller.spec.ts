@@ -197,8 +197,10 @@ describe('meeting room kiosk access', () => {
       status: 422,
     });
     await expect(
-      bookingsApi.createKiosk(req, draft, 'key'),
-    ).rejects.toMatchObject({ status: 422 });
+      bookingsApi.createKiosk(req, { ...draft, rulesAccepted: true }, 'key'),
+    ).rejects.toMatchObject({
+      response: { error: { code: 'validation_error' } },
+    });
     expect(quote).not.toHaveBeenCalled();
     await expect(
       bookingsApi.quote(req, { ...draft, endMinute: 660 }, '1'),
@@ -206,7 +208,7 @@ describe('meeting room kiosk access', () => {
   });
 
   it.each(['create', 'createKiosk'] as const)(
-    'forwards booking payer data through %s',
+    'requires rules acceptance and forwards booking payer data through %s',
     async (method) => {
       const actor = { kind: 'resident' };
       const identities = {
@@ -249,18 +251,20 @@ describe('meeting room kiosk access', () => {
         endMinute: 660,
         payer,
       };
+      const req = { user: { permissions: ['requests.create'] } };
+      await expect(api[method](req, draft, 'test-key')).rejects.toMatchObject({
+        response: { error: { code: 'booking_rules_required' } },
+      });
+      expect(create).not.toHaveBeenCalled();
       await expect(
-        api[method](
-          { user: { permissions: ['requests.create'] } },
-          draft,
-          'test-key',
-        ),
+        api[method](req, { ...draft, rulesAccepted: true }, 'test-key'),
       ).resolves.toEqual(result);
       expect(create.mock.calls[0].slice(0, 3)).toEqual([
         actor,
         expect.objectContaining({
           profile_id: 'profile',
           booking_payer: payer,
+          booking_rules_accepted: true,
         }),
         'test-key',
       ]);

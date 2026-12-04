@@ -22,6 +22,7 @@ import {
   BookingPayerFields,
   validBookingPayer,
 } from '@/components/BookingPayerFields';
+import { BookingRules } from '@/components/BookingRules';
 import QRCode from 'react-qr-code';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { getErrorMessage, getErrorStatus, isNetworkError } from '@/lib/api';
@@ -44,6 +45,7 @@ import {
   BookingDraft,
   BookingPayer,
   BookingQuote,
+  BookingSubmission,
   MeetingPassOffer,
   officeMoney,
   validBookingEmail,
@@ -1223,6 +1225,7 @@ function Booking({
   const [context, setContext] = useState<KioskBookingContext | null>(null);
   const [email, setEmail] = useState('');
   const [payer, setPayer] = useState<BookingPayer>();
+  const [rulesAccepted, setRulesAccepted] = useState(false);
   const [contactName, setContactName] = useState('');
   const [comment, setComment] = useState('');
   const [slots, setSlots] = useState<KioskSlot[]>([]);
@@ -1249,7 +1252,7 @@ function Booking({
     revision,
   ]);
   const [retry, setRetry] = useState<{
-    draft: BookingDraft;
+    draft: BookingSubmission;
     key: string;
   } | null>(null);
   const [error, setError] = useState('');
@@ -1482,7 +1485,8 @@ function Booking({
     !slotRefreshFailed &&
     context?.mode === 'pass' &&
     (!needsEmail || validBookingEmail(email));
-  const canSubmit = valid && (!currentQuote || validBookingPayer(payer));
+  const canSubmit =
+    valid && (!currentQuote || (validBookingPayer(payer) && rulesAccepted));
   async function buyPass(offer: MeetingPassOffer) {
     if (working.current || retry) return;
     working.current = true;
@@ -1528,6 +1532,7 @@ function Booking({
             ...draft,
             payer,
             pricingFingerprint: currentQuote.pricing_fingerprint,
+            rulesAccepted: true,
           },
           key: Array.from(nonce, (byte) =>
             byte.toString(16).padStart(2, '0'),
@@ -2035,6 +2040,14 @@ function Booking({
                 <p className="kiosk-error" role="alert">
                   {currentSubmissionError}
                 </p>
+              )}
+              {currentQuote && (
+                <BookingRules
+                  kiosk
+                  checked={rulesAccepted}
+                  onChange={setRulesAccepted}
+                  disabled={busy || !!retry}
+                />
               )}
               <button
                 className="btn btn-primary"

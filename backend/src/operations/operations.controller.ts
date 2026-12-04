@@ -111,9 +111,13 @@ export class OperationsAdminController {
             .collection('bookings')
             .find(await this.identity.bookingFilter(actor), {
               projection: {
+                source: 1,
+                date: 1,
+                start_minute: 1,
                 status: 1,
                 payment_status: 1,
                 payment_method: 1,
+                paid_at: 1,
                 expires_at: 1,
                 requires_attention: 1,
               },
