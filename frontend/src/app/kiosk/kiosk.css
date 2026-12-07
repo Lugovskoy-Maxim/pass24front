@@ -199,22 +199,7 @@
   color: var(--foreground);
   scroll-margin-block: 16px;
 }
-.kiosk select.input {
-  appearance: auto;
-  padding-inline-end: 12px;
-  color-scheme: inherit;
-}
-.kiosk :is(select, input[type='date']).input:not(:disabled) {
-  background-color: var(--surface-muted);
-  color: var(--foreground);
-  opacity: 1;
-  cursor: pointer;
-}
-.kiosk select.input:disabled {
-  color: var(--kiosk-muted);
-  opacity: 1;
-}
-.kiosk :is(select, input):focus-visible {
+.kiosk input:focus-visible {
   outline: 3px solid var(--focus-border);
   outline-offset: 3px;
 }
@@ -495,7 +480,12 @@
   font-size: 0.8em;
 }
 .kiosk
-  :is(.kiosk-date-week, .kiosk-calendar-grid, .kiosk-slots)
+  :is(
+    .kiosk-date-week,
+    .kiosk-calendar-grid,
+    .kiosk-slots,
+    .kiosk-choice-buttons
+  )
   .btn[aria-pressed='true'] {
   border-color: var(--status-active);
   background: var(--status-active);
@@ -843,7 +833,6 @@
   flex-wrap: wrap;
   gap: 12px;
 }
-.kiosk-office-options,
 .kiosk-hours-balance {
   display: flex;
   flex-wrap: wrap;
@@ -852,12 +841,19 @@
 .kiosk-contact-hint {
   display: block;
 }
-.kiosk-office-options {
-  margin-top: 8px;
+.kiosk-choices {
+  min-width: 0;
 }
-.kiosk-office-options [aria-pressed='true'] {
-  border-color: var(--focus-border);
-  box-shadow: inset 0 -2px var(--focus-border);
+.kiosk-choice-buttons {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 144px), 1fr));
+  gap: 8px;
+  margin-block-start: 5px;
+}
+.kiosk .kiosk-choice-buttons .btn {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 .kiosk-user .kiosk-back {
   flex-shrink: 0;

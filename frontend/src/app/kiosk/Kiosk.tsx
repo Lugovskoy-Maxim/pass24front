@@ -18,6 +18,7 @@ import {
   Smartphone,
   WifiOff,
 } from 'lucide-react';
+import { BookingChoiceButtons } from '@/components/BookingChoiceButtons';
 import {
   BookingPayerFields,
   validBookingPayer,
@@ -1121,24 +1122,16 @@ function Setup({
       )}
       {catalogStatus === 'loaded' &&
         (rooms.length ? (
-          <div>
-            <label htmlFor="kiosk-setup-room">Переговорная</label>
-            <select
-              id="kiosk-setup-room"
-              className="input"
-              value={roomId}
-              disabled={busy}
-              onChange={(e) => setRoomId(Number(e.target.value))}
-            >
-              <option value={0}>Выберите переговорную</option>
-              {rooms.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.title}
-                  {r.id === boundRoomId ? ' · текущая' : ''}
-                </option>
-              ))}
-            </select>
-          </div>
+          <BookingChoiceButtons
+            label="Переговорная"
+            options={rooms.map((room) => ({
+              value: room.id,
+              label: room.title + (room.id === boundRoomId ? ' · текущая' : ''),
+            }))}
+            value={roomId}
+            onChange={setRoomId}
+            disabled={busy}
+          />
         ) : (
           <p role="status">Для этого аккаунта нет доступных переговорных.</p>
         ))}
@@ -1218,7 +1211,6 @@ function Booking({
 }) {
   const offices = session.user.offices || [];
   const [officeId, setOfficeId] = useState(offices[0]?.id || '');
-  const [chooseOffice, setChooseOffice] = useState(false);
   const [selectedDate, setSelectedDate] = useState(initialDate || status.date);
   const date = nextBookingDate(
     selectedDate < status.date ? status.date : selectedDate,
@@ -1237,7 +1229,9 @@ function Booking({
   const [end, setEnd] = useState(-1);
   const [useHours, setUseHours] = useState(false);
   const [chosenMinutes, setChosenMinutes] = useState<number | null>(null);
-  const [preferredPayment, setPaymentMethod] = useState('qr_code');
+  const [preferredPayment, setPaymentMethod] = useState<'qr_code' | 'cash'>(
+    'qr_code',
+  );
   const qrPaymentAvailable = context?.onlinePayment === 'configured';
   const paymentMethod = qrPaymentAvailable ? preferredPayment : 'cash';
   const [quote, setQuote] = useState<{
@@ -1616,44 +1610,20 @@ function Booking({
         >
           <div className="kiosk-panel kiosk-stack">
             <div className="kiosk-booking-fields">
-              <div>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  aria-expanded={chooseOffice}
+              {offices.length > 1 && (
+                <BookingChoiceButtons
+                  label="Офис"
+                  options={offices.map((office) => ({
+                    value: office.id,
+                    label: [office.number, office.businessCenterName]
+                      .filter(Boolean)
+                      .join(' · '),
+                  }))}
+                  value={officeId}
+                  onChange={setOfficeId}
                   disabled={busy || !!retry}
-                  onClick={() => setChooseOffice(!chooseOffice)}
-                >
-                  Офис{' '}
-                  {offices.find((office) => office.id === officeId)?.number}{' '}
-                  <ChevronRight size={18} aria-hidden="true" />
-                </button>
-                {chooseOffice && (
-                  <div
-                    className="kiosk-office-options"
-                    role="group"
-                    aria-label="Выберите офис"
-                  >
-                    {offices.map((office) => (
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        key={office.id}
-                        aria-pressed={office.id === officeId}
-                        disabled={busy || !!retry}
-                        onClick={() => {
-                          setOfficeId(office.id);
-                          setChooseOffice(false);
-                        }}
-                      >
-                        {office.number}
-                        {office.businessCenterName &&
-                          ` · ${office.businessCenterName}`}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
+                />
+              )}
               <BookingDates
                 today={status.date}
                 date={date}
@@ -1798,26 +1768,19 @@ function Booking({
                   </label>
                 )}
                 {useHours && hoursAllowed && maxWriteoff > 0 && (
-                  <label>
-                    Сколько часов использовать
-                    <select
-                      className="input"
-                      value={writeoffMinutes}
-                      disabled={busy || !!retry}
-                      onChange={(event) =>
-                        setChosenMinutes(Number(event.target.value))
-                      }
-                    >
-                      {Array.from(
-                        { length: maxWriteoff / step },
-                        (_, index) => (index + 1) * step,
-                      ).map((minutes) => (
-                        <option key={minutes} value={minutes}>
-                          {hoursLabel(minutes)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <BookingChoiceButtons
+                    label="Сколько часов использовать"
+                    options={Array.from(
+                      { length: maxWriteoff / step },
+                      (_, index) => {
+                        const minutes = (index + 1) * step;
+                        return { value: minutes, label: hoursLabel(minutes) };
+                      },
+                    )}
+                    value={writeoffMinutes}
+                    onChange={setChosenMinutes}
+                    disabled={busy || !!retry}
+                  />
                 )}
               </>
             )}
@@ -1898,6 +1861,7 @@ function Booking({
                 </div>
               )}
               <BookingPayerFields
+                kiosk
                 payer={payer}
                 onChange={setPayer}
                 disabled={busy || !!retry}
@@ -1914,22 +1878,21 @@ function Booking({
               </label>
               {currentQuote?.total_amount_minor !== 0 && (
                 <div>
-                  <label htmlFor="kiosk-booking-payment">Способ оплаты</label>
-                  <select
-                    id="kiosk-booking-payment"
-                    className="input"
-                    value={paymentMethod}
-                    disabled={busy || !!retry}
-                    onChange={(e) => {
-                      setPaymentMethod(e.target.value);
-                      setQuote(null);
-                    }}
-                  >
-                    {qrPaymentAvailable && (
-                      <option value="qr_code">По QR-коду (СБП)</option>
-                    )}
-                    <option value="cash">Наличными / оплата по счёту</option>
-                  </select>
+                  {qrPaymentAvailable && (
+                    <BookingChoiceButtons
+                      label="Способ оплаты"
+                      options={[
+                        { value: 'qr_code', label: 'По QR-коду (СБП)' },
+                        { value: 'cash', label: 'Наличными / по счёту' },
+                      ]}
+                      value={paymentMethod}
+                      disabled={busy || !!retry}
+                      onChange={(method) => {
+                        setPaymentMethod(method);
+                        setQuote(null);
+                      }}
+                    />
+                  )}
                   {paymentMethod === 'cash' && (
                     <p className="kiosk-muted">
                       Для оплаты наличными или по счёту обратитесь к
