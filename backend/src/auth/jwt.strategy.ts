@@ -42,7 +42,6 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       const bookingWrite =
         request.method === 'POST' &&
         (path === '/api/office-services/bookings/quote' ||
-          path === '/api/office-services/bookings/meeting-pass' ||
           path === '/api/office-services/bookings/kiosk');
       if (!bookingRead && !bookingWrite) throw new UnauthorizedException();
     }

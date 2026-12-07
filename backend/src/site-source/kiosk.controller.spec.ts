@@ -145,6 +145,8 @@ describe('meeting room kiosk access', () => {
     expect(bookings.availability).toHaveBeenCalledWith(
       301,
       expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      false,
+      true,
     );
     expect(result.room).toEqual({ id: 301, title: 'Переговорная 301' });
     expect(result.slots).toEqual([
@@ -165,7 +167,12 @@ describe('meeting room kiosk access', () => {
     await expect(
       controller.status(`Bearer ${token}`, 'tomorrow'),
     ).resolves.toMatchObject({ date: tomorrow });
-    expect(bookings.availability).toHaveBeenCalledWith(301, tomorrow);
+    expect(bookings.availability).toHaveBeenCalledWith(
+      301,
+      tomorrow,
+      false,
+      true,
+    );
   });
 
   it('rejects kiosk quotes and booking requests shorter than an hour', async () => {
@@ -214,12 +221,10 @@ describe('meeting room kiosk access', () => {
       const identities = {
         residentActor: jest.fn().mockResolvedValue(actor),
         profileIds: jest.fn().mockResolvedValue(['profile']),
-        profile: jest
-          .fn()
-          .mockResolvedValue({
-            profile: { profileId: 'profile' },
-            resource: {},
-          }),
+        profile: jest.fn().mockResolvedValue({
+          profile: { profileId: 'profile' },
+          resource: {},
+        }),
       };
       const result = { booking: { id: 1 } };
       const create = jest.fn().mockResolvedValue(result);

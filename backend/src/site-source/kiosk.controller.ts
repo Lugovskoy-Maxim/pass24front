@@ -23,7 +23,6 @@ import { OperationsExceptionFilter } from '../operations/operations.controller';
 import {
   fail,
   integer,
-  isWeekend,
   requirePermission,
 } from '../operations/operations.rules';
 
@@ -328,6 +327,8 @@ export class KioskController {
     const data = await this.bookings.availability(
       integer(device.roomId, 'roomId', 1),
       date,
+      false,
+      true,
     );
     if (data.room.active === false || data.room.type !== 'meeting')
       fail('room_not_found', 'Переговорная недоступна.', 404);
@@ -339,7 +340,7 @@ export class KioskController {
       slots: data.slots.map((slot: any) => ({
         start_minute: slot.start_minute,
         end_minute: slot.end_minute,
-        state: slot.state === 'free' && !isWeekend(date) ? 'free' : 'busy',
+        state: slot.state === 'free' ? 'free' : 'busy',
       })),
     };
   }

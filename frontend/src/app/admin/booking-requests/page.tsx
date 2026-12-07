@@ -312,6 +312,8 @@ export default function BookingRequestsPage() {
     }
   };
   const b = detail?.booking;
+  const cancellationClosed =
+    Date.parse(b?.cancellation_deadline ?? '') <= Date.now();
   const paymentConfirmation =
     b?.payment_method === 'cash'
       ? 'Подтвердить получение наличных'
@@ -796,7 +798,7 @@ export default function BookingRequestsPage() {
                 {canBookingAction(b.status, 'cancel') && (
                   <button
                     className="btn btn-secondary"
-                    disabled={!writable}
+                    disabled={!writable || cancellationClosed}
                     onClick={() => setAction('cancel')}
                   >
                     Отменить
@@ -833,6 +835,12 @@ export default function BookingRequestsPage() {
                   Связанные обращения
                 </Link>
               </div>
+              {cancellationClosed && canBookingAction(b.status, 'cancel') && (
+                <p className="text-sm text-[var(--muted)]">
+                  Отменить бронирование можно только более чем за 2 часа до
+                  начала.
+                </p>
+              )}
               {finance && (
                 <div className="flex flex-wrap gap-2">
                   {b.status === 'hold' && (
@@ -1015,6 +1023,7 @@ export default function BookingRequestsPage() {
                       className="btn btn-primary"
                       disabled={
                         busy ||
+                        (action === 'cancel' && cancellationClosed) ||
                         (['cancel', 'hours', 'resolve-attention'].includes(
                           action,
                         ) &&

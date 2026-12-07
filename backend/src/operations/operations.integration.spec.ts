@@ -933,31 +933,88 @@ describe('Operations with real replica-set transactions', () => {
       gateway.mockRestore();
     }
   });
-  it('blocks weekend meetings for residents while leaving manual bookings available', async () => {
-    const weekend = {
-      ...input,
-      segments: [{ ...input.segments[0], date: '2099-10-17' }],
+  it.each([
+    ['meeting', '2099-10-17'],
+    ['office', '2099-10-18'],
+  ])(
+    'allows only administrators to book a %s on a weekend',
+    async (type, date) => {
+      const getCatalog = jest.mocked(bookings.catalog.get);
+      getCatalog.mockResolvedValue({
+        ...catalogData,
+        rooms: [{ ...catalogData.rooms[0], type }],
+      });
+      try {
+        const weekend = {
+          ...input,
+          segments: [{ ...input.segments[0], date }],
+        };
+        const denied = { response: { error: { code: 'weekend_booking' } } };
+        await expect(bookings.quote(resident, weekend)).rejects.toMatchObject(
+          denied,
+        );
+        await expect(
+          bookings.create(resident, weekend, 'weekend-resident'),
+        ).rejects.toMatchObject(denied);
+        await expect(
+          bookings.quote(
+            { kind: 'guest', ref: 'guest:test' },
+            {
+              ...weekend,
+              profile_id: undefined,
+            },
+          ),
+        ).rejects.toMatchObject(denied);
+        const availability = await bookings.availability(1, date, false, true);
+        expect(availability.slots[0].state).toBe('blocked');
+        await expect(
+          bookings.create(admin, weekend, 'weekend-admin'),
+        ).resolves.toMatchObject({ booking: { date } });
+      } finally {
+        getCatalog.mockResolvedValue(catalogData);
+      }
+    },
+  );
+  it('offers self-service slots that satisfy the booking step within working hours', async () => {
+    const room = catalogData.rooms[0];
+    const catalog = {
+      ...catalogData,
+      rooms: [
+        {
+          ...room,
+          config: {
+            ...room.config,
+            work_start_minute: 550,
+            work_end_minute: 680,
+          },
+        },
+      ],
     };
-    await expect(bookings.quote(resident, weekend)).rejects.toMatchObject({
-      response: { error: { code: 'weekend_booking' } },
-    });
+    jest
+      .mocked(bookings.catalog.get)
+      .mockResolvedValueOnce(catalog)
+      .mockResolvedValueOnce(catalog);
+    const [segment] = input.segments;
+    const { slots } = await bookings.availability(1, segment.date, false, true);
+    expect(
+      slots.map(({ start_minute, end_minute }) => [start_minute, end_minute]),
+    ).toEqual([
+      [570, 600],
+      [600, 630],
+      [630, 660],
+    ]);
     await expect(
-      bookings.create(resident, weekend, 'weekend-resident'),
-    ).rejects.toMatchObject({
-      response: { error: { code: 'weekend_booking' } },
-    });
-    await expect(
-      bookings.create(admin, weekend, 'weekend-admin'),
-    ).resolves.toMatchObject({ booking: { date: '2099-10-17' } });
-    const availability = await bookings.availability(
-      1,
-      '2099-10-17',
-      false,
-      true,
-    );
-    expect(availability.slots.every((slot) => slot.state !== 'free')).toBe(
-      true,
-    );
+      bookings.quote(resident, {
+        ...input,
+        segments: [
+          {
+            ...segment,
+            start_minute: slots[0].start_minute,
+            end_minute: slots[1].end_minute,
+          },
+        ],
+      }),
+    ).resolves.toMatchObject({ duration_min: 60 });
   });
   it('queues an emailed payment link for an administrator’s manual booking', async () => {
     const mail = {
@@ -1162,6 +1219,52 @@ describe('Operations with real replica-set transactions', () => {
     expect(
       await store.collection('hours_ledger').countDocuments({ type: 'credit' }),
     ).toBe(1);
+  });
+  it('blocks manual cancellation from two hours before the first booking segment', async () => {
+    const a = await bookings.create(
+      resident,
+      {
+        ...input,
+        segments: [
+          { ...input.segments[0], date: '2099-10-21' },
+          input.segments[0],
+        ],
+      },
+      'booking-cancel-cutoff',
+    );
+    const id = a.booking.id;
+    const cutoff = Date.parse('2099-10-20T08:00:00+03:00');
+    expect(a.booking.cancellation_deadline).toBe(
+      new Date(cutoff).toISOString(),
+    );
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(cutoff);
+    try {
+      const denied = {
+        response: { error: { code: 'cancellation_deadline_passed' } },
+      };
+      await expect(
+        bookings.customerCancel(resident, id, {}, 'cancel-cutoff-resident'),
+      ).rejects.toMatchObject(denied);
+      await expect(
+        bookings.action(
+          admin,
+          id,
+          'cancel',
+          { revision: 1, reason: 'test' },
+          'cancel-cutoff-admin',
+        ),
+      ).rejects.toMatchObject(denied);
+      expect(await store.collection('bookings').findOne({ id })).toMatchObject({
+        status: 'awaiting_payment',
+        revision: 1,
+      });
+      clock.mockReturnValue(cutoff - 1);
+      await expect(
+        bookings.customerCancel(resident, id, {}, 'cancel-cutoff-resident'),
+      ).resolves.toMatchObject({ booking: { status: 'cancelled' } });
+    } finally {
+      clock.mockRestore();
+    }
   });
   it('checks revisions and limits manual refunds to actual unreturned debits', async () => {
     const a = await bookings.create(resident, input, 'create-hours');
@@ -2243,6 +2346,15 @@ describe('Operations with real replica-set transactions', () => {
         {
           method: 'GET',
           originalUrl: '/api/office-services/bookings/rooms/2/slots',
+        } as any,
+        payload,
+      ),
+    ).rejects.toMatchObject({ status: 401 });
+    await expect(
+      strategy.validate(
+        {
+          method: 'POST',
+          originalUrl: '/api/office-services/bookings/meeting-pass',
         } as any,
         payload,
       ),

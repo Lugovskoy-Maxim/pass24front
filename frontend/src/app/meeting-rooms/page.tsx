@@ -13,6 +13,7 @@ import {
   BookingDraft,
   BookingPayer,
   BookingQuote,
+  isBookingWeekend,
   officeBookings,
   officeMoney,
   validBookingEmail,
@@ -30,6 +31,7 @@ export default function MeetingRoomsPage() {
   const [date, setDate] = useState(
     new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Moscow' }),
   );
+  const weekend = isBookingWeekend(date);
   const [slots, setSlots] = useState<
     { start_minute: number; end_minute: number; state: string }[]
   >([]);
@@ -89,7 +91,7 @@ export default function MeetingRoomsPage() {
     setEnd(-1);
     setSlots([]);
     setQuote(null);
-    if (!roomId || !officeId || !date) {
+    if (!roomId || !officeId || !date || weekend) {
       setSlotsLoading(false);
       return;
     }
@@ -112,7 +114,7 @@ export default function MeetingRoomsPage() {
     return () => {
       active = false;
     };
-  }, [roomId, officeId, date]);
+  }, [roomId, officeId, date, weekend]);
   useEffect(() => {
     ++quoteRequest.current;
     setQuote(null);
@@ -164,6 +166,7 @@ export default function MeetingRoomsPage() {
     (s) => s.start_minute >= start && s.end_minute <= end,
   );
   const valid =
+    !weekend &&
     start >= 0 &&
     end > start &&
     selectedSlots.length > 0 &&
@@ -316,7 +319,12 @@ export default function MeetingRoomsPage() {
         {context && context.rooms.length === 0 && (
           <p className="card p-5">Доступных переговорных для офиса пока нет.</p>
         )}
-        {roomId > 0 && (
+        {roomId > 0 && weekend && (
+          <p role="status" className="card p-5">
+            Бронь на выходные оформляет администратор. Выберите будний день.
+          </p>
+        )}
+        {roomId > 0 && !weekend && (
           <section className="card p-5 space-y-4">
             <h2 className="font-semibold">Свободные интервалы</h2>
             <p className="text-sm text-[var(--muted)]">

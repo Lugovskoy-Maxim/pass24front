@@ -1,4 +1,5 @@
 import { request } from '../../../frontend/src/lib/api';
+import { kioskApi } from '../../../frontend/src/lib/kiosk';
 
 describe('isolated kiosk HTTP session', () => {
   const removeItem = jest.fn();
@@ -58,4 +59,36 @@ describe('isolated kiosk HTTP session', () => {
     expect(removeItem).not.toHaveBeenCalled();
     expect(location.href).toBe('/kiosk');
   });
+
+  it.each([
+    [409, 'slot_conflict', 'Выбранное время занято.'],
+    [503, 'payment_unavailable', 'Онлайн-оплата временно недоступна.'],
+  ])(
+    'keeps the booking error code and message for HTTP %i',
+    async (status, code, message) => {
+      jest.mocked(fetch).mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { code, message } }), {
+          status,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+      await expect(
+        kioskApi.create(
+          'visitor-token',
+          {
+            officeId: 'office',
+            roomId: 301,
+            date: '2099-10-20',
+            startMinute: 600,
+            endMinute: 660,
+            writeoffMinutes: 0,
+            paymentMethod: 'qr_code',
+            comment: '',
+            rulesAccepted: true,
+          },
+          'test-key',
+        ),
+      ).rejects.toMatchObject({ status, code, message });
+    },
+  );
 });

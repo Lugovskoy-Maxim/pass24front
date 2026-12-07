@@ -25,7 +25,12 @@ import {
 import { BookingRules } from '@/components/BookingRules';
 import QRCode from 'react-qr-code';
 import { Skeleton } from '@/components/ui/Skeleton';
-import { getErrorMessage, getErrorStatus, isNetworkError } from '@/lib/api';
+import {
+  ApiError,
+  getErrorMessage,
+  getErrorStatus,
+  isNetworkError,
+} from '@/lib/api';
 import { normalizeRuMobilePhone } from '@/lib/phone';
 import {
   kioskApi,
@@ -46,7 +51,7 @@ import {
   BookingPayer,
   BookingQuote,
   BookingSubmission,
-  MeetingPassOffer,
+  isBookingWeekend,
   officeMoney,
   validBookingEmail,
 } from '@/lib/office-services';
@@ -90,13 +95,8 @@ function shiftBookingDate(date: string, days: number) {
   next.setUTCDate(next.getUTCDate() + days);
   return next.toISOString().slice(0, 10);
 }
-function isWeekend(date: string) {
-  const day = new Date(`${date}T00:00:00Z`).getUTCDay();
-  return day === 0 || day === 6;
-}
-
 function nextBookingDate(date: string) {
-  while (isWeekend(date)) date = shiftBookingDate(date, 1);
+  while (isBookingWeekend(date)) date = shiftBookingDate(date, 1);
   return date;
 }
 
@@ -175,7 +175,7 @@ function BookingDates({
               key={value}
               type="button"
               className="btn btn-secondary"
-              disabled={disabled || isWeekend(value)}
+              disabled={disabled || isBookingWeekend(value)}
               aria-label={calendarDateLabel.format(day)}
               aria-pressed={date === value}
               onClick={() => choose(value)}
@@ -230,7 +230,9 @@ function BookingDates({
                   key={value}
                   type="button"
                   className="btn btn-secondary"
-                  disabled={disabled || value < today || isWeekend(value)}
+                  disabled={
+                    disabled || value < today || isBookingWeekend(value)
+                  }
                   style={
                     index === 0 ? { gridColumnStart: offset + 1 } : undefined
                   }
@@ -1230,6 +1232,7 @@ function Booking({
   const [comment, setComment] = useState('');
   const [slots, setSlots] = useState<KioskSlot[]>([]);
   const [slotRefreshFailed, setSlotRefreshFailed] = useState(false);
+  const refreshSlots = useRef<(() => Promise<void>) | null>(null);
   const [start, setStart] = useState(-1);
   const [end, setEnd] = useState(-1);
   const [useHours, setUseHours] = useState(false);
@@ -1264,8 +1267,6 @@ function Booking({
   } | null>(null);
   const summary = useRef<HTMLHeadingElement>(null);
   const [summaryVisible, setSummaryVisible] = useState(false);
-  const [passError, setPassError] = useState('');
-  const passKeys = useRef(new Map<string, string>());
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -1326,7 +1327,10 @@ function Booking({
     if (!canRefreshSlots) return;
     let active = true;
     let timer: number;
+    let requestId = 0;
     async function refresh() {
+      window.clearTimeout(timer);
+      const id = ++requestId;
       try {
         const result = await kioskApi.slots(
           session.token,
@@ -1334,11 +1338,11 @@ function Booking({
           status.room.id,
           date,
         );
-        if (!active) return;
+        if (!active || id !== requestId) return;
         setSlots(result.slots);
         setSlotRefreshFailed(false);
       } catch (e) {
-        if (!active) return;
+        if (!active || id !== requestId) return;
         if (getErrorStatus(e) === 401) {
           onExit();
           return;
@@ -1347,9 +1351,11 @@ function Booking({
       }
       timer = window.setTimeout(refresh, SCHEDULE_REFRESH_MS);
     }
+    refreshSlots.current = refresh;
     timer = window.setTimeout(refresh, SCHEDULE_REFRESH_MS);
     return () => {
       active = false;
+      refreshSlots.current = null;
       window.clearTimeout(timer);
     };
   }, [
@@ -1452,7 +1458,7 @@ function Booking({
         kioskRangeFree(slots, slot.start_minute, minimumEnd) &&
         kioskRangeFree(availableSlots, slot.start_minute, minimumEnd);
       const canExtend =
-        start >= 0 &&
+        start > serverMinute &&
         slot.end_minute > end &&
         kioskRangeFree(slots, start, slot.end_minute) &&
         kioskRangeFree(availableSlots, start, slot.end_minute);
@@ -1487,36 +1493,6 @@ function Booking({
     (!needsEmail || validBookingEmail(email));
   const canSubmit =
     valid && (!currentQuote || (validBookingPayer(payer) && rulesAccepted));
-  async function buyPass(offer: MeetingPassOffer) {
-    if (working.current || retry) return;
-    working.current = true;
-    setBusy(true);
-    setPassError('');
-    const offerKey = JSON.stringify([officeId, offer]);
-    const key =
-      passKeys.current.get(offerKey) ||
-      Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
-        byte.toString(16).padStart(2, '0'),
-      ).join('');
-    passKeys.current.set(offerKey, key);
-    try {
-      const payment = await kioskApi.buyPass(
-        session.token,
-        officeId,
-        offer,
-        key,
-      );
-      if (alive.current) onPayment(payment);
-    } catch (error) {
-      if (alive.current) {
-        if (getErrorStatus(error) === 401) onExit();
-        else setPassError(getErrorMessage(error));
-      }
-    } finally {
-      working.current = false;
-      if (alive.current) setBusy(false);
-    }
-  }
   async function submit() {
     if ((!canSubmit && !retry) || working.current) return;
     let command = retry;
@@ -1570,8 +1546,15 @@ function Booking({
     } catch (e) {
       if (alive.current) {
         const status = getErrorStatus(e);
+        const code = e instanceof ApiError ? e.code : undefined;
         if (status === 401) onExit();
-        else {
+        else if (code === 'payment_unavailable') {
+          setRetry(null);
+          setQuote(null);
+          setContext(
+            (value) => value && { ...value, onlinePayment: 'unavailable' },
+          );
+        } else {
           if (command && (isNetworkError(e) || (status ?? 0) >= 500)) {
             setRetry(command);
           } else {
@@ -1581,8 +1564,9 @@ function Booking({
               message: getErrorMessage(e),
             });
           }
-          if (status === 409) {
-            setQuote(null);
+          if (status === 409 || code === 'slot_in_past') setQuote(null);
+          if (code === 'slot_conflict' || code === 'slot_in_past') {
+            await refreshSlots.current?.();
           }
         }
       }
@@ -1660,7 +1644,6 @@ function Booking({
                         onClick={() => {
                           setOfficeId(office.id);
                           setChooseOffice(false);
-                          setPassError('');
                         }}
                       >
                         {office.number}
@@ -1836,42 +1819,6 @@ function Booking({
                     </select>
                   </label>
                 )}
-                {context?.canSpendHours &&
-                  room.office_service?.mode !== 'included' &&
-                  !!context.meetingPasses?.length && (
-                    <div className="kiosk-stack">
-                      <h2>Абонемент на месяц</h2>
-                      <div className="kiosk-pass-options">
-                        {context.meetingPasses.map((offer) => (
-                          <button
-                            key={offer.hours}
-                            type="button"
-                            className="btn btn-secondary"
-                            disabled={
-                              busy ||
-                              !!retry ||
-                              context.mode !== 'pass' ||
-                              !qrPaymentAvailable
-                            }
-                            onClick={() => void buyPass(offer)}
-                          >
-                            Купить {hoursLabel(offer.hours * 60)} ·{' '}
-                            {officeMoney(offer.priceMinor)}
-                          </button>
-                        ))}
-                      </div>
-                      {!qrPaymentAvailable && (
-                        <p className="kiosk-muted">
-                          Оплата абонемента по QR-коду временно недоступна.
-                        </p>
-                      )}
-                      {passError && (
-                        <p role="alert" className="kiosk-error">
-                          {passError}
-                        </p>
-                      )}
-                    </div>
-                  )}
               </>
             )}
           </div>
@@ -2125,7 +2072,6 @@ function Payment({
     };
   }, [payment]);
   const pending = !status || status.state === 'pending';
-  const isPass = 'passId' in payment;
   const checkout =
     pending && status?.confirmationUrl?.startsWith('https://')
       ? status.confirmationUrl
@@ -2152,9 +2098,7 @@ function Payment({
       {connectionError
         ? 'Не удалось проверить статус. Повторяем запрос…'
         : status && status.state !== 'pending'
-          ? isPass
-            ? status.statusLabel
-            : `Статус брони: ${status.statusLabel}`
+          ? `Статус брони: ${status.statusLabel}`
           : status?.preparation
             ? preparationMessage[status.preparation]
             : checkout
@@ -2165,8 +2109,7 @@ function Payment({
   return (
     <section className="kiosk-panel kiosk-checkout kiosk-stack kiosk-scan-panel">
       <button className="kiosk-back" onClick={onExit}>
-        <ArrowLeft size={20} aria-hidden="true" />{' '}
-        {isPass ? 'Назад к бронированию' : 'Назад к расписанию'}
+        <ArrowLeft size={20} aria-hidden="true" /> Назад к расписанию
       </button>
       {pending ? (
         <QrCode size={30} aria-hidden="true" />
@@ -2186,10 +2129,7 @@ function Payment({
             ? 'Оплата получена'
             : 'Платёж не состоялся'}
       </h1>
-      {isPass && (
-        <p className="kiosk-booking-reference">Абонемент на переговорную</p>
-      )}
-      {!isPass && payment.bookingNumber && (
+      {payment.bookingNumber && (
         <p className="kiosk-booking-reference">Бронь {payment.bookingNumber}</p>
       )}
       {checkout || waitingForCode ? (
@@ -2836,7 +2776,9 @@ export default function KioskPage() {
                     )}
                     {liveSchedule && !nextFree && (
                       <p className="kiosk-muted">
-                        На сегодня нет свободного интервала от 1 часа.
+                        {isBookingWeekend(today)
+                          ? 'Бронь на выходные оформляет администратор.'
+                          : 'На сегодня нет свободного интервала от 1 часа.'}
                       </p>
                     )}
                     <div className="kiosk-dashboard-actions">
@@ -3045,7 +2987,7 @@ export default function KioskPage() {
                 onPayment={(value) => {
                   deadline.current = Date.now() + 3 * IDLE_MS;
                   setRemaining(180);
-                  if (!('passId' in value)) setSession(null);
+                  setSession(null);
                   setPayment(value);
                   setScreen('payment');
                 }}
@@ -3064,17 +3006,7 @@ export default function KioskPage() {
               />
             )}
             {screen === 'payment' && payment && (
-              <Payment
-                payment={payment}
-                onExit={() => {
-                  if ('passId' in payment && session) {
-                    setPayment(null);
-                    setScreen('booking');
-                    deadline.current = Date.now() + IDLE_MS;
-                    setRemaining(60);
-                  } else finish();
-                }}
-              />
+              <Payment payment={payment} onExit={finish} />
             )}
             {screen !== 'status' && screen !== 'payment' && remaining <= 15 && (
               <div className="kiosk-idle">

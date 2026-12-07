@@ -152,6 +152,26 @@ export function isWeekend(date: string) {
   return day === 0 || day === 6;
 }
 
+export function bookingCancellationDeadline(row: {
+  status: string;
+  segments?: Segment[];
+  date?: string;
+  start_minute?: number;
+}): number | null {
+  if (['blocked', 'cancelled'].includes(row.status)) return null;
+  const segments = row.segments?.length ? row.segments : [row];
+  const start = Math.min(
+    ...segments
+      .map(
+        (segment) =>
+          parseMoscow(`${segment.date} 00:00:00`) +
+          (segment.start_minute ?? NaN) * 60_000,
+      )
+      .filter(Number.isFinite),
+  );
+  return Number.isFinite(start) ? start - 2 * 60 * 60_000 : null;
+}
+
 export function dateValue(value: unknown): string {
   const s = String(value ?? '');
   if (

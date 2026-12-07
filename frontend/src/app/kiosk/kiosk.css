@@ -844,7 +844,6 @@
   gap: 12px;
 }
 .kiosk-office-options,
-.kiosk-pass-options,
 .kiosk-hours-balance {
   display: flex;
   flex-wrap: wrap;

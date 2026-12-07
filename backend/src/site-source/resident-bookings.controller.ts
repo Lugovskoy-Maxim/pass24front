@@ -126,7 +126,6 @@ export class ResidentBookingsController {
           resource.profileId,
           date ? dateValue(date) : undefined,
         ),
-        meetingPasses: (await this.offices.meetingRates()).passes,
       }),
     };
   }

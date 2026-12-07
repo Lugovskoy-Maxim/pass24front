@@ -9,6 +9,7 @@ import { OperationsCatalog } from './operations.catalog';
 import { MstyleV2Config } from '../integrations/mstyle-v2/mstyle-v2.config';
 import { Ids } from '../integrations/mstyle-v2/mstyle-v2.ids';
 import {
+  bookingCancellationDeadline,
   blocksAvailability,
   isPendingKioskCash,
   bookingNeedsAction,
@@ -246,8 +247,13 @@ export class OperationsBookings {
     const publicRow = { ...row };
     delete publicRow._id;
     delete publicRow.payment_token;
+    const cancellationDeadline = bookingCancellationDeadline(row);
     return {
       ...publicRow,
+      cancellation_deadline:
+        cancellationDeadline === null
+          ? null
+          : new Date(cancellationDeadline).toISOString(),
       needs_action: bookingNeedsAction(row),
       status_label: BOOKING_STATUSES[row.status] || row.status,
       requester: requester ?? (await this.identities.requester(row, session)),
@@ -383,16 +389,16 @@ export class OperationsBookings {
       );
     const slots: any[] = [];
     const cfg = room.config;
-    const defaultState =
-      selfService && room.type === 'meeting' && isWeekend(date)
-        ? 'blocked'
-        : 'free';
-    for (
-      let start = cfg.work_start_minute;
-      start < cfg.work_end_minute;
-      start += cfg.slot_step_min
-    ) {
-      const end = Math.min(start + cfg.slot_step_min, cfg.work_end_minute);
+    const step = cfg.slot_step_min || 30;
+    const workStart = selfService
+      ? Math.ceil(cfg.work_start_minute / step) * step
+      : cfg.work_start_minute;
+    const workEnd = selfService
+      ? Math.floor(cfg.work_end_minute / step) * step
+      : cfg.work_end_minute;
+    const defaultState = selfService && isWeekend(date) ? 'blocked' : 'free';
+    for (let start = workStart; start < workEnd; start += step) {
+      const end = Math.min(start + step, workEnd);
       const range = ranges.find(
         (r) => start < r.end_minute && end > r.start_minute,
       );
@@ -468,8 +474,7 @@ export class OperationsBookings {
     quote: ReturnType<OperationsCatalog['quote']>,
   ) {
     if (
-      ['resident', 'guest'].includes(actor.kind) &&
-      quote.room.type === 'meeting' &&
+      actor.kind !== 'admin' &&
       quote.segments.some((segment) => isWeekend(segment.date))
     )
       fail(
@@ -878,13 +883,15 @@ export class OperationsBookings {
           !['cancel', 'resolve-attention', 'comment'].includes(action)
         )
           fail('invalid_state', 'Бронирование отменено.');
-        if (action === 'cancel')
+        if (action === 'cancel') {
+          this.assertCancellationAllowed(row);
           return this.cancelInTransaction(
             actor,
             row,
             textValue(input.reason, 1000, true),
             session,
           );
+        }
         if (action === 'confirm') {
           if (row.payment_method !== 'postpay' && row.payment_status !== 'paid')
             fail('payment_required', 'Сначала отметьте оплату.');
@@ -1060,6 +1067,14 @@ export class OperationsBookings {
       },
     );
   }
+  private assertCancellationAllowed(row: any) {
+    const deadline = bookingCancellationDeadline(row);
+    if (deadline !== null && Date.now() >= deadline)
+      fail(
+        'cancellation_deadline_passed',
+        'Отменить бронирование можно только более чем за 2 часа до начала.',
+      );
+  }
   async cancelInTransaction(
     actor: OperationsActor,
     row: any,
@@ -1136,16 +1151,7 @@ export class OperationsBookings {
           ].includes(row.status)
         )
           fail('invalid_state', 'Эту бронь нельзя отменить.');
-        if (
-          actor.kind === 'resident' &&
-          row.status !== 'cancelled' &&
-          row.segments.every(
-            (s: Segment) =>
-              parseMoscow(s.date + ' 00:00:00') + s.end_minute * 60000 <=
-              Date.now(),
-          )
-        )
-          fail('invalid_state', 'Завершённую бронь нельзя отменить.');
+        this.assertCancellationAllowed(row);
         return this.cancelInTransaction(
           actor,
           row,

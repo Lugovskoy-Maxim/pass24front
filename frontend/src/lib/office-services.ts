@@ -241,6 +241,11 @@ export type BookingSubmission = BookingDraft & { rulesAccepted: true };
 export const validBookingEmail = (email: string) =>
   /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 
+export function isBookingWeekend(date: string) {
+  const day = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return day === 0 || day === 6;
+}
+
 export type BookingQuote = {
   total_amount_minor: number;
   base_amount_minor: number;
