@@ -780,16 +780,15 @@ export class OperationsPayments implements OnModuleInit, OnModuleDestroy {
               paid_at: remaining ? row.paid_at : sqlNow(),
               expires_at: null,
               hours_debited_min: row.hours_debited_min || 0,
-              status:
-                row.status === 'cancelled'
-                  ? 'cancelled'
-                  : conflict
-                    ? 'awaiting_resolution'
-                    : remaining
-                      ? 'awaiting_payment'
-                      : row.status === 'confirmed'
-                        ? 'confirmed'
-                        : 'awaiting_confirmation',
+              status: ['cancelled', 'completed'].includes(row.status)
+                ? row.status
+                : conflict
+                  ? 'awaiting_resolution'
+                  : remaining
+                    ? 'awaiting_payment'
+                    : row.status === 'confirmed'
+                      ? 'confirmed'
+                      : 'awaiting_confirmation',
               requires_attention: conflict || hoursProblem,
               attention_reason: conflict
                 ? 'Оплата получена после отмены или занятия времени другой бронью.'
@@ -1175,12 +1174,74 @@ export class OperationsPayments implements OnModuleInit, OnModuleDestroy {
       );
     }
   }
+  private async completeKioskBookings(now: Date) {
+    const updatedAt = sqlNow(now);
+    const [date, time] = updatedAt.split(' ');
+    const [hours, minutes] = time.split(':').map(Number);
+    const filter = {
+      source: 'kiosk',
+      status: 'awaiting_confirmation',
+      payment_status: 'paid',
+      requires_attention: { $ne: true },
+      date: { $lte: date },
+      'segments.0': { $exists: true },
+      segments: {
+        $not: {
+          $elemMatch: {
+            $or: [
+              { date: { $gt: date } },
+              { date, end_minute: { $gt: hours * 60 + minutes } },
+            ],
+          },
+        },
+      },
+    };
+    const bookings = this.store.collection('bookings');
+    const ended = await bookings
+      .find(filter, { projection: { id: 1, revision: 1 } })
+      .sort({ date: 1 })
+      .limit(20)
+      .toArray();
+    for (const { id, revision } of ended) {
+      await this.store.command(
+        SYSTEM,
+        `kiosk-complete:${id}:${revision}`,
+        'booking.complete',
+        { id },
+        async (session) => {
+          const result = await bookings.updateOne(
+            { id, revision, ...filter },
+            {
+              $set: {
+                status: 'completed',
+                expires_at: null,
+                updated_at: updatedAt,
+              },
+              $inc: { revision: 1 },
+            },
+            { session },
+          );
+          if (result.modifiedCount)
+            await this.store.event(
+              'booking',
+              id,
+              'booking.completed',
+              SYSTEM,
+              { previous_status: 'awaiting_confirmation' },
+              session,
+            );
+          return { ok: true };
+        },
+      );
+    }
+  }
   async tick() {
     if (this.running || (await this.store.ownership())?.mode !== 'pass') return;
     this.running = true;
     try {
       const lease = randomUUID();
       const now = new Date();
+      await this.completeKioskBookings(now);
       await this.expireKioskCashRequests(now);
       const job = await this.store.collection('outbox').findOneAndUpdate(
         {

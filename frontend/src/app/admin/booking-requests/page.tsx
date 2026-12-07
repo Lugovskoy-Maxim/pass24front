@@ -1070,6 +1070,7 @@ export default function BookingRequestsPage() {
                             'booking.confirm': 'Бронь подтверждена',
                             'booking.mark-paid': 'Получена оплата',
                             'booking.cancelled': 'Бронь отменена',
+                            'booking.completed': 'Бронь завершена',
                             'booking.edit': 'Бронь изменена',
                             'booking.transfer': 'Бронь перенесена',
                             'booking.extend': 'Бронь продлена',

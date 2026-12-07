@@ -7,10 +7,11 @@ export function canBookingAction(
   action: BookingAction,
   requiresAttention = false,
 ): boolean {
-  if (action === 'cancel') return status !== 'cancelled';
   if (action === 'resolve-attention')
     return requiresAttention && status !== 'awaiting_resolution';
-  if (status === 'cancelled' || status === 'blocked') return false;
+  if (status === 'cancelled' || status === 'completed') return false;
+  if (action === 'cancel') return true;
+  if (status === 'blocked') return false;
   if (action === 'confirm' && status === 'awaiting_resolution') return false;
   return ['confirm', 'mark-paid', 'edit'].includes(action);
 }
@@ -18,7 +19,7 @@ export function canBookingAction(
 export function bookingStatusTone(
   status: string,
 ): 'success' | 'warning' | 'danger' | 'muted' {
-  if (status === 'confirmed') return 'success';
+  if (status === 'confirmed' || status === 'completed') return 'success';
   if (status === 'awaiting_resolution') return 'danger';
   if (status === 'cancelled' || status === 'blocked') return 'muted';
   return 'warning';

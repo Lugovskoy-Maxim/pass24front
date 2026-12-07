@@ -58,6 +58,7 @@ export const BOOKING_STATUSES: Record<string, string> = {
   awaiting_confirmation: 'Ожидает подтверждения',
   confirmed: 'Подтверждена',
   paid: 'Оплачена',
+  completed: 'Завершена',
   cancelled: 'Отменена',
   blocked: 'Блокировка',
   awaiting_resolution: 'Требует решения',
@@ -158,7 +159,7 @@ export function bookingCancellationDeadline(row: {
   date?: string;
   start_minute?: number;
 }): number | null {
-  if (['blocked', 'cancelled'].includes(row.status)) return null;
+  if (['blocked', 'completed', 'cancelled'].includes(row.status)) return null;
   const segments = row.segments?.length ? row.segments : [row];
   const start = Math.min(
     ...segments
@@ -233,7 +234,8 @@ export function isExpiredKioskCash(row: any, now = Date.now()): boolean {
 }
 export function blocksAvailability(row: any, now = Date.now()): boolean {
   if (isPendingKioskCash(row)) return false;
-  if (['confirmed', 'paid', 'blocked'].includes(row.status)) return true;
+  if (['confirmed', 'paid', 'completed', 'blocked'].includes(row.status))
+    return true;
   if (
     !['hold', 'awaiting_payment', 'awaiting_confirmation'].includes(row.status)
   )
@@ -243,7 +245,8 @@ export function blocksAvailability(row: any, now = Date.now()): boolean {
 }
 export function bookingNeedsAction(row: any): boolean {
   if (row.requires_attention) return true;
-  if (['cancelled', 'draft', 'blocked'].includes(row.status)) return false;
+  if (['completed', 'cancelled', 'draft', 'blocked'].includes(row.status))
+    return false;
   if (isExpiredKioskCash(row)) return false;
   if (row.expires_at && parseMoscow(row.expires_at) <= Date.now()) return false;
   return (

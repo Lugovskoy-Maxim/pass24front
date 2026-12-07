@@ -2014,6 +2014,75 @@ describe('Operations with real replica-set transactions', () => {
     expect(await collection.countDocuments({ status: 'cancelled' })).toBe(1);
   });
 
+  it('completes ended paid kiosk bookings once without refunding hours', async () => {
+    const { booking } = await bookings.create(
+      resident,
+      { ...input, payment_method: 'qr_code', writeoff_min: 60 },
+      'kiosk-paid-ended',
+      undefined,
+      'kiosk',
+    );
+    expect(booking).toMatchObject({
+      status: 'awaiting_confirmation',
+      payment_status: 'paid',
+      hours_debited_min: 60,
+      total_amount_minor: 0,
+    });
+    const collection = store.collection('bookings');
+    const date = '2000-01-01';
+    const past = { date, segments: [{ ...booking.segments[0], date }] };
+    await collection.updateOne({ id: booking.id }, { $set: past });
+    await collection.insertMany([
+      {
+        ...booking,
+        ...past,
+        id: 90,
+        segments: [...past.segments, ...booking.segments],
+      },
+      { ...booking, ...past, id: 91, requires_attention: true },
+      { ...booking, ...past, id: 92, source: 'site' },
+    ]);
+
+    await payments.tick();
+    await payments.tick();
+
+    const detail = await bookings.detail(admin, booking.id);
+    expect(detail.booking).toMatchObject({
+      status: 'completed',
+      status_label: 'Завершена',
+      revision: booking.revision + 1,
+      payment_status: 'paid',
+      hours_debited_min: 60,
+      needs_action: false,
+    });
+    expect(
+      detail.history.filter((entry) => entry.action === 'booking.completed'),
+    ).toEqual([expect.objectContaining({ actor_ref: 'system:operations' })]);
+    expect(await collection.countDocuments({ status: 'completed' })).toBe(1);
+    const pending = await bookings.list(admin, { tab: 'pending' });
+    expect(pending.items.map(({ id }) => id).sort()).toEqual([90, 91, 92]);
+    await expect(
+      bookings.list(admin, { tab: 'history' }),
+    ).resolves.toMatchObject({
+      items: [expect.objectContaining({ id: booking.id })],
+    });
+    expect(
+      await store.collection('hours_ledger').countDocuments({
+        booking_id: booking.id,
+        type: 'credit',
+      }),
+    ).toBe(0);
+    await expect(
+      bookings.action(
+        admin,
+        booking.id,
+        'confirm',
+        { revision: detail.booking.revision },
+        'kiosk-completed-confirm',
+      ),
+    ).rejects.toMatchObject({ response: { error: { code: 'invalid_state' } } });
+  });
+
   it('starts kiosk SBP checkout in the worker and reports only verified payment status', async () => {
     const draft = { ...input, payment_method: 'qr_code' };
     const config = jest.spyOn(payments, 'paymentConfig').mockResolvedValue({

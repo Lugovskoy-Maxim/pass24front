@@ -207,7 +207,7 @@ export class OperationsBookings {
       rows = rows.filter((row) => row.requires_attention);
     if (query.tab === 'history')
       rows = rows.filter((row) =>
-        ['confirmed', 'paid', 'cancelled'].includes(row.status),
+        ['confirmed', 'paid', 'completed', 'cancelled'].includes(row.status),
       );
     const search = textValue(query.search, 200).toLocaleLowerCase('ru');
     const page = integer(query.page || 1, 'page', 1);
@@ -883,6 +883,11 @@ export class OperationsBookings {
           !['cancel', 'resolve-attention', 'comment'].includes(action)
         )
           fail('invalid_state', 'Бронирование отменено.');
+        if (
+          row.status === 'completed' &&
+          !['resolve-attention', 'comment'].includes(action)
+        )
+          fail('invalid_state', 'Бронирование завершено.');
         if (action === 'cancel') {
           this.assertCancellationAllowed(row);
           return this.cancelInTransaction(

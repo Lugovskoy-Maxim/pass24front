@@ -58,6 +58,16 @@ export class OperationsStore implements OnModuleInit {
         },
       },
     );
+    await this.collection('bookings').createIndex(
+      { date: 1 },
+      {
+        partialFilterExpression: {
+          source: 'kiosk',
+          status: 'awaiting_confirmation',
+          payment_status: 'paid',
+        },
+      },
+    );
     await this.collection('bookings').createIndex({
       owner_subject: 1,
       created_at: -1,
