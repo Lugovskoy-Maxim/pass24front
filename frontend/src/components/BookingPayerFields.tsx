@@ -102,7 +102,11 @@ export function BookingPayerFields({
       {kiosk ? (
         <BookingChoiceButtons
           label="Заказчик бронирования"
-          options={payerOptions}
+          options={[
+            { value: 'individual', label: 'Физлицо' },
+            { value: 'ooo', label: 'Юрлицо' },
+            { value: 'ip', label: 'ИП' },
+          ]}
           value={payer?.type ?? ''}
           onChange={selectPayer}
         />
