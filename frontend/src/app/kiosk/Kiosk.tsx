@@ -1260,7 +1260,9 @@ function Booking({
     key: string;
     message: string;
   } | null>(null);
-  const [bookingStep, setBookingStep] = useState<'time' | 'details'>('time');
+  const [bookingStep, setBookingStep] = useState<
+    'time' | 'details' | 'payment'
+  >('time');
   const stepHeading = useRef<HTMLHeadingElement>(null);
   const stepChanged = useRef(false);
   useEffect(() => {
@@ -1269,7 +1271,7 @@ function Booking({
     stepHeading.current?.focus({ preventScroll: true });
   }, [bookingStep]);
 
-  function goToBookingStep(step: 'time' | 'details') {
+  function goToBookingStep(step: typeof bookingStep) {
     stepChanged.current = true;
     setBookingStep(step);
   }
@@ -1479,11 +1481,9 @@ function Booking({
     !slotRefreshFailed &&
     context?.mode === 'pass' &&
     (!needsEmail || validBookingEmail(email));
-  const canSubmit =
-    valid &&
-    (!needsPayer || !!payer) &&
-    validBookingPayer(payer) &&
-    (!currentQuote || rulesAccepted);
+  const readyForPayment =
+    valid && (!needsPayer || !!payer) && validBookingPayer(payer);
+  const canSubmit = readyForPayment && (!currentQuote || rulesAccepted);
   async function submit() {
     if ((!canSubmit && !retry) || working.current) return;
     let command = retry;
@@ -1606,7 +1606,7 @@ function Booking({
           {bookingStep === 'time' && (
             <div className="kiosk-panel kiosk-stack">
               <h2 ref={stepHeading} tabIndex={-1}>
-                Шаг 1 из 2 · Выберите время
+                Шаг 1 из 3 · Выберите время
               </h2>
               <div className="kiosk-booking-fields">
                 {offices.length > 1 && (
@@ -1820,17 +1820,26 @@ function Booking({
               </button>
             </div>
           )}
-          {bookingStep === 'details' && (
+          {bookingStep !== 'time' && (
             <div className="kiosk-panel kiosk-stack kiosk-booking-summary">
               <h2 ref={stepHeading} tabIndex={-1}>
-                Шаг 2 из 2 · Оформите бронирование
+                {bookingStep === 'details'
+                  ? 'Шаг 2 из 3 · Данные заказчика'
+                  : 'Шаг 3 из 3 · Оплата и правила'}
               </h2>
               <button
                 className="kiosk-back"
                 disabled={busy || !!retry}
-                onClick={() => goToBookingStep('time')}
+                onClick={() =>
+                  goToBookingStep(
+                    bookingStep === 'details' ? 'time' : 'details',
+                  )
+                }
               >
-                <ArrowLeft size={18} aria-hidden="true" /> Изменить время
+                <ArrowLeft size={18} aria-hidden="true" />
+                {bookingStep === 'details'
+                  ? 'Изменить время'
+                  : 'К данным заказчика'}
               </button>
               <p>
                 {status.room.title} · {dateLabel}
@@ -1842,177 +1851,196 @@ function Booking({
                   {durationLabel(end - start)}
                 </p>
               )}
-              {needsEmail && (
-                <div className="text-sm">
-                  <label htmlFor="kiosk-contact-email">
-                    Электронная почта для бронирования
-                  </label>
-                  <span
-                    id="kiosk-contact-email-hint"
-                    className="kiosk-contact-hint kiosk-muted"
-                  >
-                    В профиле нет электронной почты.
-                  </span>
-                  <input
-                    id="kiosk-contact-email"
-                    aria-describedby="kiosk-contact-email-hint"
-                    className="input"
-                    type="email"
-                    autoComplete="off"
-                    required
-                    maxLength={191}
-                    value={email}
-                    disabled={busy || !!retry}
-                    onChange={(e) => setEmail(e.target.value)}
-                  />
-                </div>
-              )}
-              {needsName && (
-                <div className="text-sm">
-                  <label htmlFor="kiosk-contact-name">
-                    Имя для бронирования
-                  </label>
-                  <span
-                    id="kiosk-contact-name-hint"
-                    className="kiosk-contact-hint kiosk-muted"
-                  >
-                    В профиле нет имени.
-                  </span>
-                  <input
-                    id="kiosk-contact-name"
-                    aria-describedby="kiosk-contact-name-hint"
-                    className="input"
-                    autoComplete="off"
-                    maxLength={191}
-                    value={contactName}
-                    disabled={busy || !!retry}
-                    onChange={(e) => setContactName(e.target.value)}
-                  />
-                </div>
-              )}
-              {needsPayer && (
-                <BookingPayerFields
-                  kiosk
-                  payer={payer}
-                  onChange={setPayer}
-                  disabled={busy || !!retry}
-                />
-              )}
-              <label>
-                Комментарий
-                <textarea
-                  className="input"
-                  maxLength={4000}
-                  value={comment}
-                  disabled={busy || !!retry}
-                  onChange={(e) => setComment(e.target.value)}
-                />
-              </label>
-              {currentQuote?.total_amount_minor !== 0 && (
-                <div>
-                  <BookingChoiceButtons
-                    label="Способ оплаты"
-                    options={[
-                      ...(qrPaymentAvailable
-                        ? [
-                            {
-                              value: 'qr_code' as const,
-                              label: 'По QR-коду (СБП)',
-                            },
-                          ]
-                        : []),
-                      { value: 'invoice', label: 'По счёту' },
-                    ]}
-                    value={paymentMethod}
-                    disabled={busy || !!retry}
-                    onChange={(method) => {
-                      setPaymentMethod(method);
-                      setQuote(null);
-                    }}
-                  />
-                  {paymentMethod === 'invoice' && (
-                    <p className="kiosk-muted">
-                      Счёт будет оформлен на заказчика бронирования.
-                    </p>
-                  )}
-                  {!qrPaymentAvailable && (
-                    <p className="kiosk-muted">
-                      Оплата по QR-коду временно недоступна.
-                    </p>
-                  )}
-                </div>
-              )}
               {(!free || start <= serverMinute) && (
                 <p role="alert" className="kiosk-error">
                   Выбранное время больше недоступно. Выберите другой интервал.
                 </p>
               )}
-              {currentQuote && (
-                <div className="kiosk-quote" role="status">
-                  <dl>
-                    {currentQuote.discount_minor > 0 && (
-                      <>
-                        <div>
-                          <dt>Стоимость по тарифу</dt>
-                          <dd>{officeMoney(currentQuote.base_amount_minor)}</dd>
-                        </div>
-                        <div>
-                          <dt>Скидка</dt>
-                          <dd>−{officeMoney(currentQuote.discount_minor)}</dd>
-                        </div>
-                      </>
-                    )}
-                    {currentQuote.writeoff_min > 0 && (
-                      <div>
-                        <dt>Спишем из баланса часов</dt>
-                        <dd>{hoursLabel(currentQuote.writeoff_min)}</dd>
-                      </div>
-                    )}
-                    <div className="kiosk-quote-total">
-                      <dt>
-                        {currentQuote.total_amount_minor === 0
-                          ? 'Оплата не требуется'
-                          : paymentMethod === 'invoice'
-                            ? 'К оплате по счёту'
-                            : 'К оплате'}
-                      </dt>
-                      <dd>{officeMoney(currentQuote.total_amount_minor)}</dd>
+              {bookingStep === 'details' ? (
+                <>
+                  {needsEmail && (
+                    <div className="text-sm">
+                      <label htmlFor="kiosk-contact-email">
+                        Электронная почта для бронирования
+                      </label>
+                      <span
+                        id="kiosk-contact-email-hint"
+                        className="kiosk-contact-hint kiosk-muted"
+                      >
+                        В профиле нет электронной почты.
+                      </span>
+                      <input
+                        id="kiosk-contact-email"
+                        aria-describedby="kiosk-contact-email-hint"
+                        className="input"
+                        type="email"
+                        autoComplete="off"
+                        required
+                        maxLength={191}
+                        value={email}
+                        disabled={busy || !!retry}
+                        onChange={(e) => setEmail(e.target.value)}
+                      />
                     </div>
-                  </dl>
-                </div>
-              )}
-              {currentSubmissionError && (
-                <p className="kiosk-error" role="alert">
-                  {currentSubmissionError}
-                </p>
-              )}
-              {currentQuote && (
-                <BookingRules
-                  kiosk
-                  checked={rulesAccepted}
-                  onChange={setRulesAccepted}
-                  disabled={busy || !!retry}
-                />
-              )}
-              <button
-                className="btn btn-primary"
-                disabled={(!canSubmit && !retry) || busy}
-                onClick={() => void submit()}
-              >
-                {busy
-                  ? 'Подождите…'
-                  : retry
-                    ? 'Проверить бронирование'
-                    : currentQuote
-                      ? paymentMethod === 'qr_code' &&
-                        currentQuote.total_amount_minor > 0
-                        ? 'Перейти к оплате'
-                        : paymentMethod === 'invoice' &&
+                  )}
+                  {needsName && (
+                    <div className="text-sm">
+                      <label htmlFor="kiosk-contact-name">
+                        Имя для бронирования
+                      </label>
+                      <span
+                        id="kiosk-contact-name-hint"
+                        className="kiosk-contact-hint kiosk-muted"
+                      >
+                        В профиле нет имени.
+                      </span>
+                      <input
+                        id="kiosk-contact-name"
+                        aria-describedby="kiosk-contact-name-hint"
+                        className="input"
+                        autoComplete="off"
+                        maxLength={191}
+                        value={contactName}
+                        disabled={busy || !!retry}
+                        onChange={(e) => setContactName(e.target.value)}
+                      />
+                    </div>
+                  )}
+                  {needsPayer && (
+                    <BookingPayerFields
+                      kiosk
+                      payer={payer}
+                      onChange={setPayer}
+                      disabled={busy || !!retry}
+                    />
+                  )}
+                  <label>
+                    Комментарий
+                    <textarea
+                      className="input"
+                      maxLength={4000}
+                      value={comment}
+                      disabled={busy || !!retry}
+                      onChange={(e) => setComment(e.target.value)}
+                    />
+                  </label>
+                  <button
+                    className="btn btn-primary"
+                    disabled={!readyForPayment || busy}
+                    onClick={() => goToBookingStep('payment')}
+                  >
+                    К оплате и правилам{' '}
+                    <ArrowRight size={18} aria-hidden="true" />
+                  </button>
+                </>
+              ) : (
+                <>
+                  {currentQuote?.total_amount_minor !== 0 && (
+                    <div>
+                      <BookingChoiceButtons
+                        label="Способ оплаты"
+                        options={[
+                          ...(qrPaymentAvailable
+                            ? [
+                                {
+                                  value: 'qr_code' as const,
+                                  label: 'По QR-коду (СБП)',
+                                },
+                              ]
+                            : []),
+                          { value: 'invoice', label: 'По счёту' },
+                        ]}
+                        value={paymentMethod}
+                        disabled={busy || !!retry}
+                        onChange={(method) => {
+                          setPaymentMethod(method);
+                          setQuote(null);
+                        }}
+                      />
+                      {paymentMethod === 'invoice' && (
+                        <p className="kiosk-muted">
+                          Счёт будет оформлен на заказчика бронирования.
+                        </p>
+                      )}
+                      {!qrPaymentAvailable && (
+                        <p className="kiosk-muted">
+                          Оплата по QR-коду временно недоступна.
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  {currentQuote && (
+                    <div className="kiosk-quote" role="status">
+                      <dl>
+                        {currentQuote.discount_minor > 0 && (
+                          <>
+                            <div>
+                              <dt>Стоимость по тарифу</dt>
+                              <dd>
+                                {officeMoney(currentQuote.base_amount_minor)}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt>Скидка</dt>
+                              <dd>
+                                −{officeMoney(currentQuote.discount_minor)}
+                              </dd>
+                            </div>
+                          </>
+                        )}
+                        {currentQuote.writeoff_min > 0 && (
+                          <div>
+                            <dt>Спишем из баланса часов</dt>
+                            <dd>{hoursLabel(currentQuote.writeoff_min)}</dd>
+                          </div>
+                        )}
+                        <div className="kiosk-quote-total">
+                          <dt>
+                            {currentQuote.total_amount_minor === 0
+                              ? 'Оплата не требуется'
+                              : paymentMethod === 'invoice'
+                                ? 'К оплате по счёту'
+                                : 'К оплате'}
+                          </dt>
+                          <dd>
+                            {officeMoney(currentQuote.total_amount_minor)}
+                          </dd>
+                        </div>
+                      </dl>
+                    </div>
+                  )}
+                  {currentSubmissionError && (
+                    <p className="kiosk-error" role="alert">
+                      {currentSubmissionError}
+                    </p>
+                  )}
+                  <BookingRules
+                    kiosk
+                    checked={rulesAccepted}
+                    onChange={setRulesAccepted}
+                    disabled={busy || !!retry}
+                  />
+                  <button
+                    className="btn btn-primary"
+                    disabled={(!canSubmit && !retry) || busy}
+                    onClick={() => void submit()}
+                  >
+                    {busy
+                      ? 'Подождите…'
+                      : retry
+                        ? 'Проверить бронирование'
+                        : currentQuote
+                          ? paymentMethod === 'qr_code' &&
                             currentQuote.total_amount_minor > 0
-                          ? 'Оформить счёт'
-                          : 'Подтвердить бронирование'
-                      : 'Рассчитать стоимость'}
-              </button>
+                            ? 'Перейти к оплате'
+                            : paymentMethod === 'invoice' &&
+                                currentQuote.total_amount_minor > 0
+                              ? 'Оформить счёт'
+                              : 'Подтвердить бронирование'
+                          : 'Рассчитать стоимость'}
+                  </button>
+                </>
+              )}
             </div>
           )}
         </div>

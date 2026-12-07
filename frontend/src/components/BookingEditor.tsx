@@ -1,5 +1,5 @@
 'use client';
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { AdminModal } from './AdminModal';
 import {
@@ -34,6 +34,21 @@ export function BookingEditor({
   embedded?: boolean;
 }) {
   const { toast } = useToast();
+  const wizard = !booking && !block;
+  const steps = ['Помещение и время', 'Заказчик', 'Оплата'];
+  const [step, setStep] = useState(0);
+  const [roomSearch, setRoomSearch] = useState('');
+  const heading = useRef<HTMLHeadingElement>(null);
+  const stepChanged = useRef(false);
+  useEffect(() => {
+    if (stepChanged.current) heading.current?.focus();
+  }, [step]);
+
+  function goToStep(next: number) {
+    stepChanged.current = true;
+    setError('');
+    setStep(next);
+  }
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [room, setRoom] = useState(
     booking?.room_id ?? initialSlot?.room_id ?? 0,
@@ -56,6 +71,7 @@ export function BookingEditor({
     ],
   );
   const [search, setSearch] = useState('');
+  const [resolvedSearch, setResolvedSearch] = useState<string | null>(null);
   const [profiles, setProfiles] = useState<
     Array<{
       profile_id: string;
@@ -96,7 +112,9 @@ export function BookingEditor({
       void operations
         .profiles(search)
         .then((data) => {
-          if (current) setProfiles(data.items);
+          if (!current) return;
+          setProfiles(data.items);
+          setResolvedSearch(search);
         })
         .catch((e) => {
           if (current) setError(getErrorMessage(e));
@@ -107,6 +125,15 @@ export function BookingEditor({
       clearTimeout(timer);
     };
   }, [search, open, booking, block]);
+  const selectedRoom = catalog?.rooms.find((item) => item.id === room);
+  const roomQuery = roomSearch.trim().toLocaleLowerCase('ru');
+  const visibleRooms = (catalog?.rooms ?? []).filter(
+    (item) =>
+      item.id === room ||
+      [item.title, item.business_center?.name].some((name) =>
+        name?.toLocaleLowerCase('ru').includes(roomQuery),
+      ),
+  );
   const input = () => ({
     ...(party === 'guest' && !booking ? { guest } : {}),
     room_id: Number(room),
@@ -134,6 +161,18 @@ export function BookingEditor({
   };
   const save = async (e: FormEvent) => {
     e.preventDefault();
+    if (busy) return;
+    if (wizard && step < 2) {
+      if (
+        step === 0 &&
+        segments.some((item) => item.end_minute <= item.start_minute)
+      ) {
+        setError('Окончание каждого интервала должно быть позже начала.');
+        return;
+      }
+      goToStep(step + 1);
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -171,160 +210,227 @@ export function BookingEditor({
       className="booking-editor-form space-y-4"
       onChange={() => setQuote(null)}
     >
+      {wizard && (
+        <h2 ref={heading} tabIndex={-1} className="font-semibold">
+          Шаг {step + 1} из {steps.length} · {steps[step]}
+        </h2>
+      )}
+      {wizard && step > 0 && selectedRoom && (
+        <div className="text-sm space-y-1">
+          <p className="font-medium">
+            {selectedRoom.title} · {selectedRoom.business_center?.name}
+          </p>
+          {segments.map((item, index) => (
+            <p key={index}>
+              {item.date.split('-').reverse().join('.')} ·{' '}
+              {clock(item.start_minute)}–{clock(item.end_minute)}
+            </p>
+          ))}
+          {step === 2 && (
+            <p>
+              Заказчик ·{' '}
+              {party === 'guest'
+                ? guest.name
+                : profiles.find((item) => item.profile_id === profile)?.label}
+            </p>
+          )}
+        </div>
+      )}
       {error && (
         <p role="alert" className="text-sm text-[var(--danger)]">
           {error}
         </p>
       )}
-      <label className="block text-sm">
-        Помещение
-        <select
-          required
-          className="input mt-1"
-          value={room}
-          onChange={(e) => setRoom(Number(e.target.value))}
-        >
-          <option value="0">Выберите помещение</option>
-          {catalog?.rooms.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.title} · {r.business_center?.name} · {r.config.price_label}
-            </option>
-          ))}
-        </select>
-      </label>
-      {!booking && !block && (
-        <label className="block text-sm">
-          Заказчик
-          <select
-            className="input mt-1"
-            value={party}
-            onChange={(e) => {
-              setParty(e.target.value);
-              setProfile('');
-              setHours(0);
-            }}
-          >
-            <option value="resident">Резидент</option>
-            <option value="guest">Гость</option>
-          </select>
-        </label>
-      )}
-      {!booking && !block && party === 'guest' && (
-        <div className="space-y-2">
-          {(['name', 'phone', 'email'] as const).map((field) => (
-            <label key={field} className="block text-sm">
-              {{ name: 'ФИО гостя', phone: 'Телефон', email: 'Email' }[field]}
+      {(!wizard || step === 0) && (
+        <>
+          {wizard && (
+            <label className="block text-sm">
+              Поиск помещения
               <input
                 className="input mt-1"
-                required={field !== 'email'}
-                value={guest[field]}
-                onChange={(e) =>
-                  setGuest((g) => ({ ...g, [field]: e.target.value }))
-                }
+                type="search"
+                value={roomSearch}
+                placeholder="Название помещения или бизнес-центра"
+                onChange={(e) => setRoomSearch(e.target.value)}
               />
             </label>
-          ))}
-        </div>
-      )}
-      {!booking && !block && party === 'resident' && (
-        <fieldset className="space-y-2">
-          <legend className="text-sm mb-1">Резидент</legend>
-          <input
-            aria-label="Поиск резидента"
-            className="input"
-            placeholder="Найти по имени или названию профиля"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <select
-            aria-label="Выбрать резидента"
-            required
-            className="input"
-            value={profile}
-            onChange={(e) => setProfile(e.target.value)}
-          >
-            <option value="">Выберите заказчика</option>
-            {profiles.map((p) => (
-              <option key={p.profile_id} value={p.profile_id}>
-                {p.label} · {p.owner_name}
-              </option>
+          )}
+          <label className="block text-sm">
+            Помещение
+            <select
+              required
+              className="input mt-1"
+              value={room}
+              onChange={(e) => setRoom(Number(e.target.value))}
+            >
+              <option value="0">Выберите помещение</option>
+              {visibleRooms.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.title} · {r.business_center?.name} · {r.config.price_label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <fieldset className="space-y-2">
+            <legend className="text-sm mb-2">Дата и время · Москва</legend>
+            {segments.map((segment, i) => (
+              <div
+                key={i}
+                className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] gap-2"
+              >
+                <input
+                  aria-label="Дата"
+                  type="date"
+                  required
+                  className="input min-w-0 col-span-3 sm:col-span-1"
+                  value={segment.date}
+                  onChange={(e) =>
+                    setSegments((s) =>
+                      s.map((v, j) =>
+                        j === i ? { ...v, date: e.target.value } : v,
+                      ),
+                    )
+                  }
+                />
+                <input
+                  aria-label="Начало"
+                  type="time"
+                  required
+                  step={1800}
+                  className="input min-w-0"
+                  value={clock(segment.start_minute)}
+                  onChange={(e) =>
+                    setSegments((s) =>
+                      s.map((v, j) =>
+                        j === i
+                          ? { ...v, start_minute: minutes(e.target.value) }
+                          : v,
+                      ),
+                    )
+                  }
+                />
+                <input
+                  aria-label="Окончание"
+                  type="time"
+                  required
+                  step={1800}
+                  className="input min-w-0"
+                  value={clock(segment.end_minute)}
+                  onChange={(e) =>
+                    setSegments((s) =>
+                      s.map((v, j) =>
+                        j === i
+                          ? { ...v, end_minute: minutes(e.target.value) }
+                          : v,
+                      ),
+                    )
+                  }
+                />
+                <button
+                  type="button"
+                  aria-label="Удалить интервал"
+                  disabled={segments.length < 2}
+                  onClick={() =>
+                    setSegments((s) => s.filter((_, j) => j !== i))
+                  }
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
             ))}
-          </select>
-        </fieldset>
-      )}
-      <fieldset className="space-y-2">
-        <legend className="text-sm mb-2">Дата и время · Москва</legend>
-        {segments.map((segment, i) => (
-          <div
-            key={i}
-            className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] gap-2"
-          >
-            <input
-              aria-label="Дата"
-              type="date"
-              required
-              className="input min-w-0 col-span-3 sm:col-span-1"
-              value={segment.date}
-              onChange={(e) =>
-                setSegments((s) =>
-                  s.map((v, j) =>
-                    j === i ? { ...v, date: e.target.value } : v,
-                  ),
-                )
-              }
-            />
-            <input
-              aria-label="Начало"
-              type="time"
-              required
-              step={1800}
-              className="input min-w-0"
-              value={clock(segment.start_minute)}
-              onChange={(e) =>
-                setSegments((s) =>
-                  s.map((v, j) =>
-                    j === i
-                      ? { ...v, start_minute: minutes(e.target.value) }
-                      : v,
-                  ),
-                )
-              }
-            />
-            <input
-              aria-label="Окончание"
-              type="time"
-              required
-              step={1800}
-              className="input min-w-0"
-              value={clock(segment.end_minute)}
-              onChange={(e) =>
-                setSegments((s) =>
-                  s.map((v, j) =>
-                    j === i ? { ...v, end_minute: minutes(e.target.value) } : v,
-                  ),
-                )
-              }
-            />
             <button
               type="button"
-              aria-label="Удалить интервал"
-              disabled={segments.length < 2}
-              onClick={() => setSegments((s) => s.filter((_, j) => j !== i))}
+              className="btn btn-secondary text-sm"
+              onClick={() => setSegments((s) => [...s, { ...s[s.length - 1] }])}
             >
-              <Trash2 className="w-4 h-4" />
+              <Plus className="w-4 h-4" />
+              Добавить интервал
             </button>
-          </div>
-        ))}
-        <button
-          type="button"
-          className="btn btn-secondary text-sm"
-          onClick={() => setSegments((s) => [...s, { ...s[s.length - 1] }])}
-        >
-          <Plus className="w-4 h-4" />
-          Добавить интервал
-        </button>
-      </fieldset>
-      {!block && (
+          </fieldset>
+        </>
+      )}
+      {wizard && step === 1 && (
+        <>
+          {!booking && !block && (
+            <label className="block text-sm">
+              Заказчик
+              <select
+                className="input mt-1"
+                value={party}
+                onChange={(e) => {
+                  setParty(e.target.value);
+                  setProfile('');
+                  setHours(0);
+                }}
+              >
+                <option value="resident">Резидент</option>
+                <option value="guest">Гость</option>
+              </select>
+            </label>
+          )}
+          {!booking && !block && party === 'guest' && (
+            <div className="space-y-2">
+              {(['name', 'phone', 'email'] as const).map((field) => (
+                <label key={field} className="block text-sm">
+                  {
+                    { name: 'ФИО гостя', phone: 'Телефон', email: 'Email' }[
+                      field
+                    ]
+                  }
+                  <input
+                    className="input mt-1"
+                    required={field !== 'email'}
+                    value={guest[field]}
+                    onChange={(e) =>
+                      setGuest((g) => ({ ...g, [field]: e.target.value }))
+                    }
+                  />
+                </label>
+              ))}
+            </div>
+          )}
+          {!booking && !block && party === 'resident' && (
+            <fieldset className="space-y-2">
+              <legend className="text-sm mb-1">Резидент</legend>
+              <input
+                aria-label="Поиск резидента"
+                className="input"
+                placeholder="Найти по имени или названию профиля"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setProfile('');
+                }}
+              />
+              {resolvedSearch === search && profiles.length === 0 && (
+                <p role="status" className="text-sm">
+                  Резиденты не найдены.
+                </p>
+              )}
+              <select
+                aria-label="Выбрать резидента"
+                required
+                disabled={resolvedSearch !== search}
+                className="input"
+                value={profile}
+                onChange={(e) => setProfile(e.target.value)}
+              >
+                <option value="">
+                  {resolvedSearch === search
+                    ? 'Выберите заказчика'
+                    : 'Поиск резидентов…'}
+                </option>
+                {(resolvedSearch === search ? profiles : []).map((p) => (
+                  <option key={p.profile_id} value={p.profile_id}>
+                    {p.label} · {p.owner_name}
+                  </option>
+                ))}
+              </select>
+            </fieldset>
+          )}
+        </>
+      )}
+      {!block && (!wizard || step === 2) && (
         <>
           <div className="grid sm:grid-cols-2 gap-4">
             <label className="text-sm">
@@ -409,7 +515,7 @@ export function BookingEditor({
           />
         </label>
       )}
-      {!block && (
+      {!block && (!wizard || step === 2) && (
         <div className="flex justify-between items-center gap-3">
           <button
             type="button"
@@ -422,7 +528,17 @@ export function BookingEditor({
           {quote && <strong>{money(quote.total_amount_minor)}</strong>}
         </div>
       )}
-      <div className="flex justify-end gap-3">
+      <div className="flex flex-wrap justify-end gap-3">
+        {wizard && step > 0 && (
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={busy}
+            onClick={() => goToStep(step - 1)}
+          >
+            Назад
+          </button>
+        )}
         <button type="button" className="btn btn-secondary" onClick={onClose}>
           {embedded ? 'Отмена' : 'Закрыть'}
         </button>
@@ -432,10 +548,20 @@ export function BookingEditor({
           disabled={
             busy ||
             !room ||
-            (!booking && !block && party === 'resident' && !profile)
+            (wizard &&
+              step > 0 &&
+              (party === 'resident'
+                ? !profile
+                : !guest.name.trim() || !guest.phone.trim()))
           }
         >
-          {busy ? 'Сохранение…' : 'Сохранить'}
+          {busy
+            ? 'Сохранение…'
+            : wizard && step < 2
+              ? 'Продолжить'
+              : wizard
+                ? 'Создать бронирование'
+                : 'Сохранить'}
         </button>
       </div>
     </form>
