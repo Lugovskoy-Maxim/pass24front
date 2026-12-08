@@ -30,16 +30,32 @@ export function BookingRules({
   kiosk?: boolean;
 }) {
   return (
-    <div className="space-y-2 text-sm leading-relaxed">
+    <div
+      className={
+        kiosk ? 'kiosk-booking-rules' : 'space-y-2 text-sm leading-relaxed'
+      }
+    >
       {sections.map(({ title, paragraphs }) => (
         <details
           key={title}
-          className="rounded-xl border border-[var(--border)]"
+          className={
+            kiosk ? undefined : 'rounded-xl border border-[var(--border)]'
+          }
         >
-          <summary className="min-h-11 cursor-pointer px-3 py-2.5 font-semibold">
+          <summary
+            className={
+              kiosk
+                ? undefined
+                : 'min-h-11 cursor-pointer px-3 py-2.5 font-semibold'
+            }
+          >
             {title}
           </summary>
-          <div className="space-y-2 px-3 pb-3">
+          <div
+            className={
+              kiosk ? 'kiosk-booking-rules-copy' : 'space-y-2 px-3 pb-3'
+            }
+          >
             {paragraphs.map((paragraph) => (
               <p key={paragraph}>{paragraph}</p>
             ))}
