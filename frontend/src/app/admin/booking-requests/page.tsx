@@ -24,6 +24,7 @@ import {
   guestInvoicePayload,
 } from '@/components/GuestInvoiceFields';
 import { BookingEditor } from '@/components/BookingEditor';
+import { BookingKeyRules } from '@/components/BookingRules';
 import { PageError } from '@/components/PageError';
 import {
   BookingRequestsList,
@@ -240,8 +241,8 @@ export default function BookingRequestsPage() {
       setDetail(next);
       setHoursHistory(null);
       setInvoiceParty({
-        profile_type: 'individual',
-        legal_form: null,
+        profile_type: next.booking.profile_type ?? 'individual',
+        legal_form: next.booking.legal_form ?? null,
         values: {},
         email: '',
       });
@@ -312,6 +313,13 @@ export default function BookingRequestsPage() {
     }
   };
   const b = detail?.booking;
+  const firstSlot = b?.segments
+    .slice()
+    .sort(
+      (a, b) => a.date.localeCompare(b.date) || a.start_minute - b.start_minute,
+    )[0];
+  const cancellationClosed =
+    Date.parse(b?.cancellation_deadline ?? '') <= Date.now();
   const paymentConfirmation =
     b?.payment_method === 'cash'
       ? 'Подтвердить получение наличных'
@@ -726,6 +734,14 @@ export default function BookingRequestsPage() {
           {b && detail && (
             <div className="booking-detail booking-workspace__content card space-y-5">
               <BookingOverview booking={b} />
+              {b.room?.type === 'meeting' &&
+                b.cancellation_deadline &&
+                firstSlot && (
+                  <BookingKeyRules
+                    date={firstSlot.date}
+                    startMinute={firstSlot.start_minute}
+                  />
+                )}
               {!!b.services.length && (
                 <div>
                   <h3 className="font-semibold mb-2">Дополнительные услуги</h3>
@@ -770,7 +786,10 @@ export default function BookingRequestsPage() {
                     </button>
                   </>
                 )}
-                {canBookingAction(b.status, 'mark-paid') &&
+                {(canBookingAction(b.status, 'mark-paid') ||
+                  (b.status === 'cancelled' &&
+                    b.payment_method === 'invoice' &&
+                    !!b.invoice_id)) &&
                   finance &&
                   b.payment_status !== 'paid' &&
                   ['cash', 'invoice', 'postpay'].includes(b.payment_method) && (
@@ -833,6 +852,12 @@ export default function BookingRequestsPage() {
                   Связанные обращения
                 </Link>
               </div>
+              {cancellationClosed && canBookingAction(b.status, 'cancel') && (
+                <p className="text-sm text-[var(--muted)]">
+                  Срок самостоятельной отмены истёк. Администратор может
+                  отменить бронь с указанием причины.
+                </p>
+              )}
               {finance && (
                 <div className="flex flex-wrap gap-2">
                   {b.status === 'hold' && (
@@ -1061,6 +1086,7 @@ export default function BookingRequestsPage() {
                             'booking.confirm': 'Бронь подтверждена',
                             'booking.mark-paid': 'Получена оплата',
                             'booking.cancelled': 'Бронь отменена',
+                            'booking.completed': 'Бронь завершена',
                             'booking.edit': 'Бронь изменена',
                             'booking.transfer': 'Бронь перенесена',
                             'booking.extend': 'Бронь продлена',

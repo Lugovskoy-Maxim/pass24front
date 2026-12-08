@@ -1,7 +1,11 @@
+import { ExecutionContext } from '@nestjs/common';
+import { AuthGuard } from '@nestjs/passport';
 import { Test } from '@nestjs/testing';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { Connection, createConnection } from 'mongoose';
 import request from 'supertest';
+import { AccessConfigService } from '../../access/access-config.service';
+import { MailService } from '../../mail/mail.service';
 import { OperationsStore } from '../../operations/operations.store';
 import { Bitrix24Client } from './bitrix24.client';
 import { QualitySyncService } from './quality-sync.service';
@@ -119,6 +123,85 @@ describe('quality rating persistence', () => {
       expect(response.body).toEqual({ closed: true });
     } finally {
       await app.close();
+    }
+  });
+
+  it('lets quality managers use a CRM recipient to email a valid rating link', async () => {
+    const id = '785';
+    const tickets = store.collection('quality_tickets');
+    await tickets.insertOne({
+      _id: id,
+      title: 'Заявка из CRM',
+      stageName: 'Сделка успешна',
+      createdAt: new Date(),
+    });
+    const email = 'crm-form@example.com';
+    const dealEmail = jest.fn().mockResolvedValue(email);
+    const sendServiceRequestEmail = jest.fn().mockResolvedValue(undefined);
+    const module = await Test.createTestingModule({
+      controllers: [QualityAdminController, QualityRatingController],
+      providers: [
+        { provide: OperationsStore, useValue: store },
+        { provide: AccessConfigService, useValue: {} },
+        {
+          provide: Bitrix24Client,
+          useValue: { enabled: () => true, dealEmail },
+        },
+        {
+          provide: MailService,
+          useValue: { isConfigured: () => true, sendServiceRequestEmail },
+        },
+      ],
+    })
+      .overrideGuard(AuthGuard('jwt'))
+      .useValue({
+        canActivate(context: ExecutionContext) {
+          const req = context.switchToHttp().getRequest();
+          req.user = {
+            role: 'admin',
+            permissions:
+              req.headers.authorization === 'Bearer quality'
+                ? ['admin.panel', 'support.manage']
+                : ['admin.panel'],
+          };
+          return true;
+        },
+      })
+      .compile();
+    const app = module.createNestApplication();
+    try {
+      await app.init();
+      const http = request(app.getHttpServer());
+      const path = '/admin/quality/' + id;
+      await http.get(path + '/email-recipient').expect(403);
+      expect(dealEmail).not.toHaveBeenCalled();
+      await http
+        .get(path + '/email-recipient')
+        .set('Authorization', 'Bearer quality')
+        .expect('Cache-Control', 'no-store')
+        .expect(200, { email });
+      expect(dealEmail).toHaveBeenCalledWith(785);
+
+      const rating = await http
+        .post(path + '/requests')
+        .set('Authorization', 'Bearer quality')
+        .send({ repeat: false, chat: false })
+        .expect(201);
+      const text = `Оцените работу https://pass.example.com/q/${rating.body.token}`;
+      await http
+        .post(path + '/email')
+        .set('Authorization', 'Bearer quality')
+        .send({ email, subject: 'Оцените заявку', text })
+        .expect(201, { accepted: true });
+      expect(sendServiceRequestEmail).toHaveBeenCalledWith(
+        email,
+        'Оцените заявку',
+        text,
+      );
+      await http.get('/quality-rating/' + rating.body.token).expect(200);
+    } finally {
+      await app.close();
+      await tickets.deleteOne({ _id: id });
     }
   });
 

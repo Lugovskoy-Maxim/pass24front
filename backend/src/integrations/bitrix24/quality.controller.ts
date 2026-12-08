@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { Readable } from 'node:stream';
 import {
+  BadGatewayException,
   BadRequestException,
   Body,
   Controller,
@@ -25,7 +26,7 @@ import {
   normalizeOfficeCategory,
 } from '../../office-services/office-services.rules';
 import { buildWeeklyQualityReport, qualityWeekBounds } from './quality-report';
-import { Bitrix24Client } from './bitrix24.client';
+import { Bitrix24Client, Bitrix24Error } from './bitrix24.client';
 import { SmsService } from '../../sms/sms.service';
 import { MailService } from '../../mail/mail.service';
 import { isEmail } from 'class-validator';
@@ -91,6 +92,33 @@ export class QualityAdminController {
     @Optional() private readonly sms?: SmsService,
     @Optional() private readonly mail?: MailService,
   ) {}
+
+  @Get(':id/email-recipient')
+  @Header('Cache-Control', 'no-store')
+  async emailRecipient(@Param('id') id: string) {
+    const dealId = Number(id);
+    if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(dealId))
+      throw new NotFoundException();
+    const ticket = await this.store
+      .collection<QualityTicket>('quality_tickets')
+      .findOne({ _id: id }, { projection: { stageName: 1 } });
+    if (!ticket) throw new NotFoundException();
+    if (!ratingStage.test(ticket.stageName ?? ''))
+      throw new ConflictException(
+        'На текущей стадии отправка письма недоступна',
+      );
+    if (!this.bitrix?.enabled())
+      throw new BadRequestException('Подключение к Битрикс24 отключено');
+
+    try {
+      return { email: await this.bitrix.dealEmail(dealId) };
+    } catch (error) {
+      if (!(error instanceof Bitrix24Error)) throw error;
+      if (/^(not_found|error_not_found|http_404)$/i.test(error.code))
+        return { email: null };
+      throw new BadGatewayException('Не удалось получить почту из Битрикс24');
+    }
+  }
 
   @Post(':id/email')
   async sendEmail(

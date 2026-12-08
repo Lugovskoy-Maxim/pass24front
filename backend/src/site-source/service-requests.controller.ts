@@ -15,6 +15,7 @@ import {
 import { AuthGuard } from '@nestjs/passport';
 import { randomUUID } from 'crypto';
 import type { Response } from 'express';
+import { AuthService } from '../auth/auth.service';
 import { OperationsIdentity } from '../operations/operations.identity';
 import { OperationsSupport } from '../operations/operations.support';
 import { OperationsExceptionFilter } from '../operations/operations.controller';
@@ -38,6 +39,7 @@ export class ServiceRequestsController {
   constructor(
     private readonly identity: OperationsIdentity,
     private readonly support: OperationsSupport,
+    private readonly auth: AuthService,
   ) {}
   private async actor(user: any): Promise<OperationsActor> {
     if (
@@ -159,13 +161,24 @@ export class ServiceRequestsController {
       )
     )
       fail('forbidden', 'Создание обращений недоступно.', 403);
+    const offices = await this.auth.getUserOffices(
+      req.user.userId,
+      req.user.parentTenantId,
+    );
+    if (!offices.length)
+      fail('office_required', 'Нет закреплённого офиса.', 403);
+    const officeId =
+      dto.officeId || (offices.length === 1 ? offices[0].id : '');
+    if (!officeId) fail('validation_error', 'Выберите офис для заявки.', 400);
+    if (!offices.some((office) => office.id === officeId))
+      fail('forbidden', 'Офис недоступен.', 403);
     const result = await this.support.create(
       actor,
       {
         topic_key: dto.topic,
         subject: dto.subject,
         message_text: dto.body,
-        office_id: dto.officeId,
+        office_id: officeId,
         service_id: dto.serviceId,
         quantity: dto.quantity,
       },

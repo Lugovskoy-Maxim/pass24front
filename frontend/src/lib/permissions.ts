@@ -22,6 +22,17 @@ export function canUseTenantServiceRequests(
   );
 }
 
+export function canCreateTenantServiceRequests(
+  user: User | null | undefined,
+  config: Pick<SiteSettings, 'tenantServiceRequestsEnabled'> | null | undefined,
+): boolean {
+  return (
+    canUseTenantServiceRequests(user, config) &&
+    hasAnyPermission(user, 'requests.create', 'passes.view_own') &&
+    Boolean(user?.offices?.length)
+  );
+}
+
 export function isTenantOwner(user: User | null | undefined): boolean {
   return !!user?.is_tenant_owner;
 }
@@ -77,6 +88,10 @@ export function isAdminPanelUser(user: User | null | undefined): boolean {
   return hasPermission(user, 'admin.panel');
 }
 
+export function canManageBookings(user: User | null | undefined): boolean {
+  return hasAllPermissions(user, 'admin.panel', 'bookings.manage');
+}
+
 export function canViewPasses(user: User | null | undefined): boolean {
   return (
     hasAnyPermission(user, 'passes.view_own', 'passes.view_all') ||
@@ -122,14 +137,7 @@ export function canSeeOverdueAlerts(user: User | null | undefined): boolean {
   return canUseReception(user) || canViewAllPasses(user);
 }
 
-/** Стартовая страница после входа — без дублирующей «Главной». */
+/** Стартовая страница после входа. */
 export function getHomePath(user: User | null | undefined): string {
-  if (!user) return '/login';
-  if (isAwaitingAdminApproval(user)) return '/profile';
-  if (user.role === 'security' && canUseReception(user)) return '/control';
-  if (canViewPasses(user)) return '/passes';
-  if (canOrderPasses(user)) return '/passes/new';
-  if (canUseReception(user)) return '/control';
-  if (isAdminPanelUser(user)) return '/admin';
-  return '/profile';
+  return user ? '/' : '/login';
 }

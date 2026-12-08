@@ -268,6 +268,49 @@ describe('Operations with real replica-set transactions', () => {
       user: { role: 'admin' },
     };
   }
+  it('creates Pass service requests only for offices assigned to the account', async () => {
+    const office = await manualOffice();
+    const getUserOffices = jest.fn().mockResolvedValue([]);
+    const controller = new ServiceRequestsController(identity, support, {
+      getUserOffices,
+    } as unknown as AuthService);
+    jest.spyOn(identity, 'residentActor').mockResolvedValue(resident);
+    const request = {
+      user: {
+        userId: 'employee',
+        parentTenantId: 'owner',
+        permissions: ['requests.create'],
+      },
+    };
+    const draft = { topic: 'service', subject: 'Интернет', body: 'Нет связи' };
+
+    await expect(
+      controller.create(
+        request,
+        { ...draft, officeId: office.id },
+        'unassigned',
+      ),
+    ).rejects.toMatchObject({
+      status: 403,
+      response: { error: { code: 'office_required' } },
+    });
+    expect(await store.collection('tickets').countDocuments()).toBe(0);
+    expect(getUserOffices).toHaveBeenCalledWith('employee', 'owner');
+
+    getUserOffices.mockResolvedValue([{ id: office.id }]);
+    await expect(
+      controller.create(
+        request,
+        { ...draft, officeId: String(new Types.ObjectId()) },
+        'other-office',
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      controller.create(request, draft, 'assigned'),
+    ).resolves.toMatchObject({
+      ticket: { office_id: office.id },
+    });
+  });
   const manualPrice = (rules: any[], bookingRoomIds: number[] = []) => ({
     name: 'Услуга',
     description: '',
@@ -587,7 +630,11 @@ describe('Operations with real replica-set transactions', () => {
       },
       'admin-file-reply',
     );
-    const controller = new ServiceRequestsController(identity, support);
+    const controller = new ServiceRequestsController(
+      identity,
+      support,
+      {} as AuthService,
+    );
     const response = { set: jest.fn().mockReturnThis(), send: jest.fn() };
     const user = (userId: string) => ({
       user: { userId, permissions: ['requests.view_own'] },
@@ -933,31 +980,88 @@ describe('Operations with real replica-set transactions', () => {
       gateway.mockRestore();
     }
   });
-  it('blocks weekend meetings for residents while leaving manual bookings available', async () => {
-    const weekend = {
-      ...input,
-      segments: [{ ...input.segments[0], date: '2099-10-17' }],
+  it.each([
+    ['meeting', '2099-10-17'],
+    ['office', '2099-10-18'],
+  ])(
+    'allows only administrators to book a %s on a weekend',
+    async (type, date) => {
+      const getCatalog = jest.mocked(bookings.catalog.get);
+      getCatalog.mockResolvedValue({
+        ...catalogData,
+        rooms: [{ ...catalogData.rooms[0], type }],
+      });
+      try {
+        const weekend = {
+          ...input,
+          segments: [{ ...input.segments[0], date }],
+        };
+        const denied = { response: { error: { code: 'weekend_booking' } } };
+        await expect(bookings.quote(resident, weekend)).rejects.toMatchObject(
+          denied,
+        );
+        await expect(
+          bookings.create(resident, weekend, 'weekend-resident'),
+        ).rejects.toMatchObject(denied);
+        await expect(
+          bookings.quote(
+            { kind: 'guest', ref: 'guest:test' },
+            {
+              ...weekend,
+              profile_id: undefined,
+            },
+          ),
+        ).rejects.toMatchObject(denied);
+        const availability = await bookings.availability(1, date, false, true);
+        expect(availability.slots[0].state).toBe('blocked');
+        await expect(
+          bookings.create(admin, weekend, 'weekend-admin'),
+        ).resolves.toMatchObject({ booking: { date } });
+      } finally {
+        getCatalog.mockResolvedValue(catalogData);
+      }
+    },
+  );
+  it('offers self-service slots that satisfy the booking step within working hours', async () => {
+    const room = catalogData.rooms[0];
+    const catalog = {
+      ...catalogData,
+      rooms: [
+        {
+          ...room,
+          config: {
+            ...room.config,
+            work_start_minute: 550,
+            work_end_minute: 680,
+          },
+        },
+      ],
     };
-    await expect(bookings.quote(resident, weekend)).rejects.toMatchObject({
-      response: { error: { code: 'weekend_booking' } },
-    });
+    jest
+      .mocked(bookings.catalog.get)
+      .mockResolvedValueOnce(catalog)
+      .mockResolvedValueOnce(catalog);
+    const [segment] = input.segments;
+    const { slots } = await bookings.availability(1, segment.date, false, true);
+    expect(
+      slots.map(({ start_minute, end_minute }) => [start_minute, end_minute]),
+    ).toEqual([
+      [570, 600],
+      [600, 630],
+      [630, 660],
+    ]);
     await expect(
-      bookings.create(resident, weekend, 'weekend-resident'),
-    ).rejects.toMatchObject({
-      response: { error: { code: 'weekend_booking' } },
-    });
-    await expect(
-      bookings.create(admin, weekend, 'weekend-admin'),
-    ).resolves.toMatchObject({ booking: { date: '2099-10-17' } });
-    const availability = await bookings.availability(
-      1,
-      '2099-10-17',
-      false,
-      true,
-    );
-    expect(availability.slots.every((slot) => slot.state !== 'free')).toBe(
-      true,
-    );
+      bookings.quote(resident, {
+        ...input,
+        segments: [
+          {
+            ...segment,
+            start_minute: slots[0].start_minute,
+            end_minute: slots[1].end_minute,
+          },
+        ],
+      }),
+    ).resolves.toMatchObject({ duration_min: 60 });
   });
   it('queues an emailed payment link for an administrator’s manual booking', async () => {
     const mail = {
@@ -1163,6 +1267,46 @@ describe('Operations with real replica-set transactions', () => {
       await store.collection('hours_ledger').countDocuments({ type: 'credit' }),
     ).toBe(1);
   });
+  it('allows only an administrator to cancel after the resident cutoff', async () => {
+    const a = await bookings.create(
+      resident,
+      {
+        ...input,
+        segments: [
+          { ...input.segments[0], date: '2099-10-21' },
+          input.segments[0],
+        ],
+      },
+      'booking-cancel-cutoff',
+    );
+    const id = a.booking.id;
+    const cutoff = Date.parse('2099-10-20T08:00:00+03:00');
+    expect(a.booking.cancellation_deadline).toBe(
+      new Date(cutoff).toISOString(),
+    );
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(cutoff);
+    try {
+      const denied = {
+        response: { error: { code: 'cancellation_deadline_passed' } },
+      };
+      await expect(
+        bookings.customerCancel(resident, id, {}, 'cancel-cutoff-resident'),
+      ).rejects.toMatchObject(denied);
+      await expect(
+        bookings.action(
+          admin,
+          id,
+          'cancel',
+          { revision: 1, reason: 'test' },
+          'cancel-cutoff-admin',
+        ),
+      ).resolves.toMatchObject({
+        booking: { status: 'cancelled', cancellation_reason: 'test' },
+      });
+    } finally {
+      clock.mockRestore();
+    }
+  });
   it('checks revisions and limits manual refunds to actual unreturned debits', async () => {
     const a = await bookings.create(resident, input, 'create-hours');
     await expect(
@@ -1358,11 +1502,15 @@ describe('Operations with real replica-set transactions', () => {
         profile_id: null,
         snapshot_id: null,
         writeoff_min: 0,
-        guest: { name: 'Гость', phone: '+79990001122' },
+        guest: { type: 'ooo', name: 'Гость', phone: '+79990001122' },
       },
       'admin-guest',
     );
     expect(a.booking.guest).toBe(true);
+    expect(a.booking).toMatchObject({
+      profile_type: 'company',
+      legal_form: 'ooo',
+    });
     expect(a.booking.owner_subject).toBeNull();
     const party = await store
       .canonical('guest_parties')
@@ -1584,6 +1732,49 @@ describe('Operations with real replica-set transactions', () => {
       await store.collection('hours_ledger').countDocuments({ type: 'debit' }),
     ).toBe(0);
   });
+  it('reports a late QR payment as a conflict if another booking took the slot', async () => {
+    const checkout = await bookings.create(
+      resident,
+      { ...input, payment_method: 'qr_code' },
+      'late-kiosk',
+      undefined,
+      'kiosk',
+    );
+    const id = checkout.booking.id;
+    await store
+      .collection('bookings')
+      .updateOne({ id }, { $set: { expires_at: '2000-01-01 00:00:00' } });
+    await bookings.create(resident, input, 'replacement-booking');
+    await store.collection('payments').insertOne({
+      id: 501,
+      booking_id: id,
+      provider: 'yookassa',
+      provider_payment_id: 'late-kiosk-payment',
+      amount_minor: checkout.booking.total_amount_minor,
+      status: 'pending',
+    });
+    jest.spyOn(payments as any, 'gateway').mockResolvedValue({
+      id: 'late-kiosk-payment',
+      status: 'succeeded',
+      amount: {
+        value: (checkout.booking.total_amount_minor / 100).toFixed(2),
+        currency: 'RUB',
+      },
+    });
+    await payments.checkPayment('late-kiosk-payment');
+    await expect(
+      payments.kioskStatus(id, checkout.payment.payment_token),
+    ).resolves.toMatchObject({
+      state: 'conflict',
+    });
+    await expect(bookings.detail(admin, id)).resolves.toMatchObject({
+      booking: {
+        payment_status: 'paid',
+        status: 'awaiting_resolution',
+        requires_attention: true,
+      },
+    });
+  });
   it('keeps a paid guest conflict out of occupied intervals until it is resolved', async () => {
     await bookings.create(
       resident,
@@ -1749,79 +1940,151 @@ describe('Operations with real replica-set transactions', () => {
     });
   });
 
-  it('keeps kiosk cash requests non-blocking until an admin records payment', async () => {
-    const first = await bookings.create(
-      resident,
-      { ...input, booking_rules_accepted: true },
-      'thin-kiosk-cash-first',
-      undefined,
-      'kiosk',
-    );
-    expect((await bookings.detail(resident, first.booking.id)).history).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          action: 'booking.created',
-          details: expect.objectContaining({ booking_rules_accepted: true }),
-        }),
-      ]),
-    );
-    const second = await bookings.create(
-      resident,
-      input,
-      'thin-kiosk-cash-second',
-      undefined,
-      'kiosk',
-    );
-    const { date, start_minute } = input.segments[0];
-    const slot = async () =>
-      (await bookings.availability(input.room_id, date)).slots.find(
-        (item) => item.start_minute === start_minute,
-      );
-    await expect(slot()).resolves.toMatchObject({ state: 'free' });
-    expect(
-      await store.collection('hours_ledger').countDocuments({
-        booking_id: { $in: [first.booking.id, second.booking.id] },
+  it('reuses kiosk booking details only for the matching resident and profile', async () => {
+    const values = { individual: { birthDate: '1990-05-01' } };
+    await store.canonical('snapshots').insertOne({
+      snapshotId: 'snp_kiosk_defaults',
+      partyType: 'resident_profile',
+      partyId: 'prf_test',
+      payloadEnc: encryptJson(secret, {
+        values,
+        billingName: 'Иван Иванов',
+        contacts: { displayName: 'Иван Иванов', email: 'kiosk@example.com' },
       }),
-    ).toBe(0);
-    await bookings.action(
-      admin,
-      first.booking.id,
-      'mark-paid',
-      { revision: first.booking.revision },
-      'thin-kiosk-cash-paid',
-    );
-    await expect(slot()).resolves.toMatchObject({ state: 'paid' });
-    expect(first.booking).toMatchObject({
-      writeoff_min: 30,
-      total_amount_minor: 100000,
+    });
+    await store.collection('bookings').insertOne({
+      id: 100,
+      source: 'kiosk',
+      owner_subject: resident.subject,
+      profile_id: 'prf_test',
+      pass_party_type: 'resident_profile',
+      pass_party_id: 'prf_test',
+      pass_snapshot_id: 'snp_kiosk_defaults',
+      profile_type: 'individual',
+      declared_booking_payer: true,
     });
     await expect(
-      store.collection('payments').findOne({ booking_id: first.booking.id }),
-    ).resolves.toMatchObject({
-      amount_minor: 100000,
-      payment_method: 'cash',
-      status: 'paid',
+      identity.kioskBookingDefaults(resident, 'prf_test'),
+    ).resolves.toEqual({
+      payer: { type: 'individual', name: 'Иван Иванов', values },
+      contactName: 'Иван Иванов',
+      email: 'kiosk@example.com',
     });
-    expect(
-      await store
-        .collection('hours_ledger')
-        .countDocuments({ booking_id: first.booking.id }),
-    ).toBe(1);
     await expect(
-      bookings.action(
+      identity.kioskBookingDefaults(resident, 'prf_other'),
+    ).resolves.toBeNull();
+    await expect(
+      identity.kioskBookingDefaults(
+        { ...resident, subject: 'sub_other' },
+        'prf_test',
+      ),
+    ).resolves.toBeNull();
+  });
+
+  it.each([
+    ['cash', 'kiosk'],
+    ['invoice', 'kiosk'],
+    ['invoice', undefined],
+  ] as const)(
+    'keeps unpaid %s requests from %s non-blocking',
+    async (method, source) => {
+      if (method === 'invoice') {
+        await store
+          .canonical('profiles')
+          .updateOne(
+            { profileId: input.profile_id },
+            { $set: { privateDataComplete: true } },
+          );
+        await store.collection('settings').insertOne({
+          key: 'invoices',
+          issuers: [{ id: 1, name: 'Получатель' }],
+        });
+      }
+      const request = { ...input, payment_method: method };
+      const first = await bookings.create(
+        resident,
+        { ...request, booking_rules_accepted: true },
+        'thin-kiosk-cash-first',
+        undefined,
+        source,
+      );
+      expect(
+        (await bookings.detail(resident, first.booking.id)).history,
+      ).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            action: 'booking.created',
+            details: expect.objectContaining({ booking_rules_accepted: true }),
+          }),
+        ]),
+      );
+      const second = await bookings.create(
+        resident,
+        request,
+        'thin-kiosk-cash-second',
+        undefined,
+        source,
+      );
+      const { date, start_minute } = input.segments[0];
+      const slot = async () =>
+        (await bookings.availability(input.room_id, date)).slots.find(
+          (item) => item.start_minute === start_minute,
+        );
+      await expect(slot()).resolves.toMatchObject({ state: 'free' });
+      expect(
+        await store.collection('hours_ledger').countDocuments({
+          booking_id: { $in: [first.booking.id, second.booking.id] },
+        }),
+      ).toBe(0);
+      await bookings.action(
+        admin,
+        first.booking.id,
+        'mark-paid',
+        { revision: first.booking.revision },
+        'thin-kiosk-cash-paid',
+      );
+      await expect(slot()).resolves.toMatchObject({ state: 'paid' });
+      expect(first.booking).toMatchObject({
+        writeoff_min: 30,
+        total_amount_minor: 100000,
+      });
+      await expect(
+        store.collection('payments').findOne({ booking_id: first.booking.id }),
+      ).resolves.toMatchObject({
+        amount_minor: 100000,
+        payment_method: method,
+        status: 'paid',
+      });
+      expect(
+        await store
+          .collection('hours_ledger')
+          .countDocuments({ booking_id: first.booking.id }),
+      ).toBe(1);
+      const competingPayment = bookings.action(
         admin,
         second.booking.id,
         'mark-paid',
         { revision: second.booking.revision },
         'thin-kiosk-cash-conflict',
-      ),
-    ).rejects.toMatchObject({ status: 409 });
-    expect(
-      await store
-        .collection('payments')
-        .countDocuments({ booking_id: second.booking.id }),
-    ).toBe(0);
-  });
+      );
+      if (method === 'cash')
+        await expect(competingPayment).rejects.toMatchObject({ status: 409 });
+      else
+        await expect(competingPayment).resolves.toMatchObject({
+          booking: {
+            status: 'awaiting_resolution',
+            payment_status: 'paid',
+            requires_attention: true,
+          },
+        });
+      await expect(slot()).resolves.toMatchObject({ state: 'paid' });
+      expect(
+        await store
+          .collection('payments')
+          .countDocuments({ booking_id: second.booking.id }),
+      ).toBe(method === 'cash' ? 0 : 1);
+    },
+  );
 
   it('automatically cancels expired unpaid kiosk cash requests exactly once', async () => {
     const expired = await bookings.create(
@@ -1911,6 +2174,75 @@ describe('Operations with real replica-set transactions', () => {
     expect(await collection.countDocuments({ status: 'cancelled' })).toBe(1);
   });
 
+  it('completes ended paid kiosk bookings once without refunding hours', async () => {
+    const { booking } = await bookings.create(
+      resident,
+      { ...input, payment_method: 'qr_code', writeoff_min: 60 },
+      'kiosk-paid-ended',
+      undefined,
+      'kiosk',
+    );
+    expect(booking).toMatchObject({
+      status: 'awaiting_confirmation',
+      payment_status: 'paid',
+      hours_debited_min: 60,
+      total_amount_minor: 0,
+    });
+    const collection = store.collection('bookings');
+    const date = '2000-01-01';
+    const past = { date, segments: [{ ...booking.segments[0], date }] };
+    await collection.updateOne({ id: booking.id }, { $set: past });
+    await collection.insertMany([
+      {
+        ...booking,
+        ...past,
+        id: 90,
+        segments: [...past.segments, ...booking.segments],
+      },
+      { ...booking, ...past, id: 91, requires_attention: true },
+      { ...booking, ...past, id: 92, source: 'site' },
+    ]);
+
+    await payments.tick();
+    await payments.tick();
+
+    const detail = await bookings.detail(admin, booking.id);
+    expect(detail.booking).toMatchObject({
+      status: 'completed',
+      status_label: 'Завершена',
+      revision: booking.revision + 1,
+      payment_status: 'paid',
+      hours_debited_min: 60,
+      needs_action: false,
+    });
+    expect(
+      detail.history.filter((entry) => entry.action === 'booking.completed'),
+    ).toEqual([expect.objectContaining({ actor_ref: 'system:operations' })]);
+    expect(await collection.countDocuments({ status: 'completed' })).toBe(1);
+    const pending = await bookings.list(admin, { tab: 'pending' });
+    expect(pending.items.map(({ id }) => id).sort()).toEqual([90, 91, 92]);
+    await expect(
+      bookings.list(admin, { tab: 'history' }),
+    ).resolves.toMatchObject({
+      items: [expect.objectContaining({ id: booking.id })],
+    });
+    expect(
+      await store.collection('hours_ledger').countDocuments({
+        booking_id: booking.id,
+        type: 'credit',
+      }),
+    ).toBe(0);
+    await expect(
+      bookings.action(
+        admin,
+        booking.id,
+        'confirm',
+        { revision: detail.booking.revision },
+        'kiosk-completed-confirm',
+      ),
+    ).rejects.toMatchObject({ response: { error: { code: 'invalid_state' } } });
+  });
+
   it('starts kiosk SBP checkout in the worker and reports only verified payment status', async () => {
     const draft = { ...input, payment_method: 'qr_code' };
     const config = jest.spyOn(payments, 'paymentConfig').mockResolvedValue({
@@ -1968,6 +2300,22 @@ describe('Operations with real replica-set transactions', () => {
       publicCalendar.slots.find((slot) => slot.start_minute === start_minute),
     ).not.toHaveProperty('booking_id');
     const token = created.payment.payment_token;
+    await expect(
+      bookings.resumeKioskPayment(resident, input.room_id, id),
+    ).resolves.toMatchObject({ bookingId: id, token });
+    await expect(
+      bookings.resumeKioskPayment(
+        { ...resident, subject: 'sub_other' },
+        input.room_id,
+        id,
+      ),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      bookings.resumeKioskPayment(resident, input.room_id + 1, id),
+    ).rejects.toMatchObject({ status: 404 });
+    const history = await bookings.residentHistory(resident, 1, input.room_id);
+    expect(history.items[0]).toMatchObject({ id, canResumePayment: true });
+    expect(history.items[0]).not.toHaveProperty('payment_token');
     const url = 'https://yookassa.ru/checkout/test';
     const gateway = jest.spyOn(payments as any, 'gateway').mockResolvedValue({
       id: 'kiosk-provider-payment',
@@ -2243,6 +2591,15 @@ describe('Operations with real replica-set transactions', () => {
         {
           method: 'GET',
           originalUrl: '/api/office-services/bookings/rooms/2/slots',
+        } as any,
+        payload,
+      ),
+    ).rejects.toMatchObject({ status: 401 });
+    await expect(
+      strategy.validate(
+        {
+          method: 'POST',
+          originalUrl: '/api/office-services/bookings/meeting-pass',
         } as any,
         payload,
       ),

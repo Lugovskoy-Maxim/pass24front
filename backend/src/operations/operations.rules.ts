@@ -58,6 +58,7 @@ export const BOOKING_STATUSES: Record<string, string> = {
   awaiting_confirmation: 'Ожидает подтверждения',
   confirmed: 'Подтверждена',
   paid: 'Оплачена',
+  completed: 'Завершена',
   cancelled: 'Отменена',
   blocked: 'Блокировка',
   awaiting_resolution: 'Требует решения',
@@ -152,6 +153,26 @@ export function isWeekend(date: string) {
   return day === 0 || day === 6;
 }
 
+export function bookingCancellationDeadline(row: {
+  status: string;
+  segments?: Segment[];
+  date?: string;
+  start_minute?: number;
+}): number | null {
+  if (['blocked', 'completed', 'cancelled'].includes(row.status)) return null;
+  const segments = row.segments?.length ? row.segments : [row];
+  const start = Math.min(
+    ...segments
+      .map(
+        (segment) =>
+          parseMoscow(`${segment.date} 00:00:00`) +
+          (segment.start_minute ?? NaN) * 60_000,
+      )
+      .filter(Number.isFinite),
+  );
+  return Number.isFinite(start) ? start - 2 * 60 * 60_000 : null;
+}
+
 export function dateValue(value: unknown): string {
   const s = String(value ?? '');
   if (
@@ -196,24 +217,52 @@ export function normalizeSegments(raw: unknown, step = 30): Segment[] {
   });
   return segments;
 }
-export function isPendingKioskCash(row: any): boolean {
+export function isUnpaidKioskRequest(row: any): boolean {
   return (
     row.source === 'kiosk' &&
-    row.payment_method === 'cash' &&
+    (row.payment_method === 'cash' || row.payment_method === 'invoice') &&
     row.status === 'awaiting_payment' &&
+    row.paid_at == null &&
     row.payment_status !== 'paid'
+  );
+}
+export function isUnreservedBookingRequest(row: any): boolean {
+  return (
+    isUnpaidKioskRequest(row) ||
+    (row.source === 'site' &&
+      !!row.owner_subject &&
+      row.payment_method === 'invoice' &&
+      row.status === 'awaiting_payment' &&
+      row.paid_at == null &&
+      row.payment_status !== 'paid')
   );
 }
 export function isExpiredKioskCash(row: any, now = Date.now()): boolean {
   return (
-    isPendingKioskCash(row) &&
-    row.paid_at == null &&
+    row.payment_method === 'cash' &&
+    isUnpaidKioskRequest(row) &&
+    parseMoscow(`${row.date} 00:00:00`) + row.start_minute * 60_000 <= now
+  );
+}
+export function isExpiredInvoiceRequest(row: any, now = Date.now()): boolean {
+  return (
+    row.payment_method === 'invoice' &&
+    isUnreservedBookingRequest(row) &&
     parseMoscow(`${row.date} 00:00:00`) + row.start_minute * 60_000 <= now
   );
 }
 export function blocksAvailability(row: any, now = Date.now()): boolean {
-  if (isPendingKioskCash(row)) return false;
-  if (['confirmed', 'paid', 'blocked'].includes(row.status)) return true;
+  if (isUnreservedBookingRequest(row)) return false;
+  if (
+    row.status === 'awaiting_payment' &&
+    row.payment_method === 'invoice' &&
+    row.payment_status !== 'paid' &&
+    row.paid_at == null &&
+    parseMoscow(row.payment_policy?.due_at || '') <= now
+  )
+    return false;
+  if (['confirmed', 'paid', 'completed', 'blocked'].includes(row.status))
+    return true;
   if (
     !['hold', 'awaiting_payment', 'awaiting_confirmation'].includes(row.status)
   )
@@ -223,7 +272,8 @@ export function blocksAvailability(row: any, now = Date.now()): boolean {
 }
 export function bookingNeedsAction(row: any): boolean {
   if (row.requires_attention) return true;
-  if (['cancelled', 'draft', 'blocked'].includes(row.status)) return false;
+  if (['completed', 'cancelled', 'draft', 'blocked'].includes(row.status))
+    return false;
   if (isExpiredKioskCash(row)) return false;
   if (row.expires_at && parseMoscow(row.expires_at) <= Date.now()) return false;
   return (

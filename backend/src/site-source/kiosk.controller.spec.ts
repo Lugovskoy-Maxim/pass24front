@@ -145,6 +145,8 @@ describe('meeting room kiosk access', () => {
     expect(bookings.availability).toHaveBeenCalledWith(
       301,
       expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      false,
+      true,
     );
     expect(result.room).toEqual({ id: 301, title: 'Переговорная 301' });
     expect(result.slots).toEqual([
@@ -165,7 +167,12 @@ describe('meeting room kiosk access', () => {
     await expect(
       controller.status(`Bearer ${token}`, 'tomorrow'),
     ).resolves.toMatchObject({ date: tomorrow });
-    expect(bookings.availability).toHaveBeenCalledWith(301, tomorrow);
+    expect(bookings.availability).toHaveBeenCalledWith(
+      301,
+      tomorrow,
+      false,
+      true,
+    );
   });
 
   it('rejects kiosk quotes and booking requests shorter than an hour', async () => {
@@ -185,7 +192,9 @@ describe('meeting room kiosk access', () => {
         officeForProfile: jest.fn().mockResolvedValue({ _id: 'office' }),
       } as unknown as OfficeServicesService,
     );
-    const req = { user: { permissions: ['requests.create'] } };
+    const req = {
+      user: { kioskRoomId: 301, permissions: ['requests.create'] },
+    };
     const draft = {
       roomId: 301,
       officeId: 'office',
@@ -214,12 +223,10 @@ describe('meeting room kiosk access', () => {
       const identities = {
         residentActor: jest.fn().mockResolvedValue(actor),
         profileIds: jest.fn().mockResolvedValue(['profile']),
-        profile: jest
-          .fn()
-          .mockResolvedValue({
-            profile: { profileId: 'profile' },
-            resource: {},
-          }),
+        profile: jest.fn().mockResolvedValue({
+          profile: { profileId: 'profile' },
+          resource: {},
+        }),
       };
       const result = { booking: { id: 1 } };
       const create = jest.fn().mockResolvedValue(result);
@@ -251,7 +258,12 @@ describe('meeting room kiosk access', () => {
         endMinute: 660,
         payer,
       };
-      const req = { user: { permissions: ['requests.create'] } };
+      const req = {
+        user:
+          method === 'createKiosk'
+            ? { kioskRoomId: 301, permissions: ['requests.create'] }
+            : { permissions: ['admin.panel', 'bookings.manage'] },
+      };
       await expect(api[method](req, draft, 'test-key')).rejects.toMatchObject({
         response: { error: { code: 'booking_rules_required' } },
       });
@@ -270,6 +282,36 @@ describe('meeting room kiosk access', () => {
       ]);
     },
   );
+
+  it('disables web booking for residents, including requests marked as kiosk', async () => {
+    const residentActor = jest.fn();
+    const api = new ResidentBookingsController(
+      { residentActor } as unknown as OperationsIdentity,
+      {} as OperationsBookings,
+      {} as OperationsPayments,
+      {} as OfficeServicesService,
+    );
+    const req = {
+      user: { permissions: ['passes.view_own', 'requests.create'] },
+    };
+    const unavailable = {
+      status: 403,
+      response: { error: { message: 'Бронирование скоро станет доступно.' } },
+    };
+
+    await expect(api.rooms(req, 'office')).rejects.toMatchObject(unavailable);
+    await expect(
+      api.slots(req, '301', '2026-11-27', 'office'),
+    ).rejects.toMatchObject(unavailable);
+    await expect(api.quote(req, {}, '1')).rejects.toMatchObject(unavailable);
+    await expect(api.create(req, {}, 'test-key')).rejects.toMatchObject(
+      unavailable,
+    );
+    await expect(api.createKiosk(req, {}, 'test-key')).rejects.toMatchObject(
+      unavailable,
+    );
+    expect(residentActor).not.toHaveBeenCalled();
+  });
 
   it('requires administrator access and rejects rooms outside the scoped catalog', async () => {
     identity.nativeActor.mockResolvedValueOnce({

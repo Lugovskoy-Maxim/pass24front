@@ -9,8 +9,9 @@ import { OperationsCatalog } from './operations.catalog';
 import { MstyleV2Config } from '../integrations/mstyle-v2/mstyle-v2.config';
 import { Ids } from '../integrations/mstyle-v2/mstyle-v2.ids';
 import {
+  bookingCancellationDeadline,
   blocksAvailability,
-  isPendingKioskCash,
+  isUnreservedBookingRequest,
   bookingNeedsAction,
   BOOKING_STATUSES,
   checkVersion,
@@ -87,7 +88,47 @@ export class OperationsBookings {
         .toArray()
     ).reduce((n, p) => n + Number(p.amount_minor || 0), 0);
   }
-  async residentHistory(actor: OperationsActor, page: number) {
+  private canResumeKioskPayment(row: any, subject: string, roomId: number) {
+    return (
+      row.owner_subject === subject &&
+      row.room_id === roomId &&
+      row.source === 'kiosk' &&
+      row.status === 'hold' &&
+      row.payment_status !== 'paid' &&
+      ['qr_code', 'card_online'].includes(row.payment_method) &&
+      typeof row.payment_token === 'string' &&
+      row.payment_token.length > 0 &&
+      parseMoscow(row.expires_at || '') > Date.now()
+    );
+  }
+  async resumeKioskPayment(actor: OperationsActor, roomId: number, id: number) {
+    if (actor.kind !== 'resident' || !actor.subject)
+      fail('forbidden', 'Оплата недоступна.', 403);
+    const row = await this.store.collection('bookings').findOne({
+      id,
+      room_id: roomId,
+      owner_subject: actor.subject,
+      source: 'kiosk',
+    });
+    if (!row) fail('booking_not_found', 'Бронирование не найдено.', 404);
+    if (!this.canResumeKioskPayment(row, actor.subject, roomId))
+      fail(
+        'payment_unavailable',
+        'Оплату этой брони уже нельзя продолжить. Обновите историю.',
+        409,
+      );
+    return {
+      bookingId: row.id,
+      bookingNumber: row.number,
+      token: row.payment_token,
+      amount: row.total_amount_minor,
+    };
+  }
+  async residentHistory(
+    actor: OperationsActor,
+    page: number,
+    kioskRoomId?: number,
+  ) {
     const profiles = await this.identities.profileIds(actor);
     const query = {
       status: { $ne: 'blocked' },
@@ -112,6 +153,13 @@ export class OperationsBookings {
             payment_method: 1,
             total_amount_minor: 1,
             hours_debited_min: 1,
+            ...(kioskRoomId !== undefined && {
+              owner_subject: 1,
+              room_id: 1,
+              source: 1,
+              expires_at: 1,
+              payment_token: 1,
+            }),
           },
         })
         .sort({ date: -1, start_minute: -1, id: -1 })
@@ -164,6 +212,11 @@ export class OperationsBookings {
         amountMinor: row.total_amount_minor,
         hoursDebitedMinutes: row.hours_debited_min || 0,
         payments: byBooking.get(row.id) || [],
+        ...(kioskRoomId !== undefined && {
+          canResumePayment:
+            !!actor.subject &&
+            this.canResumeKioskPayment(row, actor.subject, kioskRoomId),
+        }),
       })),
     };
   }
@@ -206,7 +259,7 @@ export class OperationsBookings {
       rows = rows.filter((row) => row.requires_attention);
     if (query.tab === 'history')
       rows = rows.filter((row) =>
-        ['confirmed', 'paid', 'cancelled'].includes(row.status),
+        ['confirmed', 'paid', 'completed', 'cancelled'].includes(row.status),
       );
     const search = textValue(query.search, 200).toLocaleLowerCase('ru');
     const page = integer(query.page || 1, 'page', 1);
@@ -246,8 +299,13 @@ export class OperationsBookings {
     const publicRow = { ...row };
     delete publicRow._id;
     delete publicRow.payment_token;
+    const cancellationDeadline = bookingCancellationDeadline(row);
     return {
       ...publicRow,
+      cancellation_deadline:
+        cancellationDeadline === null
+          ? null
+          : new Date(cancellationDeadline).toISOString(),
       needs_action: bookingNeedsAction(row),
       status_label: BOOKING_STATUSES[row.status] || row.status,
       requester: requester ?? (await this.identities.requester(row, session)),
@@ -383,16 +441,16 @@ export class OperationsBookings {
       );
     const slots: any[] = [];
     const cfg = room.config;
-    const defaultState =
-      selfService && room.type === 'meeting' && isWeekend(date)
-        ? 'blocked'
-        : 'free';
-    for (
-      let start = cfg.work_start_minute;
-      start < cfg.work_end_minute;
-      start += cfg.slot_step_min
-    ) {
-      const end = Math.min(start + cfg.slot_step_min, cfg.work_end_minute);
+    const step = cfg.slot_step_min || 30;
+    const workStart = selfService
+      ? Math.ceil(cfg.work_start_minute / step) * step
+      : cfg.work_start_minute;
+    const workEnd = selfService
+      ? Math.floor(cfg.work_end_minute / step) * step
+      : cfg.work_end_minute;
+    const defaultState = selfService && isWeekend(date) ? 'blocked' : 'free';
+    for (let start = workStart; start < workEnd; start += step) {
+      const end = Math.min(start + step, workEnd);
       const range = ranges.find(
         (r) => start < r.end_minute && end > r.start_minute,
       );
@@ -468,8 +526,7 @@ export class OperationsBookings {
     quote: ReturnType<OperationsCatalog['quote']>,
   ) {
     if (
-      ['resident', 'guest'].includes(actor.kind) &&
-      quote.room.type === 'meeting' &&
+      actor.kind !== 'admin' &&
       quote.segments.some((segment) => isWeekend(segment.date))
     )
       fail(
@@ -656,6 +713,17 @@ export class OperationsBookings {
         }
         if (payment.status === 'hold' && validateHold)
           await validateHold(requester);
+        if (
+          actor.kind === 'resident' &&
+          payment.payment_method === 'invoice' &&
+          quote.total_amount_minor > 0
+        ) {
+          const settings = await this.store
+            .collection('settings')
+            .findOne({ key: 'invoices' }, { session });
+          if (!settings?.issuers?.length)
+            fail('invoice_issuer_required', 'Не настроен получатель платежа.');
+        }
         const id = await this.store.nextId('bookings', session);
         if (payment.status !== 'guest_request')
           await this.assertAvailable(quote.room_id, quote.segments, 0, session);
@@ -759,7 +827,7 @@ export class OperationsBookings {
           );
         }
         const deferredHours =
-          payment.status === 'hold' || isPendingKioskCash(row);
+          payment.status === 'hold' || isUnreservedBookingRequest(row);
         if (quote.writeoff_min && !deferredHours) {
           await this.hours.change(
             party.resource_profile_id!,
@@ -873,18 +941,30 @@ export class OperationsBookings {
           .findOne({ id }, { session });
         await this.identities.assertBooking(actor, row, session);
         checkVersion(row, input.revision);
+        const lateInvoice =
+          action === 'mark-paid' &&
+          row.payment_method === 'invoice' &&
+          !!row.invoice_id &&
+          row.status === 'cancelled';
         if (
           row.status === 'cancelled' &&
+          !lateInvoice &&
           !['cancel', 'resolve-attention', 'comment'].includes(action)
         )
           fail('invalid_state', 'Бронирование отменено.');
-        if (action === 'cancel')
+        if (
+          row.status === 'completed' &&
+          !['resolve-attention', 'comment'].includes(action)
+        )
+          fail('invalid_state', 'Бронирование завершено.');
+        if (action === 'cancel') {
           return this.cancelInTransaction(
             actor,
             row,
             textValue(input.reason, 1000, true),
             session,
           );
+        }
         if (action === 'confirm') {
           if (row.payment_method !== 'postpay' && row.payment_status !== 'paid')
             fail('payment_required', 'Сначала отметьте оплату.');
@@ -916,42 +996,76 @@ export class OperationsBookings {
               'Онлайн-оплату подтверждает платёжный провайдер.',
             );
           if (row.payment_status !== 'paid') {
-            if (isPendingKioskCash(row)) {
-              if (
-                row.segments.some(
-                  (slot: Segment) =>
-                    parseMoscow(slot.date + ' 00:00:00') +
-                      slot.start_minute * 60_000 <=
-                    Date.now(),
-                )
-              )
+            const deferred = isUnreservedBookingRequest(row);
+            await this.lockDays(row.room_id, row.segments, session);
+            const occupied =
+              (await this.conflicts(row.room_id, row.segments, id, session))
+                .length > 0;
+            const elapsed =
+              (deferred || row.payment_method === 'invoice') &&
+              row.segments.some(
+                (slot: Segment) =>
+                  parseMoscow(slot.date + ' 00:00:00') +
+                    slot.start_minute * 60_000 <=
+                  Date.now(),
+              );
+            if (deferred && row.payment_method === 'cash') {
+              if (elapsed)
                 fail(
                   'slot_in_past',
                   'Выбранное время уже началось. Измените заявку перед приёмом оплаты.',
                   409,
                 );
-              await this.assertAvailable(
-                row.room_id,
-                row.segments,
-                id,
-                session,
-              );
+              if (occupied)
+                fail('slot_conflict', 'Выбранное время уже занято.');
+            }
+            const conflict = lateInvoice || occupied || elapsed;
+            let hoursProblem = false;
+            if (deferred && !conflict) {
               const remainingHours =
                 row.writeoff_min > 0
                   ? row.writeoff_min -
                     (await this.hours.refundable(row, session))
                   : 0;
               if (remainingHours > 0) {
-                await this.hours.change(
+                const account = await this.hours.ensure(
                   row.resource_profile_id,
-                  -remainingHours,
-                  actor,
-                  'Списание при подтверждении оплаты наличными',
-                  id,
                   session,
                 );
-                row.hours_debited_min =
-                  (row.hours_debited_min || 0) + remainingHours;
+                const passBalance =
+                  row.room?.type === 'meeting'
+                    ? await this.hours.passBalance(
+                        row.resource_profile_id,
+                        row.segments.at(-1)?.date,
+                        session,
+                      )
+                    : 0;
+                hoursProblem =
+                  (row.pass_only ? 0 : this.hours.available(account)) +
+                    passBalance <
+                  remainingHours;
+                if (!hoursProblem) {
+                  await this.hours.change(
+                    row.resource_profile_id,
+                    -remainingHours,
+                    actor,
+                    'Списание при подтверждении оплаты заявки из киоска',
+                    id,
+                    session,
+                    undefined,
+                    row.room?.type === 'meeting'
+                      ? row.segments.at(-1)?.date
+                      : undefined,
+                    row.pass_only,
+                  );
+                  row.hours_debited_min =
+                    (row.hours_debited_min || 0) + remainingHours;
+                } else if (row.payment_method === 'cash') {
+                  fail(
+                    'insufficient_balance',
+                    'Недостаточно часов для бронирования.',
+                  );
+                }
               }
             }
             await this.store.collection('payments').insertOne(
@@ -972,29 +1086,29 @@ export class OperationsBookings {
               },
               { session },
             );
-            await this.lockDays(row.room_id, row.segments, session);
-            const conflict =
-              (await this.conflicts(row.room_id, row.segments, id, session))
-                .length > 0;
             await this.store.collection('bookings').updateOne(
               { id },
               {
                 $set: {
                   payment_status: 'paid',
-                  ...(isPendingKioskCash(row) && {
+                  ...(deferred && {
                     hours_debited_min: row.hours_debited_min,
                   }),
                   paid_at: sqlNow(),
                   expires_at: null,
-                  status: conflict
-                    ? 'awaiting_resolution'
-                    : row.status === 'confirmed'
-                      ? 'confirmed'
-                      : 'awaiting_confirmation',
-                  requires_attention: conflict,
+                  status: lateInvoice
+                    ? 'cancelled'
+                    : conflict || hoursProblem
+                      ? 'awaiting_resolution'
+                      : row.status === 'confirmed'
+                        ? 'confirmed'
+                        : 'awaiting_confirmation',
+                  requires_attention: conflict || hoursProblem,
                   attention_reason: conflict
-                    ? 'Оплата принята, но выбранное время уже занято.'
-                    : '',
+                    ? 'Оплата получена после отмены, начала или занятия времени другой бронью.'
+                    : hoursProblem
+                      ? 'Оплата получена, но резидентских часов недостаточно.'
+                      : '',
                   updated_at: sqlNow(),
                 },
                 $inc: { revision: 1 },
@@ -1060,6 +1174,14 @@ export class OperationsBookings {
       },
     );
   }
+  private assertCancellationAllowed(row: any) {
+    const deadline = bookingCancellationDeadline(row);
+    if (deadline !== null && Date.now() >= deadline)
+      fail(
+        'cancellation_deadline_passed',
+        'Отменить бронирование можно только более чем за 2 часа до начала.',
+      );
+  }
   async cancelInTransaction(
     actor: OperationsActor,
     row: any,
@@ -1089,6 +1211,14 @@ export class OperationsBookings {
       },
       { session },
     );
+    if (row.invoice_id)
+      await this.store
+        .collection('invoices')
+        .updateOne(
+          { id: row.invoice_id, status: 'issued' },
+          { $set: { status: 'cancelled', updated_at: sqlNow() } },
+          { session },
+        );
     await this.store.event(
       'booking',
       row.id,
@@ -1136,16 +1266,7 @@ export class OperationsBookings {
           ].includes(row.status)
         )
           fail('invalid_state', 'Эту бронь нельзя отменить.');
-        if (
-          actor.kind === 'resident' &&
-          row.status !== 'cancelled' &&
-          row.segments.every(
-            (s: Segment) =>
-              parseMoscow(s.date + ' 00:00:00') + s.end_minute * 60000 <=
-              Date.now(),
-          )
-        )
-          fail('invalid_state', 'Завершённую бронь нельзя отменить.');
+        this.assertCancellationAllowed(row);
         return this.cancelInTransaction(
           actor,
           row,
@@ -1310,8 +1431,21 @@ export class OperationsBookings {
           fail('invalid_state', 'Бронирование сейчас нельзя изменить.');
         await this.lockDays(row.room_id, row.segments, session);
         await this.assertAvailable(quote.room_id, quote.segments, id, session);
+        const received = await this.paidAmount(id, session);
+        const due = quote.total_amount_minor > received;
+        const method = input.payment_method || row.payment_method;
+        const deferHours =
+          due &&
+          received === 0 &&
+          isUnreservedBookingRequest({
+            ...row,
+            status: 'awaiting_payment',
+            payment_status: 'unpaid',
+            payment_method: method,
+          });
+        const nextHoursDebit = deferHours ? 0 : quote.writeoff_min;
         const hoursDelta =
-          quote.writeoff_min - (await this.hours.refundable(row, session));
+          nextHoursDebit - (await this.hours.refundable(row, session));
         if (hoursDelta && !row.resource_profile_id)
           fail('insufficient_balance', 'У гостя нет резидентских часов.');
         if (hoursDelta > 0)
@@ -1349,9 +1483,6 @@ export class OperationsBookings {
               session,
             );
         }
-        const received = await this.paidAmount(id, session);
-        const due = quote.total_amount_minor > received;
-        const method = input.payment_method || row.payment_method;
         if (
           ['postpay', 'cash', 'invoice'].includes(method) &&
           (
@@ -1364,6 +1495,7 @@ export class OperationsBookings {
         if (
           due &&
           method === 'invoice' &&
+          !row.declared_booking_payer &&
           !(
             await this.store
               .canonical('profiles')
@@ -1393,7 +1525,7 @@ export class OperationsBookings {
           {
             $set: {
               ...quote,
-              hours_debited_min: quote.writeoff_min,
+              hours_debited_min: nextHoursDebit,
               status: !due
                 ? row.status === 'awaiting_resolution'
                   ? 'awaiting_confirmation'

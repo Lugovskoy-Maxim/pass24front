@@ -61,6 +61,24 @@ describe('booking availability', () => {
   });
 });
 
+describe('admin invoice availability', () => {
+  it('releases the slot at the payment deadline for an unpaid admin invoice', () => {
+    const now = Date.parse('2026-12-01T10:00:00+03:00');
+    const invoice = {
+      source: 'admin',
+      status: 'awaiting_payment',
+      payment_method: 'invoice',
+      payment_status: 'unpaid',
+      payment_policy: { due_at: '2026-12-01 10:00:00' },
+    };
+    expect(blocksAvailability(invoice, now - 1)).toBe(true);
+    expect(blocksAvailability(invoice, now)).toBe(false);
+    expect(
+      blocksAvailability({ ...invoice, paid_at: '2026-12-01 09:00:00' }, now),
+    ).toBe(true);
+  });
+});
+
 describe('kiosk cash request expiration', () => {
   it('expires an unpaid request at its start time in Moscow', () => {
     const row = {

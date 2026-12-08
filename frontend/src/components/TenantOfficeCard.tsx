@@ -12,7 +12,10 @@ import { OfficeCategoryBadge } from './OfficeCategoryBadge';
 import { getErrorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useConfig } from '@/hooks/useConfig';
-import { canUseTenantServiceRequests } from '@/lib/permissions';
+import {
+  canCreateTenantServiceRequests,
+  canManageBookings,
+} from '@/lib/permissions';
 
 export function TenantOfficeCard({
   office,
@@ -29,7 +32,8 @@ export function TenantOfficeCard({
 }) {
   const { user } = useAuth();
   const config = useConfig();
-  const requestsEnabled = canUseTenantServiceRequests(user, config);
+  const requestsEnabled = canCreateTenantServiceRequests(user, config);
+  const bookingEnabled = canManageBookings(user);
   const [expanded, setExpanded] = useState(false);
   const [selected, setSelected] = useState<OfficeService | null>(null);
   const [quantity, setQuantity] = useState(1);
@@ -132,12 +136,18 @@ export function TenantOfficeCard({
                     service.orderable &&
                     service.mode !== 'unavailable' &&
                     (service.bookingRoomIds?.length ? (
-                      <Link
-                        className="btn btn-secondary text-sm mt-2"
-                        href={`/meeting-rooms?officeId=${encodeURIComponent(office.id)}`}
-                      >
-                        Забронировать
-                      </Link>
+                      bookingEnabled ? (
+                        <Link
+                          className="btn btn-secondary text-sm mt-2"
+                          href={`/meeting-rooms?officeId=${encodeURIComponent(office.id)}`}
+                        >
+                          Забронировать
+                        </Link>
+                      ) : (
+                        <p className="mt-2 text-sm text-[var(--muted)]">
+                          Бронирование скоро станет доступно.
+                        </p>
+                      )
                     ) : (
                       requestsEnabled && (
                         <button

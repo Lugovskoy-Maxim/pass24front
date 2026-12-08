@@ -10,6 +10,39 @@ describe('Bitrix24 webhook REST contracts', () => {
       }),
     );
   afterEach(() => jest.restoreAllMocks());
+
+  it('prefers the deal form email without querying the associated contact', async () => {
+    const api = client({ BITRIX_QUALITY_EMAIL_FIELD: 'UF_CRM_123' });
+    const call = jest.spyOn(api, 'call').mockResolvedValue({
+      result: {
+        CONTACT_ID: '42',
+        UF_CRM_123: ['invalid', ' applicant@example.com '],
+      },
+    });
+
+    await expect(api.dealEmail(77)).resolves.toBe('applicant@example.com');
+    expect(call).toHaveBeenCalledWith('crm.deal.get', { id: 77 });
+    expect(call).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads valid email from the linked contact and handles missing addresses', async () => {
+    const api = client({ BITRIX_QUALITY_EMAIL_FIELD: 'UF_CRM_123' });
+    const call = jest
+      .spyOn(api, 'call')
+      .mockResolvedValueOnce({ result: { CONTACT_ID: '42', UF_CRM_123: '' } })
+      .mockResolvedValueOnce({
+        result: {
+          EMAIL: [{ VALUE: 'invalid' }, { VALUE: ' contact@example.com ' }],
+        },
+      })
+      .mockResolvedValueOnce({ result: { CONTACT_ID: '0' } });
+
+    await expect(api.dealEmail(77)).resolves.toBe('contact@example.com');
+    expect(call).toHaveBeenNthCalledWith(2, 'crm.contact.get', { id: 42 });
+    await expect(api.dealEmail(78)).resolves.toBeNull();
+    expect(call).toHaveBeenCalledTimes(3);
+  });
+
   it('discovers the service funnel through paginated categories and semantic stages', async () => {
     const fetch = jest
       .spyOn(global, 'fetch')

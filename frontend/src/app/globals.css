@@ -1325,6 +1325,51 @@ input[type='checkbox']:not(.checkbox) {
   font-weight: 650;
   white-space: nowrap;
 }
+.request-price-list__catalog {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.request-price-list__catalog details {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.request-price-list__catalog summary {
+  padding: 10px 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.request-price-list__table-scroll {
+  overflow-x: auto;
+}
+.request-price-list__catalog table {
+  width: 100%;
+  min-width: 45rem;
+  text-align: left;
+}
+.request-price-list__catalog th,
+.request-price-list__catalog td {
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  vertical-align: top;
+}
+.request-price-list__catalog thead th {
+  background: var(--surface-muted);
+}
+.request-price-list__catalog tbody th {
+  width: 34%;
+  font-weight: 500;
+}
+.request-price-list__catalog tbody td:nth-child(2),
+.request-price-list__catalog tbody td:nth-child(3) {
+  width: 19%;
+  font-variant-numeric: tabular-nums;
+}
+.request-price-list__catalog tbody td:nth-child(3) {
+  font-weight: 600;
+}
 @media (max-width: 639px) {
   .admin-users-toolbar > .grid {
     grid-template-columns: minmax(0, 1fr) auto;

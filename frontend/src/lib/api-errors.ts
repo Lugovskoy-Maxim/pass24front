@@ -6,15 +6,17 @@
 
 export class ApiError extends Error {
   status?: number;
+  code?: string;
   isNetworkError: boolean;
 
   constructor(
     message: string,
-    options?: { status?: number; isNetworkError?: boolean },
+    options?: { status?: number; code?: string; isNetworkError?: boolean },
   ) {
     super(message);
     this.name = 'ApiError';
     this.status = options?.status;
+    this.code = options?.code;
     this.isNetworkError = !!options?.isNetworkError;
   }
 }
@@ -283,22 +285,25 @@ export function isNetworkError(error: unknown): boolean {
 
 export async function parseErrorBody(
   res: Response,
-): Promise<{ message?: string; error?: string }> {
+): Promise<{ message?: string; error?: string; code?: string }> {
   const contentType = res.headers.get('content-type') || '';
 
   if (
     contentType.includes('application/json') ||
     contentType.includes('application/problem+json')
   ) {
-    const data = await res.json().catch(() => ({}));
-    const extracted = extractApiMessage(
-      data as { message?: unknown; error?: unknown; title?: unknown },
-    );
+    const data = (await res.json().catch(() => null)) as {
+      message?: unknown;
+      error?: string | { code?: unknown };
+      title?: unknown;
+    } | null;
+    const error = data?.error;
     return {
-      message: extracted,
-      error:
-        typeof (data as { error?: unknown }).error === 'string'
-          ? humanizePart((data as { error: string }).error)
+      message: extractApiMessage(data ?? undefined),
+      error: typeof error === 'string' ? humanizePart(error) : undefined,
+      code:
+        typeof error === 'object' && typeof error?.code === 'string'
+          ? error.code
           : undefined,
     };
   }
@@ -313,5 +318,6 @@ export async function throwForResponse(res: Response): Promise<never> {
   const data = await parseErrorBody(res);
   throw new ApiError(messageForStatus(res.status, data), {
     status: res.status,
+    code: data.code,
   });
 }

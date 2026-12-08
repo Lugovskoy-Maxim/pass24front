@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { isEmail } from 'class-validator';
 import { createHash } from 'crypto';
 
 export class Bitrix24Error extends Error {
@@ -81,6 +82,30 @@ export class Bitrix24Client {
   }
   dealUrl(id: number) {
     return `${this.webhook().origin}/crm/deal/details/${id}/`;
+  }
+  async dealEmail(id: number): Promise<string | null> {
+    const { result: deal } = await this.call<Record<string, unknown>>(
+      'crm.deal.get',
+      { id },
+    );
+    const field = this.config.get<string>('BITRIX_QUALITY_EMAIL_FIELD')?.trim();
+    const formValue =
+      field && /^UF_CRM_[A-Z0-9_]+$/i.test(field) ? deal?.[field] : undefined;
+    const firstEmail = (values: unknown[]) =>
+      values
+        .map((value) => (typeof value === 'string' ? value.trim() : ''))
+        .find((value) => value.length <= 254 && isEmail(value));
+    const formEmail = firstEmail(
+      Array.isArray(formValue) ? formValue : [formValue],
+    );
+    if (formEmail) return formEmail;
+
+    const contactId = Number(deal?.CONTACT_ID);
+    if (!Number.isSafeInteger(contactId) || contactId <= 0) return null;
+    const { result: contact } = await this.call<{
+      EMAIL?: { VALUE?: string }[];
+    }>('crm.contact.get', { id: contactId });
+    return firstEmail(contact?.EMAIL?.map(({ VALUE }) => VALUE) ?? []) ?? null;
   }
   async staff(id?: number) {
     const users = await this.list<any>('user.get', {

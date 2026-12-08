@@ -2,9 +2,9 @@ import { API_URL, request, User } from './api';
 import type {
   BookingContext,
   BookingDraft,
+  BookingPayer,
   BookingQuote,
   BookingSubmission,
-  MeetingPassOffer,
 } from './office-services';
 
 export type KioskSlot = {
@@ -20,23 +20,25 @@ export type KioskStatus = {
 };
 export type KioskSession = { token: string; user: User };
 export type KioskBookingContext = BookingContext & {
+  bookingDefaults?: {
+    payer?: BookingPayer;
+    contactName?: string;
+    email?: string;
+  } | null;
   onlinePayment?: KioskPaymentSetup;
   passMinutes?: number;
-  meetingPasses?: MeetingPassOffer[];
 };
 export type KioskLoginChallenge = {
   approvalCode: string;
   claimCode: string;
   displayCode: string;
 };
-export type KioskPayment = (
-  | {
-      bookingId: number;
-      bookingNumber?: string;
-      token: string;
-    }
-  | { passId: string }
-) & { amount: number };
+export type KioskPayment = {
+  bookingId: number;
+  bookingNumber?: string;
+  token: string;
+  amount: number;
+};
 export type KioskHistoryItem = {
   id: number;
   number: string;
@@ -46,13 +48,14 @@ export type KioskHistoryItem = {
   segments: Array<{ date: string; start_minute: number; end_minute: number }>;
   status: string;
   paymentStatus: string;
+  canResumePayment?: boolean;
   paymentMethod: string;
   amountMinor: number;
   hoursDebitedMinutes: number;
   payments: { method: string | null; amountMinor: number }[];
 };
 export type KioskPaymentStatus = {
-  state: 'pending' | 'paid' | 'canceled';
+  state: 'pending' | 'paid' | 'canceled' | 'conflict';
   statusLabel: string;
   confirmationUrl: string | null;
   preparation: 'expired' | 'contact_required' | 'retrying' | null;
@@ -195,29 +198,13 @@ export const kioskApi = {
       `/office-services/bookings/history?page=${page}`,
       token,
     ),
-  buyPass: (
-    token: string,
-    officeId: string,
-    offer: MeetingPassOffer,
-    key: string,
-  ) =>
-    request<{ passId: string; amount: number }>(
-      '/office-services/bookings/meeting-pass',
-      {
-        method: 'POST',
-        body: JSON.stringify({ officeId, ...offer }),
-        headers: { 'Idempotency-Key': key },
-      },
-      { token },
-    ),
   paymentStatus: (payment: KioskPayment) =>
-    call<KioskPaymentStatus>(
-      '/kiosk/payment-status',
-      null,
-      'passId' in payment
-        ? { passId: payment.passId }
-        : { bookingId: payment.bookingId, token: payment.token },
-    ),
+    call<KioskPaymentStatus>('/kiosk/payment-status', null, {
+      bookingId: payment.bookingId,
+      token: payment.token,
+    }),
+  resumePayment: (token: string, id: number) =>
+    call<KioskPayment>(`/office-services/bookings/${id}/resume-payment`, token),
   create: (token: string, draft: BookingSubmission, key: string) =>
     request<{
       booking: {

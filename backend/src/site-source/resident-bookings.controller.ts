@@ -21,6 +21,12 @@ import { OperationsExceptionFilter } from '../operations/operations.controller';
 import { dateValue, fail, integer } from '../operations/operations.rules';
 import { OfficeServicesService } from '../office-services/office-services.service';
 
+function canManageBookings(user: { permissions?: string[] }): boolean {
+  return ['admin.panel', 'bookings.manage'].every((permission) =>
+    user.permissions?.includes(permission),
+  );
+}
+
 @Controller('office-services/bookings')
 @UseGuards(AuthGuard('jwt'))
 @UseFilters(OperationsExceptionFilter)
@@ -31,8 +37,16 @@ export class ResidentBookingsController {
     private readonly payments: OperationsPayments,
     private readonly offices: OfficeServicesService,
   ) {}
+  private assertBookingAccess(user: {
+    kioskRoomId?: number;
+    permissions?: string[];
+  }) {
+    if (user.kioskRoomId === undefined && !canManageBookings(user))
+      fail('forbidden', 'Бронирование скоро станет доступно.', 403);
+  }
   private async resident(user: any) {
     if (
+      !canManageBookings(user) &&
       !user.permissions?.some((p: string) =>
         ['passes.view_own', 'requests.create'].includes(p),
       )
@@ -75,6 +89,7 @@ export class ResidentBookingsController {
     @Query('kiosk') kiosk?: string,
     @Query('date') date?: string,
   ) {
+    this.assertBookingAccess(req.user);
     const { actor, profile, resource, effective, office } = await this.context(
       req.user,
       officeId,
@@ -121,12 +136,17 @@ export class ResidentBookingsController {
         hasEmail: Boolean(actor.accountEmail || bookingContact.hasEmail),
       },
       ...(kiosk === '1' && {
+        ...(req.user.kioskRoomId !== undefined && {
+          bookingDefaults: await this.identity.kioskBookingDefaults(
+            actor,
+            profile.profileId,
+          ),
+        }),
         onlinePayment: await this.payments.kioskSetupStatus(),
         passMinutes: await this.bookings.hours.passBalance(
           resource.profileId,
           date ? dateValue(date) : undefined,
         ),
-        meetingPasses: (await this.offices.meetingRates()).passes,
       }),
     };
   }
@@ -136,6 +156,18 @@ export class ResidentBookingsController {
     return this.bookings.residentHistory(
       await this.resident(req.user),
       integer(page || 1, 'page', 1, 100000),
+      req.user.kioskRoomId,
+    );
+  }
+  @Get(':id/resume-payment')
+  @Header('Cache-Control', 'no-store')
+  async resumePayment(@Req() req: any, @Param('id') id: string) {
+    if (req.user.kioskRoomId === undefined)
+      fail('forbidden', 'Продолжите оплату на планшете переговорной.', 403);
+    return this.bookings.resumeKioskPayment(
+      await this.resident(req.user),
+      req.user.kioskRoomId,
+      integer(id, 'id', 1),
     );
   }
   @Post('meeting-pass')
@@ -262,6 +294,7 @@ export class ResidentBookingsController {
     @Body() body: any,
     @Query('kiosk') kiosk?: string,
   ) {
+    this.assertBookingAccess(req.user);
     const { actor, input } = await this.input(
       req.user,
       body,
@@ -297,6 +330,7 @@ export class ResidentBookingsController {
     key: string,
     deferGateway: boolean,
   ) {
+    this.assertBookingAccess(user);
     if (body?.rulesAccepted !== true)
       fail(
         'booking_rules_required',

@@ -62,6 +62,8 @@ function safeNextPath(raw: string | null): string | null {
   // Только внутренние пути (защита от open redirect)
   if (!raw.startsWith('/') || raw.startsWith('//')) return null;
   if (raw.startsWith('/login') || raw.startsWith('/invite')) return null;
+  // Старый стартовый адрес мог сохраниться в закладке или параметре next.
+  if (raw === '/passes' || raw === '/passes/') return null;
   return raw;
 }
 
@@ -311,8 +313,7 @@ function LoginPageInner() {
     try {
       const normalizedLogin =
         normalizeRuMobilePhone(loginValue) || loginValue.trim().toLowerCase();
-      const loggedIn = await authLogin(normalizedLogin, loginPassword);
-      router.push(nextPath || getHomePath(loggedIn));
+      await authLogin(normalizedLogin, loginPassword);
     } catch (err) {
       setFormError(getErrorMessage(err, 'Ошибка входа'));
     } finally {

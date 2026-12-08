@@ -22,7 +22,11 @@ export function RatingForm({
 }) {
   const base = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:4000/api';
   const url = base + '/quality-rating/' + encodeURIComponent(token);
-  const [rating, setRating] = useState<Rating | undefined>(demo ? { title: 'Заявка №1842 · Настройка доступа в офис', closed: false } : undefined);
+  const [rating, setRating] = useState<Rating | undefined>(
+    demo
+      ? { title: 'Заявка №1842 · Настройка доступа в офис', closed: false }
+      : undefined,
+  );
   const [score, setScore] = useState(0);
   const [comment, setComment] = useState('');
   const [pending, setPending] = useState(false);
@@ -96,83 +100,92 @@ export function RatingForm({
   const Container = inline ? 'section' : 'main';
   const Heading = inline ? 'h3' : 'h1';
   return (
-    <Container
-      className={
-        inline ? 'rating-inline' : 'rating-page'
-      }
-    >
+    <Container className={inline ? 'rating-inline' : 'rating-page'}>
       <div className="rating-card">
         {!inline && <span className="rating-kicker">PASS24 · M-STYLE</span>}
         <Heading className="rating-title">Оцените нашу работу</Heading>
-      {rating && !rating.closed && !inline && (
+        {rating && !rating.closed && !inline && (
           <p className="rating-context">{rating.title}</p>
-      )}
-      {error && (
+        )}
+        {error && (
           <p role="alert" className="rating-error">
-          {error}
-        </p>
-      )}
-        {!rating && !chatAnswer && !error && <p role="status" className="rating-loading">Загружаем опрос…</p>}
-      {chatAnswer && (
+            {error}
+          </p>
+        )}
+        {!rating && !chatAnswer && !error && (
+          <p role="status" className="rating-loading">
+            Загружаем опрос…
+          </p>
+        )}
+        {chatAnswer && (
           <section aria-label="Ваш ответ" className="rating-result">
             <p>Ваша оценка</p>
-            <strong>{chatAnswer.score}<span> / 5</span></strong>
-          {chatAnswer.comment && (
+            <strong>
+              {chatAnswer.score}
+              <span> / 5</span>
+            </strong>
+            {chatAnswer.comment && (
               <p className="rating-comment">{chatAnswer.comment}</p>
-          )}
-        </section>
-      )}
-      {rating?.closed && !chatAnswer && (
-          <p role="status" className="rating-result">{demo ? 'Спасибо! Демо-отзыв принят.' : 'Опрос закрыт. Ответ уже получен.'}</p>
-      )}
-      {rating && !answered && (
+            )}
+          </section>
+        )}
+        {rating?.closed && !chatAnswer && (
+          <p role="status" className="rating-result">
+            {demo
+              ? 'Спасибо! Демо-отзыв принят.'
+              : 'Опрос закрыт. Ответ уже получен.'}
+          </p>
+        )}
+        {rating && !answered && (
           <form onSubmit={submit} className="rating-form">
             <fieldset className="rating-choices" disabled={pending}>
               <legend>Как прошла работа по заявке?</legend>
               <p className="rating-hint">Выберите оценку от 1 до 5</p>
               <div className="rating-options">
-              {[1, 2, 3, 4, 5].map((value) => (
+                {[1, 2, 3, 4, 5].map((value) => (
                   <label key={value} className="rating-option">
-                  <input
-                    type="radio"
-                    name="score"
-                    required
-                    checked={score === value}
-                    onChange={() => setScore(value)}
-                  />
+                    <input
+                      type="radio"
+                      name="score"
+                      required
+                      checked={score === value}
+                      onChange={() => setScore(value)}
+                    />
                     <span>{value}</span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
             <label className="rating-comment-field">
               <span>
                 {isLowScore ? 'Что пошло не так?' : 'Комментарий'}{' '}
                 <em>необязательно</em>
               </span>
-            <textarea
-              value={comment}
-              onChange={(event) => setComment(event.target.value)}
-              maxLength={500}
+              <textarea
+                value={comment}
+                onChange={(event) => setComment(event.target.value)}
+                maxLength={500}
                 rows={4}
-              disabled={pending}
+                disabled={pending}
                 placeholder={
                   isLowScore
                     ? 'Расскажите, что случилось и что мы могли сделать лучше'
                     : 'Что прошло хорошо? Что можно улучшить?'
                 }
-            />
-          </label>
-          <button
-            type="submit"
-            disabled={pending || !score}
+              />
+            </label>
+            <button
+              type="submit"
+              disabled={pending || !score}
               className="rating-submit"
-          >
-            {pending ? 'Отправка…' : 'Отправить'}
-          </button>
-            <p className="rating-privacy">Ваш отзыв поможет нам улучшить качество обслуживания.</p>
-        </form>
-      )}
+            >
+              {pending ? 'Отправка…' : 'Отправить'}
+            </button>
+            <p className="rating-privacy">
+              Ваш отзыв поможет нам улучшить качество обслуживания.
+            </p>
+          </form>
+        )}
       </div>
     </Container>
   );

@@ -5,6 +5,7 @@ import { useAutoRefresh } from '@/hooks/useAutoRefresh';
 import './quality.css';
 import { AdminLayout } from '@/components/AdminLayout';
 import { downloadFileResponse, getToken, request } from '@/lib/api';
+import { getRatingLink, QualityEmailForm } from './quality-email-form';
 
 interface Answer {
   score: number;
@@ -153,14 +154,7 @@ export default function QualityPage() {
 
   function copyLink(id: string, repeat: boolean, chat = false) {
     return change(async () => {
-      const rating = await request<RatingRequest>(
-        '/admin/quality/' + id + '/requests',
-        {
-          method: 'POST',
-          body: JSON.stringify({ repeat, chat }),
-        },
-      );
-      const url = new URL('/q/' + rating.token, window.location.origin).href;
+      const url = await getRatingLink(id, repeat, chat);
       setLink(url);
       if (chat) {
         setNotice('Запрос оценки появился в чате.');
@@ -592,70 +586,15 @@ export default function QualityPage() {
                               </button>
                             </header>
                             {ticket.ratingAvailable && data.emailAvailable && (
-                              <details className="quality-row-settings">
-                                <summary>Отправить на почту</summary>
-                                <form
-                                  className="quality-office-editor"
-                                  onSubmit={(event) => {
-                                    event.preventDefault();
-                                    const form = event.currentTarget;
-                                    const fields = new FormData(form);
-                                    void change(async () => {
-                                      await request(
-                                        '/admin/quality/' +
-                                          ticket._id +
-                                          '/email',
-                                        {
-                                          method: 'POST',
-                                          body: JSON.stringify({
-                                            email: fields.get('email'),
-                                            subject: fields.get('subject'),
-                                            text: fields.get('text'),
-                                          }),
-                                        },
-                                      );
-                                      form.reset();
-                                      setNotice(
-                                        'Письмо принято почтовым сервером.',
-                                      );
-                                    });
-                                  }}
-                                >
-                                  <label>
-                                    Почта
-                                    <input
-                                      type="email"
-                                      name="email"
-                                      maxLength={254}
-                                      required
-                                      disabled={busy}
-                                    />
-                                  </label>
-                                  <label>
-                                    Тема
-                                    <input
-                                      name="subject"
-                                      defaultValue={`Заявка №${ticket._id}`}
-                                      maxLength={160}
-                                      required
-                                      disabled={busy}
-                                    />
-                                  </label>
-                                  <label>
-                                    Сообщение
-                                    <textarea
-                                      name="text"
-                                      maxLength={4000}
-                                      rows={4}
-                                      required
-                                      disabled={busy}
-                                    />
-                                  </label>
-                                  <button type="submit" disabled={busy}>
-                                    Отправить письмо
-                                  </button>
-                                </form>
-                              </details>
+                              <QualityEmailForm
+                                id={ticket._id}
+                                busy={busy}
+                                crmAvailable={Boolean(ticket.crmUrl)}
+                                ratingLinkAvailable={!latest?.answer}
+                                onLinkCreated={() =>
+                                  void load().catch(() => undefined)
+                                }
+                              />
                             )}
                             {ticket.ratingAvailable && data.smsAvailable && (
                               <details className="quality-row-settings">

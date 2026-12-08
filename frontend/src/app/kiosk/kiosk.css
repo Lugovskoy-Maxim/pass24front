@@ -3,13 +3,13 @@
   --kiosk-action-text: var(--link);
   --kiosk-success-text: var(--status-active);
   --kiosk-on-selected: var(--bg);
-  --kiosk-gutter: clamp(12px, 3vw, 36px);
-  --kiosk-gap: clamp(12px, 2.25vmin, 24px);
+  --kiosk-gutter: 16px;
+  --kiosk-gap: 16px;
   --kiosk-control: 48px;
-  --kiosk-inset-top: env(safe-area-inset-top, 0px);
-  --kiosk-inset-bottom: env(safe-area-inset-bottom, 0px);
-  --kiosk-left: max(var(--kiosk-gutter), env(safe-area-inset-left, 0px));
-  --kiosk-right: max(var(--kiosk-gutter), env(safe-area-inset-right, 0px));
+  --kiosk-inset-top: 0px;
+  --kiosk-inset-bottom: 0px;
+  --kiosk-left: var(--kiosk-gutter);
+  --kiosk-right: var(--kiosk-gutter);
   min-height: 100vh;
   min-height: 100dvh;
   width: 100%;
@@ -18,9 +18,30 @@
   color-scheme: inherit;
   background: var(--bg);
   color: var(--foreground);
+  font-size: 16px;
   font-size: clamp(16px, 2.2vmin, 20px);
   line-height: 1.4;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
   scroll-margin: 12px;
+}
+@supports (width: clamp(1px, 2vw, 3px)) {
+  .kiosk {
+    --kiosk-gutter: clamp(12px, 3vw, 36px);
+    --kiosk-gap: clamp(12px, 2.25vmin, 24px);
+  }
+}
+@supports (padding: env(safe-area-inset-top, 0px)) {
+  .kiosk {
+    --kiosk-inset-top: env(safe-area-inset-top, 0px);
+    --kiosk-inset-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}
+@supports (padding: max(1px, env(safe-area-inset-left, 0px))) {
+  .kiosk {
+    --kiosk-left: max(var(--kiosk-gutter), env(safe-area-inset-left, 0px));
+    --kiosk-right: max(var(--kiosk-gutter), env(safe-area-inset-right, 0px));
+  }
 }
 .kiosk,
 .kiosk *,
@@ -28,7 +49,9 @@
 .kiosk *::after {
   box-sizing: border-box;
 }
-.kiosk :is(h1, h2, p) {
+.kiosk h1,
+.kiosk h2,
+.kiosk p {
   margin: 0;
 }
 .kiosk button {
@@ -100,8 +123,11 @@
 }
 .kiosk-content {
   flex: 1;
-  width: min(100%, 1180px);
-  margin-inline: auto;
+  width: 100%;
+  min-width: 0;
+  max-width: 1180px;
+  margin-left: auto;
+  margin-right: auto;
   padding: var(--kiosk-gap) var(--kiosk-gutter);
   padding-left: var(--kiosk-left);
   padding-right: var(--kiosk-right);
@@ -131,11 +157,13 @@
   border: 1px solid var(--border);
   border-radius: 24px;
   min-width: 0;
+  padding: 16px;
   padding: clamp(12px, 2.6vmin, 30px);
 }
 .kiosk-stack {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   gap: var(--kiosk-gap);
 }
 .kiosk-skeleton-line {
@@ -197,35 +225,24 @@
   background: var(--surface-muted);
   border-color: var(--border-strong);
   color: var(--foreground);
+  font-family: inherit;
   scroll-margin-block: 16px;
 }
-.kiosk select.input {
-  appearance: auto;
-  padding-inline-end: 12px;
-  color-scheme: inherit;
-}
-.kiosk :is(select, input[type='date']).input:not(:disabled) {
-  background-color: var(--surface-muted);
-  color: var(--foreground);
-  opacity: 1;
-  cursor: pointer;
-}
-.kiosk select.input:disabled {
-  color: var(--kiosk-muted);
-  opacity: 1;
-}
-.kiosk :is(select, input):focus-visible {
+.kiosk input:focus-visible {
   outline: 3px solid var(--focus-border);
   outline-offset: 3px;
 }
-.kiosk :is(button, a.btn) {
+.kiosk button,
+.kiosk a.btn {
   -webkit-tap-highlight-color: transparent;
 }
-.kiosk :is(button, a.btn):focus {
+.kiosk button:focus,
+.kiosk a.btn:focus {
   outline: none;
 }
-.kiosk:not([data-pointer-focus])
-  :is(button, a.btn):not(.kiosk-standby-wake):focus-visible {
+.kiosk:not([data-pointer-focus]) button:not(.kiosk-standby-wake):focus-visible,
+.kiosk:not([data-pointer-focus]) a.btn:not(.kiosk-standby-wake):focus-visible {
+  background-color: var(--surface-elevated);
   background-color: color-mix(
     in srgb,
     var(--surface-elevated) 65%,
@@ -263,7 +280,8 @@
   flex-wrap: wrap;
   gap: 8px;
 }
-.kiosk :is(.kiosk-login-alternatives, .kiosk-recovery-methods) .btn {
+.kiosk .kiosk-login-alternatives .btn,
+.kiosk .kiosk-recovery-methods .btn {
   flex: 1 1 9rem;
   font-size: 0.88em;
 }
@@ -406,25 +424,6 @@
 .kiosk-booking-summary h2 {
   scroll-margin-top: 16px;
 }
-.kiosk-booking-jump {
-  position: sticky;
-  z-index: 2;
-  bottom: var(--kiosk-inset-bottom);
-}
-.kiosk-booking-jump .btn {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  justify-content: space-between;
-  padding-inline: clamp(8px, 3vw, 20px);
-  gap: 8px;
-  background: var(--surface-elevated);
-  box-shadow: var(--card-shadow);
-}
-.kiosk-booking-jump span {
-  font-variant-numeric: tabular-nums;
-  font-size: 0.85em;
-}
 .kiosk-booking-fields {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -494,18 +493,20 @@
   color: var(--kiosk-muted);
   font-size: 0.8em;
 }
-.kiosk
-  :is(.kiosk-date-week, .kiosk-calendar-grid, .kiosk-slots)
-  .btn[aria-pressed='true'] {
+.kiosk .kiosk-date-week .btn[aria-pressed='true'],
+.kiosk .kiosk-calendar-grid .btn[aria-pressed='true'],
+.kiosk .kiosk-slots .btn[aria-pressed='true'],
+.kiosk .kiosk-choice-buttons .btn[aria-pressed='true'] {
   border-color: var(--status-active);
   background: var(--status-active);
   color: var(--kiosk-on-selected);
 }
 .kiosk-standby {
-  --standby-logo-width: clamp(108px, 17vmin, 260px);
-  --standby-top: calc(clamp(14px, 3vmin, 42px) + var(--kiosk-inset-top));
+  --standby-logo-width: 144px;
+  --standby-top: calc(16px + var(--kiosk-inset-top));
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
   z-index: 50;
   width: 100%;
   height: 100%;
@@ -518,10 +519,17 @@
   color: #fff;
   overflow: hidden;
 }
+@supports (width: clamp(1px, 2vw, 3px)) {
+  .kiosk-standby {
+    --standby-logo-width: clamp(108px, 17vmin, 260px);
+    --standby-top: calc(clamp(14px, 3vmin, 42px) + var(--kiosk-inset-top));
+  }
+}
 .kiosk-standby video,
 .kiosk-standby-wake {
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 0;
   width: 100%;
   height: 100%;
 }
@@ -576,8 +584,10 @@
   position: relative;
   display: grid;
   place-items: center;
+  width: 80px;
+  height: 80px;
   width: clamp(64px, 15vmin, 156px);
-  aspect-ratio: 1;
+  height: clamp(64px, 15vmin, 156px);
   border-radius: 50%;
   background: #ffffff26;
 }
@@ -828,6 +838,8 @@
 }
 .kiosk-tenant {
   display: grid;
+  min-width: 0;
+  word-wrap: break-word;
   gap: 4px;
   overflow-wrap: anywhere;
   text-align: right;
@@ -843,8 +855,6 @@
   flex-wrap: wrap;
   gap: 12px;
 }
-.kiosk-office-options,
-.kiosk-pass-options,
 .kiosk-hours-balance {
   display: flex;
   flex-wrap: wrap;
@@ -853,12 +863,19 @@
 .kiosk-contact-hint {
   display: block;
 }
-.kiosk-office-options {
-  margin-top: 8px;
+.kiosk-choices {
+  min-width: 0;
 }
-.kiosk-office-options [aria-pressed='true'] {
-  border-color: var(--focus-border);
-  box-shadow: inset 0 -2px var(--focus-border);
+.kiosk-choice-buttons {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(144px, 1fr));
+  gap: 8px;
+  margin-top: 5px;
+}
+.kiosk .kiosk-choice-buttons .btn {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 .kiosk-user .kiosk-back {
   flex-shrink: 0;
@@ -868,7 +885,8 @@
   grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
   gap: 6px;
 }
-.kiosk-slots :is(.btn, .kiosk-skeleton-slot) {
+.kiosk-slots .btn,
+.kiosk-slots .kiosk-skeleton-slot {
   font-size: 0.75em;
   padding: 10px 4px;
   font-variant-numeric: tabular-nums;
@@ -907,14 +925,56 @@
 .kiosk-check {
   display: flex;
   align-items: center;
-  gap: 14px;
   min-height: 48px;
 }
 .kiosk-check input {
   width: 24px;
   height: 24px;
+  margin: 0 14px 0 0;
   accent-color: var(--status-active);
   flex-shrink: 0;
+}
+.kiosk-booking-rules {
+  display: grid;
+  gap: 8px;
+  font-size: 1em;
+  line-height: 1.5;
+}
+.kiosk-booking-key-rules {
+  padding: 12px 14px;
+  border: 1px solid var(--border-strong);
+  border-left: 4px solid var(--accent);
+  border-radius: 12px;
+  background: var(--surface-muted);
+  overflow-wrap: break-word;
+}
+.kiosk-booking-key-rules-list {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  list-style: disc outside;
+}
+.kiosk-booking-key-rules-list li + li {
+  margin-top: 6px;
+}
+.kiosk-booking-rules details {
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface-muted);
+}
+.kiosk-booking-rules summary {
+  min-height: 48px;
+  padding: 11px 12px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.kiosk-booking-rules-copy {
+  margin: 0;
+  padding: 0 12px 12px 30px;
+  list-style: disc outside;
+  overflow-wrap: break-word;
+}
+.kiosk-booking-rules-copy li + li {
+  margin-top: 8px;
 }
 .kiosk-selection {
   display: flex;
@@ -1098,9 +1158,8 @@
   display: block;
   margin-top: clamp(8px, 1.8vw, 24px);
 }
-.kiosk-dashboard-screen
-  .kiosk-dashboard-actions
-  :is(.btn-primary, .kiosk-skeleton-action) {
+.kiosk-dashboard-screen .kiosk-dashboard-actions .btn-primary,
+.kiosk-dashboard-screen .kiosk-dashboard-actions .kiosk-skeleton-action {
   width: 100%;
   min-height: clamp(54px, 14vw, 144px);
   border-radius: clamp(12px, 3vw, 28px);
@@ -1136,7 +1195,8 @@
   border-radius: 14px;
   background: var(--surface-muted);
 }
-.kiosk-schedule-days :is(button, .kiosk-skeleton-day) {
+.kiosk-schedule-days button,
+.kiosk-schedule-days .kiosk-skeleton-day {
   min-height: clamp(48px, 6.5vmin, 70px);
   border-radius: 10px;
 }
@@ -1205,7 +1265,12 @@
   padding-inline-start: 1.35em;
 }
 .kiosk-dashboard-screen .kiosk-schedule-free-day {
-  --schedule-row-gap: clamp(8px, 1.4vmin, 14px);
+  --schedule-row-gap: 10px;
+}
+@supports (gap: clamp(1px, 2vw, 3px)) {
+  .kiosk-dashboard-screen .kiosk-schedule-free-day {
+    --schedule-row-gap: clamp(8px, 1.4vmin, 14px);
+  }
 }
 .kiosk-dashboard-screen .kiosk-schedule-row {
   --row-state: var(--status-rejected);
@@ -1329,9 +1394,8 @@
   .kiosk-dashboard-screen .kiosk-dashboard-actions {
     margin-top: clamp(12px, 5vh, 54px);
   }
-  .kiosk-dashboard-screen
-    .kiosk-dashboard-actions
-    :is(.btn-primary, .kiosk-skeleton-action) {
+  .kiosk-dashboard-screen .kiosk-dashboard-actions .btn-primary,
+  .kiosk-dashboard-screen .kiosk-dashboard-actions .kiosk-skeleton-action {
     min-height: clamp(52px, 15vh, 146px);
   }
   .kiosk-dashboard-screen .kiosk-dashboard-actions .btn-primary {
@@ -1359,22 +1423,6 @@
   .kiosk-dashboard {
     grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
   }
-  .kiosk-booking-grid.has-summary {
-    grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
-  }
-  .kiosk-booking-summary {
-    grid-column: 2;
-    grid-row: 1;
-  }
-  .kiosk-booking-jump {
-    display: none;
-  }
-}
-@media (min-width: 1024px) and (min-height: 560px) and (orientation: landscape) {
-  .kiosk-booking-summary {
-    position: sticky;
-    top: var(--kiosk-gap);
-  }
 }
 @media (min-width: 560px) and (max-height: 640px) and (orientation: landscape) {
   .kiosk-header {
@@ -1386,6 +1434,15 @@
   }
 }
 @media (max-width: 480px) {
+  .kiosk-choice-buttons {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .kiosk-user {
+    flex-wrap: wrap;
+  }
+  .kiosk-tenant {
+    text-align: left;
+  }
   .kiosk-header {
     align-items: flex-start;
   }

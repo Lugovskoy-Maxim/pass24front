@@ -1,5 +1,13 @@
 'use client';
-import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  FormEvent,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import { useSearchParams } from 'next/navigation';
 import { ProtectedLayout } from '@/components/ProtectedLayout';
 import {
   ArrowLeft,
@@ -32,7 +40,10 @@ import {
 import { ServiceRequestPriceList } from '@/components/ServiceRequestPriceList';
 import { useAutoRefresh } from '@/hooks/useAutoRefresh';
 import { useConfig } from '@/hooks/useConfig';
-import { canUseTenantServiceRequests } from '@/lib/permissions';
+import {
+  canCreateTenantServiceRequests,
+  canUseTenantServiceRequests,
+} from '@/lib/permissions';
 type TenantTicket = {
   id: string;
   title: string;
@@ -79,17 +90,36 @@ function ticketOffice(ticket: TenantTicket) {
   };
 }
 export default function RequestsPage() {
+  return (
+    <Suspense
+      fallback={
+        <ProtectedLayout>
+          <p role="status">Загрузка…</p>
+        </ProtectedLayout>
+      }
+    >
+      <Requests />
+    </Suspense>
+  );
+}
+
+function Requests() {
   const { user } = useAuth();
+  const searchParams = useSearchParams();
   const config = useConfig();
   const enabled = canUseTenantServiceRequests(user, config);
+  const canCreate = canCreateTenantServiceRequests(user, config);
   const [tickets, setTickets] = useState<TenantTicket[]>([]);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [officeId, setOfficeId] = useState('');
+  const selectedOfficeId =
+    user?.offices?.find((office) => office.id === officeId)?.id ??
+    user?.offices?.[0]?.id;
   const [topic, setTopic] = useState<ServiceRequestTopic>('service');
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
   const [reply, setReply] = useState('');
-  const [creator, setCreator] = useState(false);
+  const [creator, setCreator] = useState(() => searchParams.get('new') === '1');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -163,7 +193,7 @@ export default function RequestsPage() {
   }
   async function create(e: FormEvent) {
     e.preventDefault();
-    if (!enabled || busy) return;
+    if (!canCreate || !selectedOfficeId || busy) return;
     setBusy(true);
     setError('');
     try {
@@ -173,7 +203,7 @@ export default function RequestsPage() {
           topic,
           subject,
           body,
-          officeId: officeId || user?.offices?.[0]?.id,
+          officeId: selectedOfficeId,
         },
       );
       setCreator(false);
@@ -250,18 +280,25 @@ export default function RequestsPage() {
           </div>
           <button
             className="btn btn-primary"
+            disabled={!canCreate}
             onClick={() => setCreator(!creator)}
           >
             <Plus size={16} />
             Новое обращение
           </button>
         </div>
+        {!selectedOfficeId && (
+          <p role="status" className="text-sm text-[var(--muted)]">
+            Нет закреплённого офиса. Обратитесь к администратору, чтобы создать
+            сервисное обращение.
+          </p>
+        )}
         {error && (
           <p role="alert" className="card p-4 text-[var(--danger)]">
             {error}
           </p>
         )}
-        {creator && (
+        {creator && canCreate && selectedOfficeId && (
           <form className="card p-5 space-y-3" onSubmit={create}>
             <label className="block">
               Категория
@@ -284,7 +321,7 @@ export default function RequestsPage() {
               Офис
               <select
                 className="input mt-1"
-                value={officeId || user?.offices?.[0]?.id || ''}
+                value={selectedOfficeId}
                 onChange={(e) => setOfficeId(e.target.value)}
               >
                 {user?.offices?.map((o) => (
@@ -295,9 +332,7 @@ export default function RequestsPage() {
               </select>
             </label>
             {topic === 'services' && (
-              <ServiceRequestPriceList
-                officeId={officeId || user?.offices?.[0]?.id || ''}
-              />
+              <ServiceRequestPriceList officeId={selectedOfficeId} />
             )}
             <label className="block">
               Тема

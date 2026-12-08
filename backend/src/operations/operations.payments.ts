@@ -14,6 +14,7 @@ import {
   checkVersion,
   fail,
   isExpiredKioskCash,
+  isExpiredInvoiceRequest,
   OperationsActor,
   paymentPolicy,
   parseMoscow,
@@ -53,6 +54,7 @@ export class OperationsPayments implements OnModuleInit, OnModuleDestroy {
     if (result.booking.status === 'hold' && !deferGateway)
       await this.createPayment(id);
     if (
+      actor.kind !== 'resident' &&
       result.booking.payment_method === 'invoice' &&
       !result.booking.invoice_id &&
       result.booking.total_amount_minor > 0 &&
@@ -127,11 +129,15 @@ export class OperationsPayments implements OnModuleInit, OnModuleDestroy {
         : null;
     return {
       state:
-        row.payment_status === 'paid'
-          ? 'paid'
-          : row.status === 'hold'
-            ? 'pending'
-            : 'canceled',
+        row.status === 'awaiting_resolution'
+          ? 'conflict'
+          : row.payment_status === 'paid'
+            ? row.requires_attention || row.status === 'cancelled'
+              ? 'conflict'
+              : 'paid'
+            : row.status === 'hold'
+              ? 'pending'
+              : 'canceled',
       statusLabel: BOOKING_STATUSES[row.status] || row.status,
       confirmationUrl,
       preparation:
@@ -727,8 +733,21 @@ export class OperationsPayments implements OnModuleInit, OnModuleDestroy {
           { session },
         );
         await this.bookings.lockDays(row.room_id, row.segments, session);
+        const capturedAt = Date.parse(payment.captured_at || '');
+        const paymentTime = Number.isFinite(capturedAt)
+          ? capturedAt
+          : Date.now();
         const conflict =
           row.status === 'cancelled' ||
+          (row.status === 'hold' &&
+            !!row.expires_at &&
+            parseMoscow(row.expires_at) <= paymentTime) ||
+          row.segments.some(
+            (segment: { date: string; start_minute: number }) =>
+              parseMoscow(segment.date + ' 00:00:00') +
+                segment.start_minute * 60000 <=
+              paymentTime,
+          ) ||
           (
             await this.bookings.conflicts(
               row.room_id,
@@ -780,19 +799,18 @@ export class OperationsPayments implements OnModuleInit, OnModuleDestroy {
               paid_at: remaining ? row.paid_at : sqlNow(),
               expires_at: null,
               hours_debited_min: row.hours_debited_min || 0,
-              status:
-                row.status === 'cancelled'
-                  ? 'cancelled'
-                  : conflict
-                    ? 'awaiting_resolution'
-                    : remaining
-                      ? 'awaiting_payment'
-                      : row.status === 'confirmed'
-                        ? 'confirmed'
-                        : 'awaiting_confirmation',
+              status: ['cancelled', 'completed'].includes(row.status)
+                ? row.status
+                : conflict
+                  ? 'awaiting_resolution'
+                  : remaining
+                    ? 'awaiting_payment'
+                    : row.status === 'confirmed'
+                      ? 'confirmed'
+                      : 'awaiting_confirmation',
               requires_attention: conflict || hoursProblem,
               attention_reason: conflict
-                ? 'Оплата получена после отмены или занятия времени другой бронью.'
+                ? 'Оплата получена после отмены, истечения резерва, начала брони или занятия времени другой бронью.'
                 : hoursProblem
                   ? 'Оплата получена; недостаточно часов для отложенного списания.'
                   : '',
@@ -852,7 +870,7 @@ export class OperationsPayments implements OnModuleInit, OnModuleDestroy {
           await this.bookings.identities.assertBooking(actor, booking, session);
           if (input.revision != null) checkVersion(booking, input.revision);
         }
-        if (booking.profile_id) {
+        if (booking.profile_id && !booking.declared_booking_payer) {
           const profile = await this.store
             .canonical('profiles')
             .findOne({ profileId: booking.profile_id }, { session });
@@ -901,8 +919,17 @@ export class OperationsPayments implements OnModuleInit, OnModuleDestroy {
             'Для счёта нужно заполнить реквизиты заказчика.',
           );
         const outstanding = await this.outstanding(booking, session);
-        if (prior && prior.amount_minor !== outstanding && outstanding > 0)
+        if (prior && prior.amount_minor !== outstanding && outstanding > 0) {
+          if (prior.status === 'issued')
+            await this.store
+              .collection('invoices')
+              .updateOne(
+                { id: prior.id, status: 'issued' },
+                { $set: { status: 'superseded', updated_at: sqlNow() } },
+                { session },
+              );
           invoiceId = null;
+        }
         invoiceId ||= await this.store.nextId('invoices', session);
         let row = await this.store
           .collection('invoices')
@@ -973,7 +1000,14 @@ export class OperationsPayments implements OnModuleInit, OnModuleDestroy {
           await this.store.collection('bookings').updateOne(
             { id },
             {
-              $set: { invoice_id: invoiceId, invoice_issuer_id: issuer.id },
+              $set: {
+                invoice_id: invoiceId,
+                invoice_issuer_id: issuer.id,
+                ...(booking.payment_policy?.kind === 'invoice' && {
+                  'payment_policy.due_at': due,
+                  'payment_policy.overdue_state': 'active',
+                }),
+              },
               $inc: { revision: 1 },
             },
             { session },
@@ -1056,6 +1090,11 @@ export class OperationsPayments implements OnModuleInit, OnModuleDestroy {
           .findOne({ id }, { session });
         if (!row?.invoice_id)
           fail('invoice_not_found', 'Сначала выставьте счёт.', 404);
+        if (row.status === 'cancelled')
+          fail(
+            'invalid_state',
+            'Счёт отменённого бронирования не отправляется.',
+          );
         await this.bookings.identities.assertBooking(actor, row, session);
         if (input.revision != null) checkVersion(row, input.revision);
         const contact = await this.invoiceContact(row);
@@ -1133,18 +1172,31 @@ export class OperationsPayments implements OnModuleInit, OnModuleDestroy {
       `Здравствуйте!\n\nОплатите бронирование «${row.room.title}» на ${row.date} по ссылке:\n${row.payment_url}`,
     );
   }
-  private async expireKioskCashRequests(now: Date) {
+  private async expireUnreservedRequests(now: Date) {
     const [date, time] = sqlNow(now).split(' ');
     const [hours, minutes] = time.split(':').map(Number);
     const bookings = this.store.collection('bookings');
     const expired = await bookings
       .find(
         {
-          source: 'kiosk',
           status: 'awaiting_payment',
-          payment_method: 'cash',
           payment_status: { $ne: 'paid' },
           paid_at: null,
+          $and: [
+            {
+              $or: [
+                {
+                  source: 'kiosk',
+                  payment_method: { $in: ['cash', 'invoice'] },
+                },
+                {
+                  source: 'site',
+                  payment_method: 'invoice',
+                  owner_subject: { $type: 'string' },
+                },
+              ],
+            },
+          ],
           $or: [
             { date: { $lt: date } },
             { date, start_minute: { $lte: hours * 60 + minutes } },
@@ -1163,11 +1215,78 @@ export class OperationsPayments implements OnModuleInit, OnModuleDestroy {
         { id },
         async (session) => {
           const row = await bookings.findOne({ id, revision }, { session });
-          if (row && isExpiredKioskCash(row, +now))
+          if (
+            row &&
+            (isExpiredKioskCash(row, +now) ||
+              isExpiredInvoiceRequest(row, +now))
+          )
             await this.bookings.cancelInTransaction(
               SYSTEM,
               row,
-              'Время бронирования наступило, оплата наличными не подтверждена.',
+              row.payment_method === 'cash'
+                ? 'Время бронирования наступило, оплата наличными не подтверждена.'
+                : 'Время бронирования наступило, оплата по счёту не подтверждена.',
+              session,
+            );
+          return { ok: true };
+        },
+      );
+    }
+  }
+  private async completeKioskBookings(now: Date) {
+    const updatedAt = sqlNow(now);
+    const [date, time] = updatedAt.split(' ');
+    const [hours, minutes] = time.split(':').map(Number);
+    const filter = {
+      source: 'kiosk',
+      status: 'awaiting_confirmation',
+      payment_status: 'paid',
+      requires_attention: { $ne: true },
+      date: { $lte: date },
+      'segments.0': { $exists: true },
+      segments: {
+        $not: {
+          $elemMatch: {
+            $or: [
+              { date: { $gt: date } },
+              { date, end_minute: { $gt: hours * 60 + minutes } },
+            ],
+          },
+        },
+      },
+    };
+    const bookings = this.store.collection('bookings');
+    const ended = await bookings
+      .find(filter, { projection: { id: 1, revision: 1 } })
+      .sort({ date: 1 })
+      .limit(20)
+      .toArray();
+    for (const { id, revision } of ended) {
+      await this.store.command(
+        SYSTEM,
+        `kiosk-complete:${id}:${revision}`,
+        'booking.complete',
+        { id },
+        async (session) => {
+          const result = await bookings.updateOne(
+            { id, revision, ...filter },
+            {
+              $set: {
+                status: 'completed',
+                expires_at: null,
+                updated_at: updatedAt,
+              },
+              $inc: { revision: 1 },
+            },
+            { session },
+          );
+          if (result.modifiedCount)
+            await this.store.event(
+              'booking',
+              id,
+              'booking.completed',
+              SYSTEM,
+              { previous_status: 'awaiting_confirmation' },
               session,
             );
           return { ok: true };
@@ -1181,7 +1300,8 @@ export class OperationsPayments implements OnModuleInit, OnModuleDestroy {
     try {
       const lease = randomUUID();
       const now = new Date();
-      await this.expireKioskCashRequests(now);
+      await this.completeKioskBookings(now);
+      await this.expireUnreservedRequests(now);
       const job = await this.store.collection('outbox').findOneAndUpdate(
         {
           type: {
@@ -1218,25 +1338,46 @@ export class OperationsPayments implements OnModuleInit, OnModuleDestroy {
             await this.createMeetingPassPayment(job.payload.pass_id);
           else if (job.type === 'payment-link.send')
             await this.deliverPaymentLink(job.payload.booking_id);
-          else if (job.type === 'invoice.create')
-            await this.invoice(SYSTEM, job.payload.booking_id, {}, job.key);
-          else if (job.type === 'invoice.send') {
+          else if (job.type === 'invoice.create') {
+            const booking = await this.store.collection('bookings').findOne(
+              { id: job.payload.booking_id },
+              {
+                projection: {
+                  status: 1,
+                  payment_method: 1,
+                  payment_status: 1,
+                },
+              },
+            );
+            if (
+              booking?.payment_method === 'invoice' &&
+              booking.status !== 'cancelled' &&
+              booking.payment_status !== 'paid'
+            )
+              await this.invoice(SYSTEM, job.payload.booking_id, {}, job.key);
+          } else if (job.type === 'invoice.send') {
             const row = await this.store
               .collection('bookings')
               .findOne({ id: job.payload.booking_id });
-            const contact = await this.invoiceContact(row);
-            const pdf = await this.invoicePdf(
-              SYSTEM,
-              row.id,
-              job.payload.invoice_id,
-            );
-            await this.mail.sendBookingInvoice({
-              to: job.payload.recipient || contact.email,
-              number: row.number,
-              filename: pdf.name,
-              content: pdf.bytes,
-              messageId: job.key,
-            });
+            if (
+              row &&
+              row.status !== 'cancelled' &&
+              row.invoice_id === job.payload.invoice_id
+            ) {
+              const contact = await this.invoiceContact(row);
+              const pdf = await this.invoicePdf(
+                SYSTEM,
+                row.id,
+                job.payload.invoice_id,
+              );
+              await this.mail.sendBookingInvoice({
+                to: job.payload.recipient || contact.email,
+                number: row.number,
+                filename: pdf.name,
+                content: pdf.bytes,
+                messageId: job.key,
+              });
+            }
           } else fail('unknown_job', 'Неизвестная фоновая операция.', 400);
           await this.store.collection('outbox').updateOne(
             { _id: job._id, lease },
@@ -1286,8 +1427,13 @@ export class OperationsPayments implements OnModuleInit, OnModuleDestroy {
         .limit(20)
         .toArray();
       for (const row of expired) {
-        if (row.provider_payment_id)
-          await this.checkPayment(row.provider_payment_id);
+        if (row.provider_payment_id) {
+          try {
+            await this.checkPayment(row.provider_payment_id);
+          } catch {
+            continue;
+          }
+        }
         await this.store.command(
           SYSTEM,
           'expire:' + row.id,
