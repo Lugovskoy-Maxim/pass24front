@@ -16,6 +16,7 @@ import { AuthGuard } from '@nestjs/passport';
 import { JwtService } from '@nestjs/jwt';
 import { createHash, randomBytes } from 'node:crypto';
 import { AuthService } from '../auth/auth.service';
+import { LoginDto } from '../auth/dto/login.dto';
 import { OperationsBookings } from '../operations/operations.bookings';
 import { OperationsIdentity } from '../operations/operations.identity';
 import { OperationsPayments } from '../operations/operations.payments';
@@ -109,18 +110,36 @@ export class KioskController {
       body?.mobile === true
         ? await this.auth.confirmKioskSms(...args, true)
         : await this.auth.confirmKioskSms(...args);
+    return this.issueKioskLogin(user, device.roomId);
+  }
+
+  @Post('login/password')
+  @Header('Cache-Control', 'no-store')
+  async loginWithPassword(
+    @Headers('authorization') authorization: string | undefined,
+    @Body() body: LoginDto,
+  ) {
+    const device = await this.device(authorization);
+    const { user } = await this.auth.login(body);
+    return this.issueKioskLogin(user, device.roomId);
+  }
+
+  private async issueKioskLogin(
+    user: Awaited<ReturnType<AuthService['login']>>['user'],
+    roomId: number,
+  ) {
     const kioskSession =
       (await this.ownershipMode()) === 'mstyle'
-        ? await this.createMstyleKioskSession(user.id, device.roomId)
+        ? await this.createMstyleKioskSession(user.id, roomId)
         : null;
     const token = this.jwt.sign(
       {
         sub: user.id,
         email: user.email,
-        kioskRoomId: device.roomId,
+        kioskRoomId: roomId,
         ...(kioskSession && { kioskSessionId: kioskSession.kioskSessionId }),
       },
-      { expiresIn: '15m' },
+      { expiresIn: kioskSession ? '5m' : '15m' },
     );
     return { user, token };
   }

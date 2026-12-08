@@ -631,7 +631,7 @@ function LoginForm({
       } else {
         const result = sms
           ? await kioskApi.confirmSms(deviceToken, loginValue, password, mobile)
-          : await kioskApi.login(loginValue, password);
+          : await kioskApi.login(deviceToken, loginValue, password);
         if (active.current) onLogin(result);
       }
     } catch (e) {
@@ -2175,7 +2175,9 @@ function Booking({
       )}
       {context && !context.kioskBookingEnabled && (
         <p role="alert" className="kiosk-error">
-          Приём бронирований выключен администратором.
+          {context.mode === 'mstyle'
+            ? 'Сессия бронирования истекла или не была подтверждена. Выйдите и войдите в киоск снова.'
+            : 'Приём бронирований временно приостановлен. Обратитесь к администратору.'}
         </p>
       )}
     </section>
