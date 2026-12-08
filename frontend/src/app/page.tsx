@@ -1,23 +1,139 @@
 'use client';
 
-import { useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import Link from 'next/link';
+import {
+  ArrowRight,
+  CalendarDays,
+  IdCard,
+  List,
+  MessageSquareText,
+} from 'lucide-react';
+import { ProtectedLayout } from '@/components/ProtectedLayout';
+import { useConfig } from '@/hooks/useConfig';
 import { useAuth } from '@/lib/auth';
-import { getHomePath } from '@/lib/permissions';
+import {
+  canManageBookings,
+  canOrderPasses,
+  canUseTenantServiceRequests,
+  canViewPasses,
+  isAwaitingAdminApproval,
+  isTenantCompanyUser,
+} from '@/lib/permissions';
+import styles from './home.module.css';
 
 export default function Home() {
-  const { user, loading } = useAuth();
-  const router = useRouter();
+  const { user } = useAuth();
+  const config = useConfig();
+  const awaitingApproval = isAwaitingAdminApproval(user);
+  const hasOffice = Boolean(user?.offices?.length);
+  const noOffice = 'Нет закреплённого офиса';
+  const noAccess = 'Недоступно для вашей роли';
 
-  useEffect(() => {
-    if (loading) return;
-    // Неавторизованный → /login, иначе home по роли
-    router.replace(getHomePath(user));
-  }, [user, loading, router]);
+  const actions = [
+    {
+      href: '/passes/new',
+      title: 'Заявка на пропуск',
+      description: 'Для гостей, доставки и подрядчиков',
+      icon: IdCard,
+      featured: true,
+      unavailable: canOrderPasses(user)
+        ? null
+        : isTenantCompanyUser(user) && !hasOffice
+          ? noOffice
+          : noAccess,
+    },
+    {
+      href: '/requests?new=1',
+      title: 'Сервисное обращение',
+      description: 'Связаться с сервисной службой',
+      icon: MessageSquareText,
+      unavailable: canUseTenantServiceRequests(user, config)
+        ? null
+        : 'Раздел сейчас недоступен',
+    },
+    {
+      href: '/passes',
+      title: 'Все пропуска',
+      description: 'Статусы и история заявок',
+      icon: List,
+      unavailable: canViewPasses(user) ? null : noAccess,
+    },
+    {
+      href: '/admin/booking-requests',
+      title: 'Бронирование переговорной',
+      description: 'Выбрать комнату и время',
+      icon: CalendarDays,
+      comingSoon: !canManageBookings(user),
+      unavailable: null,
+    },
+  ];
 
   return (
-    <div className="app-shell-center flex flex-col items-center justify-center gap-3">
-      <div className="animate-pulse text-[var(--muted)]">Загрузка...</div>
-    </div>
+    <ProtectedLayout>
+      <div className={styles.home}>
+        <h1 id="home-title" className={styles.heading}>
+          Главная
+        </h1>
+        <nav className={styles.actions} aria-labelledby="home-title">
+          {actions.map(
+            ({
+              href,
+              title,
+              description,
+              icon: Icon,
+              featured,
+              comingSoon,
+              unavailable,
+            }) => {
+              const reason = comingSoon
+                ? 'Скоро'
+                : awaitingApproval
+                  ? 'Аккаунт ждёт подтверждения'
+                  : unavailable;
+              const label = (
+                <>
+                  <span className={styles.icon}>
+                    <Icon size={22} aria-hidden="true" />
+                  </span>
+                  <span className={styles.content}>
+                    <span className={styles.label}>{title}</span>
+                    {comingSoon ? (
+                      <span className={styles.status}>{reason}</span>
+                    ) : (
+                      <span className={styles.detail}>
+                        {reason ?? description}
+                      </span>
+                    )}
+                  </span>
+                </>
+              );
+
+              return reason ? (
+                <button
+                  key={href}
+                  className={styles.action}
+                  type="button"
+                  disabled
+                >
+                  {label}
+                </button>
+              ) : (
+                <Link
+                  key={href}
+                  href={href}
+                  className={styles.action}
+                  data-featured={featured || undefined}
+                >
+                  {label}
+                  <span className={styles.arrow} aria-hidden="true">
+                    <ArrowRight size={17} />
+                  </span>
+                </Link>
+              );
+            },
+          )}
+        </nav>
+      </div>
+    </ProtectedLayout>
   );
 }

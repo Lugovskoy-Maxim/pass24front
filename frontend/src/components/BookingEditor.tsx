@@ -13,8 +13,95 @@ import {
   paymentLabels,
   Segment,
 } from '@/lib/operations';
-import { getErrorMessage } from '@/lib/api';
+import { getErrorMessage, request } from '@/lib/api';
 import { useToast } from './Toast';
+
+function BookingTimeSlots({
+  room,
+  segment,
+  onSelect,
+}: {
+  room: number;
+  segment: Segment;
+  onSelect: (segment: Segment) => void;
+}) {
+  const { date, start_minute: start, end_minute: end } = segment;
+  const [slots, setSlots] =
+    useState<
+      Array<Pick<Segment, 'start_minute' | 'end_minute'> & { state: string }>
+    >();
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    const query = new URLSearchParams({ room_id: String(room), date });
+    void request<{ slots: NonNullable<typeof slots> }>(
+      '/admin/booking-requests/availability?' + query,
+      { signal: controller.signal },
+    )
+      .then((result) => {
+        if (!controller.signal.aborted) setSlots(result.slots);
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) setError(getErrorMessage(error));
+      });
+    return () => controller.abort();
+  }, [room, date]);
+
+  if (error) return <p role="alert">{error}</p>;
+  if (!slots) return <p role="status">Загружаем расписание…</p>;
+  if (!slots.length) return <p>На эту дату интервалов нет.</p>;
+  const now = Date.now();
+  const isPast = (minute: number) =>
+    Date.parse(date + 'T' + clock(minute) + ':00+03:00') <= now;
+  const canExtend =
+    end > start &&
+    !isPast(start) &&
+    slots.some(
+      (part) => part.state === 'free' && part.start_minute === start,
+    ) &&
+    !slots.some(
+      (part) =>
+        part.state !== 'free' &&
+        part.start_minute < end &&
+        part.end_minute > start,
+    );
+  return (
+    <div className="booking-calendar-grid" role="group" aria-label="Интервалы">
+      {slots.map((slot) => {
+        const available = slot.state === 'free';
+        const past = isPast(slot.start_minute);
+        const selected =
+          available &&
+          !past &&
+          slot.start_minute >= start &&
+          slot.end_minute <= end;
+        const extend = canExtend && slot.start_minute === end;
+        return (
+          <button
+            key={slot.start_minute}
+            type="button"
+            className={`booking-calendar-slot${selected ? ' ring-2 ring-[var(--accent)]' : ''}`}
+            data-state={slot.state}
+            aria-pressed={selected}
+            disabled={!available || past}
+            onClick={() =>
+              onSelect({
+                date,
+                start_minute: extend ? start : slot.start_minute,
+                end_minute: slot.end_minute,
+              })
+            }
+          >
+            <strong>
+              {clock(slot.start_minute)}–{clock(slot.end_minute)}
+            </strong>
+            <span>{!available ? 'Занято' : past ? 'Прошло' : 'Свободно'}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export function BookingEditor({
   open,
@@ -37,7 +124,6 @@ export function BookingEditor({
   const wizard = !booking && !block;
   const steps = ['Помещение и время', 'Заказчик', 'Оплата'];
   const [step, setStep] = useState(0);
-  const [roomSearch, setRoomSearch] = useState('');
   const heading = useRef<HTMLHeadingElement>(null);
   const stepChanged = useRef(false);
   useEffect(() => {
@@ -82,7 +168,12 @@ export function BookingEditor({
   >([]);
   const [profile, setProfile] = useState(booking?.profile_id || '');
   const [party, setParty] = useState('resident');
-  const [guest, setGuest] = useState({ name: '', phone: '', email: '' });
+  const [guest, setGuest] = useState({
+    type: 'individual',
+    name: '',
+    phone: '',
+    email: '',
+  });
   const [method, setMethod] = useState(booking?.payment_method || 'cash');
   const [hours, setHours] = useState(booking?.writeoff_min || 0);
   const [services, setServices] = useState<Record<number, number>>(
@@ -102,9 +193,20 @@ export function BookingEditor({
     if (open)
       void operations
         .catalog()
-        .then(setCatalog)
+        .then((next) => {
+          setCatalog(next);
+          if (wizard) {
+            setRoom(
+              (current) =>
+                current ||
+                next.rooms.find((item) => item.type === 'meeting')?.id ||
+                next.rooms[0]?.id ||
+                0,
+            );
+          }
+        })
         .catch((e) => setError(getErrorMessage(e)));
-  }, [open]);
+  }, [open, wizard]);
   useEffect(() => {
     if (!open || booking || block) return;
     let current = true;
@@ -126,14 +228,6 @@ export function BookingEditor({
     };
   }, [search, open, booking, block]);
   const selectedRoom = catalog?.rooms.find((item) => item.id === room);
-  const roomQuery = roomSearch.trim().toLocaleLowerCase('ru');
-  const visibleRooms = (catalog?.rooms ?? []).filter(
-    (item) =>
-      item.id === room ||
-      [item.title, item.business_center?.name].some((name) =>
-        name?.toLocaleLowerCase('ru').includes(roomQuery),
-      ),
-  );
   const input = () => ({
     ...(party === 'guest' && !booking ? { guest } : {}),
     room_id: Number(room),
@@ -243,18 +337,6 @@ export function BookingEditor({
       )}
       {(!wizard || step === 0) && (
         <>
-          {wizard && (
-            <label className="block text-sm">
-              Поиск помещения
-              <input
-                className="input mt-1"
-                type="search"
-                value={roomSearch}
-                placeholder="Название помещения или бизнес-центра"
-                onChange={(e) => setRoomSearch(e.target.value)}
-              />
-            </label>
-          )}
           <label className="block text-sm">
             Помещение
             <select
@@ -264,9 +346,9 @@ export function BookingEditor({
               onChange={(e) => setRoom(Number(e.target.value))}
             >
               <option value="0">Выберите помещение</option>
-              {visibleRooms.map((r) => (
+              {catalog?.rooms.map((r) => (
                 <option key={r.id} value={r.id}>
-                  {r.title} · {r.business_center?.name} · {r.config.price_label}
+                  {r.title} · {r.business_center?.name}
                 </option>
               ))}
             </select>
@@ -274,68 +356,80 @@ export function BookingEditor({
           <fieldset className="space-y-2">
             <legend className="text-sm mb-2">Дата и время · Москва</legend>
             {segments.map((segment, i) => (
-              <div
-                key={i}
-                className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] gap-2"
-              >
-                <input
-                  aria-label="Дата"
-                  type="date"
-                  required
-                  className="input min-w-0 col-span-3 sm:col-span-1"
-                  value={segment.date}
-                  onChange={(e) =>
-                    setSegments((s) =>
-                      s.map((v, j) =>
-                        j === i ? { ...v, date: e.target.value } : v,
-                      ),
-                    )
-                  }
-                />
-                <input
-                  aria-label="Начало"
-                  type="time"
-                  required
-                  step={1800}
-                  className="input min-w-0"
-                  value={clock(segment.start_minute)}
-                  onChange={(e) =>
-                    setSegments((s) =>
-                      s.map((v, j) =>
-                        j === i
-                          ? { ...v, start_minute: minutes(e.target.value) }
-                          : v,
-                      ),
-                    )
-                  }
-                />
-                <input
-                  aria-label="Окончание"
-                  type="time"
-                  required
-                  step={1800}
-                  className="input min-w-0"
-                  value={clock(segment.end_minute)}
-                  onChange={(e) =>
-                    setSegments((s) =>
-                      s.map((v, j) =>
-                        j === i
-                          ? { ...v, end_minute: minutes(e.target.value) }
-                          : v,
-                      ),
-                    )
-                  }
-                />
-                <button
-                  type="button"
-                  aria-label="Удалить интервал"
-                  disabled={segments.length < 2}
-                  onClick={() =>
-                    setSegments((s) => s.filter((_, j) => j !== i))
-                  }
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+              <div key={i} className="space-y-2">
+                <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] gap-2">
+                  <input
+                    aria-label="Дата"
+                    type="date"
+                    required
+                    className="input min-w-0 col-span-3 sm:col-span-1"
+                    value={segment.date}
+                    onChange={(e) =>
+                      setSegments((s) =>
+                        s.map((v, j) =>
+                          j === i ? { ...v, date: e.target.value } : v,
+                        ),
+                      )
+                    }
+                  />
+                  <input
+                    aria-label="Начало"
+                    type="time"
+                    required
+                    step={1800}
+                    className="input min-w-0"
+                    value={clock(segment.start_minute)}
+                    onChange={(e) =>
+                      setSegments((s) =>
+                        s.map((v, j) =>
+                          j === i
+                            ? { ...v, start_minute: minutes(e.target.value) }
+                            : v,
+                        ),
+                      )
+                    }
+                  />
+                  <input
+                    aria-label="Окончание"
+                    type="time"
+                    required
+                    step={1800}
+                    className="input min-w-0"
+                    value={clock(segment.end_minute)}
+                    onChange={(e) =>
+                      setSegments((s) =>
+                        s.map((v, j) =>
+                          j === i
+                            ? { ...v, end_minute: minutes(e.target.value) }
+                            : v,
+                        ),
+                      )
+                    }
+                  />
+                  <button
+                    type="button"
+                    aria-label="Удалить интервал"
+                    disabled={segments.length < 2}
+                    onClick={() =>
+                      setSegments((s) => s.filter((_, j) => j !== i))
+                    }
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+                {wizard && !!room && segment.date && (
+                  <BookingTimeSlots
+                    key={room + ':' + segment.date}
+                    room={room}
+                    segment={segment}
+                    onSelect={(next) => {
+                      setSegments((items) =>
+                        items.map((item, index) => (index === i ? next : item)),
+                      );
+                      setQuote(null);
+                    }}
+                  />
+                )}
               </div>
             ))}
             <button
@@ -351,31 +445,48 @@ export function BookingEditor({
       )}
       {wizard && step === 1 && (
         <>
-          {!booking && !block && (
-            <label className="block text-sm">
-              Заказчик
-              <select
-                className="input mt-1"
-                value={party}
-                onChange={(e) => {
-                  setParty(e.target.value);
-                  setProfile('');
-                  setHours(0);
-                }}
-              >
-                <option value="resident">Резидент</option>
-                <option value="guest">Гость</option>
-              </select>
-            </label>
-          )}
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={party === 'guest'}
+              onChange={(event) => {
+                setParty(event.target.checked ? 'guest' : 'resident');
+                setProfile('');
+                setHours(0);
+                if (event.target.checked && method === 'balance')
+                  setMethod('cash');
+              }}
+            />
+            Не является резидентом
+          </label>
           {!booking && !block && party === 'guest' && (
             <div className="space-y-2">
+              <label className="block text-sm">
+                Тип заказчика
+                <select
+                  className="input mt-1"
+                  value={guest.type}
+                  onChange={(e) =>
+                    setGuest((current) => ({
+                      ...current,
+                      type: e.target.value,
+                    }))
+                  }
+                >
+                  <option value="individual">Физическое лицо</option>
+                  <option value="ip">ИП</option>
+                  <option value="ooo">ООО</option>
+                </select>
+              </label>
               {(['name', 'phone', 'email'] as const).map((field) => (
                 <label key={field} className="block text-sm">
                   {
-                    { name: 'ФИО гостя', phone: 'Телефон', email: 'Email' }[
-                      field
-                    ]
+                    {
+                      name:
+                        guest.type === 'ooo' ? 'Название ООО' : 'ФИО заказчика',
+                      phone: 'Телефон',
+                      email: 'Email',
+                    }[field]
                   }
                   <input
                     className="input mt-1"
@@ -395,7 +506,7 @@ export function BookingEditor({
               <input
                 aria-label="Поиск резидента"
                 className="input"
-                placeholder="Найти по имени или названию профиля"
+                placeholder="ФИО арендатора или название компании"
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
@@ -404,7 +515,7 @@ export function BookingEditor({
               />
               {resolvedSearch === search && profiles.length === 0 && (
                 <p role="status" className="text-sm">
-                  Резиденты не найдены.
+                  Арендаторы не найдены.
                 </p>
               )}
               <select
@@ -417,7 +528,7 @@ export function BookingEditor({
               >
                 <option value="">
                   {resolvedSearch === search
-                    ? 'Выберите заказчика'
+                    ? 'Выберите арендатора'
                     : 'Поиск резидентов…'}
                 </option>
                 {(resolvedSearch === search ? profiles : []).map((p) => (
@@ -440,24 +551,28 @@ export function BookingEditor({
                 value={method}
                 onChange={(e) => setMethod(e.target.value)}
               >
-                {Object.entries(paymentLabels).map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
+                {Object.entries(paymentLabels)
+                  .filter(([key]) => party !== 'guest' || key !== 'balance')
+                  .map(([key, label]) => (
+                    <option key={key} value={key}>
+                      {label}
+                    </option>
+                  ))}
               </select>
             </label>
-            <label className="text-sm">
-              Списать резидентские часы, мин
-              <input
-                type="number"
-                min="0"
-                step="30"
-                className="input mt-1"
-                value={hours}
-                onChange={(e) => setHours(Number(e.target.value))}
-              />
-            </label>
+            {party !== 'guest' && (
+              <label className="text-sm">
+                Списать резидентские часы, мин
+                <input
+                  type="number"
+                  min="0"
+                  step="30"
+                  className="input mt-1"
+                  value={hours}
+                  onChange={(e) => setHours(Number(e.target.value))}
+                />
+              </label>
+            )}
           </div>
           {!!catalog?.services.length && (
             <fieldset>
@@ -516,7 +631,10 @@ export function BookingEditor({
         </label>
       )}
       {!block && (!wizard || step === 2) && (
-        <div className="flex justify-between items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          {wizard && party === 'guest' && (
+            <span className="text-sm">Тариф для нерезидента</span>
+          )}
           <button
             type="button"
             className="btn btn-secondary"

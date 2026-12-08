@@ -1221,6 +1221,7 @@ function Booking({
   const [payer, setPayer] = useState<BookingPayer>();
   const [rulesAccepted, setRulesAccepted] = useState(false);
   const [contactName, setContactName] = useState('');
+  const defaultsOffice = useRef<string | undefined>(undefined);
   const [comment, setComment] = useState('');
   const [slots, setSlots] = useState<KioskSlot[]>([]);
   const [slotRefreshFailed, setSlotRefreshFailed] = useState(false);
@@ -1301,6 +1302,15 @@ function Booking({
       const nextContext = await kioskApi.context(session.token, officeId, date);
       if (!active) return;
       setContext(nextContext);
+      if (defaultsOffice.current !== officeId && nextContext.bookingDefaults) {
+        defaultsOffice.current = officeId;
+        const defaults = nextContext.bookingDefaults;
+        setPayer(
+          (current) => current ?? (needsPayer ? defaults.payer : undefined),
+        );
+        setContactName((current) => current || defaults.contactName || '');
+        setEmail((current) => current || defaults.email || '');
+      }
       if (nextContext.rooms.some((room) => room.id === status.room.id)) {
         const result = await kioskApi.slots(
           session.token,
@@ -1325,7 +1335,15 @@ function Booking({
     return () => {
       active = false;
     };
-  }, [session.token, officeId, status.room.id, date, availabilityKey, onExit]);
+  }, [
+    session.token,
+    officeId,
+    status.room.id,
+    date,
+    availabilityKey,
+    needsPayer,
+    onExit,
+  ]);
   const loaded = loadedKey === availabilityKey;
   const room = loaded
     ? context?.rooms.find((r) => r.id === status.room.id)
@@ -1394,6 +1412,8 @@ function Booking({
       : 0;
   const needsEmail = context?.bookingContact?.hasEmail === false;
   const needsName = context?.bookingContact?.hasName === false;
+  const payerName = payer && payer.type !== 'ooo' ? payer.name : undefined;
+  const showContactName = needsName && (!needsPayer || payer?.type === 'ooo');
   const draft: BookingDraft = {
     officeId,
     roomId: status.room.id,
@@ -1404,17 +1424,32 @@ function Booking({
     paymentMethod,
     comment,
     email: needsEmail ? email.trim() || undefined : undefined,
-    contactName: needsName ? contactName.trim() || undefined : undefined,
+    contactName: needsName
+      ? (payerName ?? contactName).trim() || undefined
+      : undefined,
   };
   const key = JSON.stringify(draft);
+  const quoteKey = JSON.stringify({
+    officeId,
+    roomId: status.room.id,
+    date,
+    startMinute: start,
+    endMinute: end,
+    writeoffMinutes,
+    paymentMethod,
+    comment: '',
+  } satisfies BookingDraft);
+  const [quoteAttempt, setQuoteAttempt] = useState(0);
+  const [quoteError, setQuoteError] = useState<{
+    key: string;
+    message: string;
+  }>();
   const currentSubmissionError = retry
     ? 'Статус бронирования пока неизвестен. Проверьте его повторно.'
     : submissionError?.key === key
       ? submissionError.message
       : '';
-  const currentKey = useRef(key);
-  currentKey.current = key;
-  const currentQuote = quote?.key === key ? quote.value : null;
+  const currentQuote = quote?.key === quoteKey ? quote.value : null;
   const [hour, minute] = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Europe/Moscow',
     hour: '2-digit',
@@ -1483,7 +1518,50 @@ function Booking({
     (!needsEmail || validBookingEmail(email));
   const readyForPayment =
     valid && (!needsPayer || !!payer) && validBookingPayer(payer);
-  const canSubmit = readyForPayment && (!currentQuote || rulesAccepted);
+  const canSubmit = readyForPayment && !!currentQuote && rulesAccepted;
+  useEffect(() => {
+    if (bookingStep !== 'payment' || !readyForPayment || retry || busy) return;
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      try {
+        const value = await kioskApi.quote(
+          session.token,
+          JSON.parse(quoteKey) as BookingDraft,
+        );
+        if (!active) return;
+        setQuoteError(undefined);
+        setQuote({ key: quoteKey, value });
+      } catch (error) {
+        if (!active) return;
+        if (getErrorStatus(error) === 401) {
+          onExit();
+        } else if (
+          error instanceof ApiError &&
+          error.code === 'payment_unavailable'
+        ) {
+          setContext(
+            (value) => value && { ...value, onlinePayment: 'unavailable' },
+          );
+        } else {
+          setQuoteError({ key: quoteKey, message: getErrorMessage(error) });
+        }
+      }
+    }, 250);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [
+    bookingStep,
+    readyForPayment,
+    retry,
+    busy,
+    session.token,
+    quoteKey,
+    quoteAttempt,
+    onExit,
+  ]);
+
   async function submit() {
     if ((!canSubmit && !retry) || working.current) return;
     let command = retry;
@@ -1506,11 +1584,7 @@ function Booking({
           ).join(''),
         };
       }
-      if (!command) {
-        const value = await kioskApi.quote(session.token, draft);
-        if (alive.current && currentKey.current === submittedKey)
-          setQuote({ value, key: submittedKey });
-      } else {
+      if (command) {
         const result = await kioskApi.create(
           session.token,
           command.draft,
@@ -1555,7 +1629,10 @@ function Booking({
               message: getErrorMessage(e),
             });
           }
-          if (status === 409 || code === 'slot_in_past') setQuote(null);
+          if (status === 409 || code === 'slot_in_past') {
+            setQuote(null);
+            setQuoteAttempt((attempt) => attempt + 1);
+          }
           if (code === 'slot_conflict' || code === 'slot_in_past') {
             await refreshSlots.current?.();
           }
@@ -1619,7 +1696,14 @@ function Booking({
                         .join(' · '),
                     }))}
                     value={officeId}
-                    onChange={setOfficeId}
+                    onChange={(next) => {
+                      if (next === officeId) return;
+                      defaultsOffice.current = undefined;
+                      setPayer(undefined);
+                      setContactName('');
+                      setEmail('');
+                      setOfficeId(next);
+                    }}
                     disabled={busy || !!retry}
                   />
                 )}
@@ -1883,10 +1967,20 @@ function Booking({
                       />
                     </div>
                   )}
-                  {needsName && (
+                  {needsPayer && (
+                    <BookingPayerFields
+                      kiosk
+                      payer={payer}
+                      onChange={setPayer}
+                      disabled={busy || !!retry}
+                    />
+                  )}
+                  {showContactName && (
                     <div className="text-sm">
                       <label htmlFor="kiosk-contact-name">
-                        Имя для бронирования
+                        {payer?.type === 'ooo'
+                          ? 'ФИО контактного лица'
+                          : 'Имя для бронирования'}
                       </label>
                       <span
                         id="kiosk-contact-name-hint"
@@ -1905,14 +1999,6 @@ function Booking({
                         onChange={(e) => setContactName(e.target.value)}
                       />
                     </div>
-                  )}
-                  {needsPayer && (
-                    <BookingPayerFields
-                      kiosk
-                      payer={payer}
-                      onChange={setPayer}
-                      disabled={busy || !!retry}
-                    />
                   )}
                   <label>
                     Комментарий
@@ -1959,7 +2045,8 @@ function Booking({
                       />
                       {paymentMethod === 'invoice' && (
                         <p className="kiosk-muted">
-                          Счёт будет оформлен на заказчика бронирования.
+                          Счёт будет оформлен на заказчика. Время закрепляется
+                          после подтверждения оплаты, если оно ещё свободно.
                         </p>
                       )}
                       {!qrPaymentAvailable && (
@@ -1969,6 +2056,26 @@ function Booking({
                       )}
                     </div>
                   )}
+                  {!currentQuote &&
+                    readyForPayment &&
+                    !retry &&
+                    (quoteError?.key === quoteKey ? (
+                      <div className="kiosk-error" role="alert">
+                        {quoteError.message}
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={() => {
+                            setQuoteError(undefined);
+                            setQuoteAttempt((attempt) => attempt + 1);
+                          }}
+                        >
+                          Повторить
+                        </button>
+                      </div>
+                    ) : (
+                      <p role="status">Рассчитываем стоимость…</p>
+                    ))}
                   {currentQuote && (
                     <div className="kiosk-quote" role="status">
                       <dl>
@@ -2037,7 +2144,7 @@ function Booking({
                                 currentQuote.total_amount_minor > 0
                               ? 'Оформить счёт'
                               : 'Подтвердить бронирование'
-                          : 'Рассчитать стоимость'}
+                          : 'Подтвердить бронирование'}
                   </button>
                 </>
               )}
@@ -2057,9 +2164,11 @@ function Booking({
 function Payment({
   payment,
   onExit,
+  onSuccess,
 }: {
   payment: KioskPayment;
   onExit: () => void;
+  onSuccess: (receipt: BookingReceipt) => void;
 }) {
   const [status, setStatus] = useState<KioskPaymentStatus | null>(null);
   const [connectionError, setConnectionError] = useState(false);
@@ -2070,6 +2179,14 @@ function Payment({
       try {
         const next = await kioskApi.paymentStatus(payment);
         if (!active) return;
+        if (next.state === 'paid') {
+          onSuccess({
+            statusLabel: next.statusLabel,
+            bookingNumber: payment.bookingNumber,
+            invoicePaymentDue: false,
+          });
+          return;
+        }
         setStatus(next);
         setConnectionError(false);
         if (next.state !== 'pending') return;
@@ -2083,7 +2200,7 @@ function Payment({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [payment]);
+  }, [payment, onSuccess]);
   const pending = !status || status.state === 'pending';
   const checkout =
     pending && status?.confirmationUrl?.startsWith('https://')
@@ -2126,21 +2243,11 @@ function Payment({
       </button>
       {pending ? (
         <QrCode size={30} aria-hidden="true" />
-      ) : status.state === 'paid' ? (
-        <CheckCircle2
-          className="kiosk-payment-success"
-          size={36}
-          aria-hidden="true"
-        />
       ) : (
         <CircleAlert size={36} aria-hidden="true" />
       )}
       <h1 tabIndex={-1}>
-        {pending
-          ? 'Оплата по QR-коду'
-          : status.state === 'paid'
-            ? 'Оплата получена'
-            : 'Платёж не состоялся'}
+        {pending ? 'Оплата по QR-коду' : 'Платёж не состоялся'}
       </h1>
       {payment.bookingNumber && (
         <p className="kiosk-booking-reference">Бронь {payment.bookingNumber}</p>
@@ -2364,6 +2471,21 @@ export default function KioskPage() {
     setScreen('status');
     setFormKey((n) => n + 1);
   }, []);
+  const completeBooking = useCallback(
+    (result: BookingReceipt) => {
+      finish();
+      setReceipt(result);
+    },
+    [finish],
+  );
+  const openPayment = (value: KioskPayment) => {
+    deadline.current = Date.now() + 3 * IDLE_MS;
+    setRemaining(180);
+    setSession(null);
+    setPayment(value);
+    setScreen('payment');
+    if (historyRoute) router.replace('/kiosk');
+  };
   useEffect(() => {
     if (historyRoute && !session) router.replace('/kiosk');
   }, [historyRoute, session, router]);
@@ -2393,9 +2515,10 @@ export default function KioskPage() {
           : bookControl.current
         : null;
     const target =
-      returnControl && !returnControl.disabled
+      kioskRoot.current?.querySelector<HTMLElement>('.kiosk-receipt') ??
+      (returnControl && !returnControl.disabled
         ? returnControl
-        : kioskRoot.current?.querySelector<HTMLElement>('h1');
+        : kioskRoot.current?.querySelector<HTMLElement>('h1'));
     target?.focus({ preventScroll: true });
   }, [screen, settingUp]);
   useEffect(() => {
@@ -2690,36 +2813,37 @@ export default function KioskPage() {
         </div>
       </header>
       <div className="kiosk-content">
+        {screen === 'status' && receipt && (
+          <div className="kiosk-receipt" role="status" tabIndex={-1}>
+            <CheckCircle2 size={30} />
+            <div>
+              <strong>
+                {receipt.invoicePaymentDue
+                  ? 'Заявка принята'
+                  : 'Бронирование создано'}{' '}
+                · {receipt.statusLabel}
+              </strong>
+              {receipt.bookingNumber && (
+                <p className="kiosk-booking-reference">
+                  {receipt.invoicePaymentDue ? 'Заявка' : 'Бронь'}{' '}
+                  {receipt.bookingNumber}
+                </p>
+              )}
+              {receipt.invoicePaymentDue && (
+                <p>
+                  Назовите номер заявки администратору бизнес-центра. Время
+                  закрепляется после подтверждения оплаты, если оно ещё
+                  свободно.
+                </p>
+              )}
+              <p>Вы вышли из аккаунта.</p>
+            </div>
+          </div>
+        )}
         {screen === 'status' && dashboardLoading ? (
           <KioskDashboardLoading />
         ) : (
           <>
-            {receipt && (
-              <div className="kiosk-receipt" role="status">
-                <CheckCircle2 size={30} />
-                <div>
-                  <strong>
-                    {receipt.invoicePaymentDue
-                      ? 'Заявка принята'
-                      : 'Бронирование создано'}{' '}
-                    · {receipt.statusLabel}
-                  </strong>
-                  {receipt.bookingNumber && (
-                    <p className="kiosk-booking-reference">
-                      {receipt.invoicePaymentDue ? 'Заявка' : 'Бронь'}{' '}
-                      {receipt.bookingNumber}
-                    </p>
-                  )}
-                  {receipt.invoicePaymentDue && (
-                    <p>
-                      По вопросам оплаты счёта назовите номер заявки
-                      администратору бизнес-центра.
-                    </p>
-                  )}
-                  <p>Вы вышли из аккаунта.</p>
-                </div>
-              </div>
-            )}
             {error && (screen === 'status' || screen === 'booking') && (
               <div className="kiosk-error" role="alert">
                 <WifiOff size={20} />
@@ -2996,17 +3120,8 @@ export default function KioskPage() {
                 connected={connected && status.date === today}
                 onExit={finish}
                 onHistory={() => router.push('/kiosk/history')}
-                onPayment={(value) => {
-                  deadline.current = Date.now() + 3 * IDLE_MS;
-                  setRemaining(180);
-                  setSession(null);
-                  setPayment(value);
-                  setScreen('payment');
-                }}
-                onSuccess={(result) => {
-                  finish();
-                  setReceipt(result);
-                }}
+                onPayment={openPayment}
+                onSuccess={completeBooking}
               />
             )}
             {screen === 'history' && session && (
@@ -3014,11 +3129,16 @@ export default function KioskPage() {
                 session={session}
                 onBack={() => router.replace('/kiosk')}
                 onExit={finish}
+                onPayment={openPayment}
                 hoursLabel={hoursLabel}
               />
             )}
             {screen === 'payment' && payment && (
-              <Payment payment={payment} onExit={finish} />
+              <Payment
+                payment={payment}
+                onExit={finish}
+                onSuccess={completeBooking}
+              />
             )}
             {screen !== 'status' && screen !== 'payment' && remaining <= 15 && (
               <div className="kiosk-idle">

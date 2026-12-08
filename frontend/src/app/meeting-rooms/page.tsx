@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookingPayerFields,
@@ -8,6 +9,7 @@ import { BookingRules } from '@/components/BookingRules';
 import { ProtectedLayout } from '@/components/ProtectedLayout';
 import { useAuth } from '@/lib/auth';
 import { getErrorMessage, getErrorStatus } from '@/lib/api';
+import { canManageBookings } from '@/lib/permissions';
 import {
   BookingContext,
   BookingDraft,
@@ -23,6 +25,20 @@ const timeLabel = (n: number) =>
     .toString()
     .padStart(2, '0')}:${(n % 60).toString().padStart(2, '0')}`;
 export default function MeetingRoomsPage() {
+  const { user } = useAuth();
+  if (canManageBookings(user)) return <MeetingRoomsForm />;
+
+  return (
+    <ProtectedLayout>
+      <h1 className="text-2xl font-semibold">Бронирование переговорной</h1>
+      <p className="mt-3 text-[var(--muted)]" role="status">
+        Скоро станет доступно.
+      </p>
+    </ProtectedLayout>
+  );
+}
+
+function MeetingRoomsForm() {
   const { user } = useAuth();
   const offices = useMemo(() => user?.offices || [], [user?.offices]);
   const [officeId, setOfficeId] = useState('');
@@ -236,7 +252,7 @@ export default function MeetingRoomsPage() {
     }
   }
   return (
-    <ProtectedLayout anyPermissions={['passes.view_own', 'requests.create']}>
+    <ProtectedLayout>
       <div className="space-y-5">
         <h1 className="text-2xl font-semibold">Переговорные</h1>
         <p className="text-sm text-[var(--muted)]">
@@ -312,9 +328,14 @@ export default function MeetingRoomsPage() {
           </p>
         )}
         {!contextLoading && offices.length === 0 && (
-          <p className="card p-5 text-[var(--muted)]">
-            Для бронирования нужен назначенный офис.
-          </p>
+          <div className="card p-5 space-y-3">
+            <p className="text-[var(--muted)]">
+              Для бронирования от своего имени нужен назначенный офис.
+            </p>
+            <Link href="/admin/booking-requests" className="btn btn-secondary">
+              Открыть управление бронированиями
+            </Link>
+          </div>
         )}
         {context && context.rooms.length === 0 && (
           <p className="card p-5">Доступных переговорных для офиса пока нет.</p>

@@ -1,5 +1,13 @@
 'use client';
-import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  FormEvent,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import { useSearchParams } from 'next/navigation';
 import { ProtectedLayout } from '@/components/ProtectedLayout';
 import {
   ArrowLeft,
@@ -79,7 +87,22 @@ function ticketOffice(ticket: TenantTicket) {
   };
 }
 export default function RequestsPage() {
+  return (
+    <Suspense
+      fallback={
+        <ProtectedLayout>
+          <p role="status">Загрузка…</p>
+        </ProtectedLayout>
+      }
+    >
+      <Requests />
+    </Suspense>
+  );
+}
+
+function Requests() {
   const { user } = useAuth();
+  const searchParams = useSearchParams();
   const config = useConfig();
   const enabled = canUseTenantServiceRequests(user, config);
   const [tickets, setTickets] = useState<TenantTicket[]>([]);
@@ -89,7 +112,7 @@ export default function RequestsPage() {
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
   const [reply, setReply] = useState('');
-  const [creator, setCreator] = useState(false);
+  const [creator, setCreator] = useState(() => searchParams.get('new') === '1');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);

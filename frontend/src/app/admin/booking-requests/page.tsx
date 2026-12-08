@@ -240,8 +240,8 @@ export default function BookingRequestsPage() {
       setDetail(next);
       setHoursHistory(null);
       setInvoiceParty({
-        profile_type: 'individual',
-        legal_form: null,
+        profile_type: next.booking.profile_type ?? 'individual',
+        legal_form: next.booking.legal_form ?? null,
         values: {},
         email: '',
       });

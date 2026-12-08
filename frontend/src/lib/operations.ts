@@ -94,6 +94,8 @@ export type TicketDetail = {
   }>;
 };
 export type Booking = {
+  profile_type?: 'individual' | 'company';
+  legal_form?: 'ooo' | 'ip' | null;
   id: number;
   source?: string;
   number: string;

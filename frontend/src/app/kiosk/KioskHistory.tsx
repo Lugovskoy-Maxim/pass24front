@@ -1,11 +1,12 @@
 import { ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { getErrorMessage, getErrorStatus } from '@/lib/api';
 import {
   kioskApi,
   kioskTime,
   type KioskHistoryItem,
+  type KioskPayment,
   type KioskSession,
 } from '@/lib/kiosk';
 import { officeMoney } from '@/lib/office-services';
@@ -21,11 +22,13 @@ export function KioskHistory({
   session,
   onBack,
   onExit,
+  onPayment,
   hoursLabel,
 }: {
   session: KioskSession;
   onBack: () => void;
   onExit: () => void;
+  onPayment: (payment: KioskPayment) => void;
   hoursLabel: (minutes: number) => string;
 }) {
   const [page, setPage] = useState(1);
@@ -36,6 +39,34 @@ export function KioskHistory({
     total: number;
   } | null>(null);
   const [error, setError] = useState('');
+  const [resuming, setResuming] = useState<number>();
+  const [resumeError, setResumeError] = useState('');
+  const active = useRef(false);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
+
+  async function resumePayment(id: number) {
+    setResuming(id);
+    setResumeError('');
+    try {
+      const payment = await kioskApi.resumePayment(session.token, id);
+      if (active.current) onPayment(payment);
+    } catch (error) {
+      if (!active.current) return;
+      if (getErrorStatus(error) === 401) onExit();
+      else {
+        setResumeError(getErrorMessage(error));
+        if ([404, 409].includes(getErrorStatus(error) ?? 0))
+          setAttempt((value) => value + 1);
+      }
+    } finally {
+      if (active.current) setResuming(undefined);
+    }
+  }
   const requestKey = JSON.stringify([session.token, page, attempt]);
   const loading = !error && result?.requestKey !== requestKey;
   useEffect(() => {
@@ -61,6 +92,11 @@ export function KioskHistory({
         <ArrowLeft size={20} aria-hidden="true" /> Назад к бронированию
       </button>
       <h1 tabIndex={-1}>История аренды</h1>
+      {resumeError && (
+        <p className="kiosk-error" role="alert">
+          {resumeError}
+        </p>
+      )}
       {error ? (
         <div className="kiosk-error" role="alert">
           <p>{error}</p>
@@ -145,6 +181,18 @@ export function KioskHistory({
                 )}
                 {item.amountMinor === 0 && !item.hoursDebitedMinutes && (
                   <p>Без оплаты</p>
+                )}
+                {item.canResumePayment && (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={resuming !== undefined}
+                    onClick={() => void resumePayment(item.id)}
+                  >
+                    {resuming === item.id
+                      ? 'Открываем оплату…'
+                      : 'Продолжить оплату'}
+                  </button>
                 )}
               </li>
             );

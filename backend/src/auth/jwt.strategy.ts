@@ -37,6 +37,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         request.method === 'GET' &&
         (path === '/api/office-services/bookings/context' ||
           path === '/api/office-services/bookings/history' ||
+          /^\/api\/office-services\/bookings\/[1-9]\d*\/resume-payment$/.test(
+            path,
+          ) ||
           path ===
             `/api/office-services/bookings/rooms/${payload.kioskRoomId}/slots`);
       const bookingWrite =

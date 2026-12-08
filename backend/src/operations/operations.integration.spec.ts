@@ -1461,11 +1461,15 @@ describe('Operations with real replica-set transactions', () => {
         profile_id: null,
         snapshot_id: null,
         writeoff_min: 0,
-        guest: { name: 'Гость', phone: '+79990001122' },
+        guest: { type: 'ooo', name: 'Гость', phone: '+79990001122' },
       },
       'admin-guest',
     );
     expect(a.booking.guest).toBe(true);
+    expect(a.booking).toMatchObject({
+      profile_type: 'company',
+      legal_form: 'ooo',
+    });
     expect(a.booking.owner_subject).toBeNull();
     const party = await store
       .canonical('guest_parties')
@@ -1852,79 +1856,133 @@ describe('Operations with real replica-set transactions', () => {
     });
   });
 
-  it('keeps kiosk cash requests non-blocking until an admin records payment', async () => {
-    const first = await bookings.create(
-      resident,
-      { ...input, booking_rules_accepted: true },
-      'thin-kiosk-cash-first',
-      undefined,
-      'kiosk',
-    );
-    expect((await bookings.detail(resident, first.booking.id)).history).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          action: 'booking.created',
-          details: expect.objectContaining({ booking_rules_accepted: true }),
-        }),
-      ]),
-    );
-    const second = await bookings.create(
-      resident,
-      input,
-      'thin-kiosk-cash-second',
-      undefined,
-      'kiosk',
-    );
-    const { date, start_minute } = input.segments[0];
-    const slot = async () =>
-      (await bookings.availability(input.room_id, date)).slots.find(
-        (item) => item.start_minute === start_minute,
-      );
-    await expect(slot()).resolves.toMatchObject({ state: 'free' });
-    expect(
-      await store.collection('hours_ledger').countDocuments({
-        booking_id: { $in: [first.booking.id, second.booking.id] },
+  it('reuses kiosk booking details only for the matching resident and profile', async () => {
+    const values = { individual: { birthDate: '1990-05-01' } };
+    await store.canonical('snapshots').insertOne({
+      snapshotId: 'snp_kiosk_defaults',
+      partyType: 'resident_profile',
+      partyId: 'prf_test',
+      payloadEnc: encryptJson(secret, {
+        values,
+        billingName: 'Иван Иванов',
+        contacts: { displayName: 'Иван Иванов', email: 'kiosk@example.com' },
       }),
-    ).toBe(0);
-    await bookings.action(
-      admin,
-      first.booking.id,
-      'mark-paid',
-      { revision: first.booking.revision },
-      'thin-kiosk-cash-paid',
-    );
-    await expect(slot()).resolves.toMatchObject({ state: 'paid' });
-    expect(first.booking).toMatchObject({
-      writeoff_min: 30,
-      total_amount_minor: 100000,
+    });
+    await store.collection('bookings').insertOne({
+      id: 100,
+      source: 'kiosk',
+      owner_subject: resident.subject,
+      profile_id: 'prf_test',
+      pass_party_type: 'resident_profile',
+      pass_party_id: 'prf_test',
+      pass_snapshot_id: 'snp_kiosk_defaults',
+      profile_type: 'individual',
+      declared_booking_payer: true,
     });
     await expect(
-      store.collection('payments').findOne({ booking_id: first.booking.id }),
-    ).resolves.toMatchObject({
-      amount_minor: 100000,
-      payment_method: 'cash',
-      status: 'paid',
+      identity.kioskBookingDefaults(resident, 'prf_test'),
+    ).resolves.toEqual({
+      payer: { type: 'individual', name: 'Иван Иванов', values },
+      contactName: 'Иван Иванов',
+      email: 'kiosk@example.com',
     });
-    expect(
-      await store
-        .collection('hours_ledger')
-        .countDocuments({ booking_id: first.booking.id }),
-    ).toBe(1);
     await expect(
-      bookings.action(
-        admin,
-        second.booking.id,
-        'mark-paid',
-        { revision: second.booking.revision },
-        'thin-kiosk-cash-conflict',
+      identity.kioskBookingDefaults(resident, 'prf_other'),
+    ).resolves.toBeNull();
+    await expect(
+      identity.kioskBookingDefaults(
+        { ...resident, subject: 'sub_other' },
+        'prf_test',
       ),
-    ).rejects.toMatchObject({ status: 409 });
-    expect(
-      await store
-        .collection('payments')
-        .countDocuments({ booking_id: second.booking.id }),
-    ).toBe(0);
+    ).resolves.toBeNull();
   });
+
+  it.each(['cash', 'invoice'])(
+    'keeps kiosk %s requests non-blocking until an admin records payment',
+    async (method) => {
+      if (method === 'invoice')
+        await store
+          .canonical('profiles')
+          .updateOne(
+            { profileId: input.profile_id },
+            { $set: { privateDataComplete: true } },
+          );
+      const request = { ...input, payment_method: method };
+      const first = await bookings.create(
+        resident,
+        { ...request, booking_rules_accepted: true },
+        'thin-kiosk-cash-first',
+        undefined,
+        'kiosk',
+      );
+      expect(
+        (await bookings.detail(resident, first.booking.id)).history,
+      ).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            action: 'booking.created',
+            details: expect.objectContaining({ booking_rules_accepted: true }),
+          }),
+        ]),
+      );
+      const second = await bookings.create(
+        resident,
+        request,
+        'thin-kiosk-cash-second',
+        undefined,
+        'kiosk',
+      );
+      const { date, start_minute } = input.segments[0];
+      const slot = async () =>
+        (await bookings.availability(input.room_id, date)).slots.find(
+          (item) => item.start_minute === start_minute,
+        );
+      await expect(slot()).resolves.toMatchObject({ state: 'free' });
+      expect(
+        await store.collection('hours_ledger').countDocuments({
+          booking_id: { $in: [first.booking.id, second.booking.id] },
+        }),
+      ).toBe(0);
+      await bookings.action(
+        admin,
+        first.booking.id,
+        'mark-paid',
+        { revision: first.booking.revision },
+        'thin-kiosk-cash-paid',
+      );
+      await expect(slot()).resolves.toMatchObject({ state: 'paid' });
+      expect(first.booking).toMatchObject({
+        writeoff_min: 30,
+        total_amount_minor: 100000,
+      });
+      await expect(
+        store.collection('payments').findOne({ booking_id: first.booking.id }),
+      ).resolves.toMatchObject({
+        amount_minor: 100000,
+        payment_method: method,
+        status: 'paid',
+      });
+      expect(
+        await store
+          .collection('hours_ledger')
+          .countDocuments({ booking_id: first.booking.id }),
+      ).toBe(1);
+      await expect(
+        bookings.action(
+          admin,
+          second.booking.id,
+          'mark-paid',
+          { revision: second.booking.revision },
+          'thin-kiosk-cash-conflict',
+        ),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(
+        await store
+          .collection('payments')
+          .countDocuments({ booking_id: second.booking.id }),
+      ).toBe(0);
+    },
+  );
 
   it('automatically cancels expired unpaid kiosk cash requests exactly once', async () => {
     const expired = await bookings.create(
@@ -2140,6 +2198,22 @@ describe('Operations with real replica-set transactions', () => {
       publicCalendar.slots.find((slot) => slot.start_minute === start_minute),
     ).not.toHaveProperty('booking_id');
     const token = created.payment.payment_token;
+    await expect(
+      bookings.resumeKioskPayment(resident, input.room_id, id),
+    ).resolves.toMatchObject({ bookingId: id, token });
+    await expect(
+      bookings.resumeKioskPayment(
+        { ...resident, subject: 'sub_other' },
+        input.room_id,
+        id,
+      ),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      bookings.resumeKioskPayment(resident, input.room_id + 1, id),
+    ).rejects.toMatchObject({ status: 404 });
+    const history = await bookings.residentHistory(resident, 1, input.room_id);
+    expect(history.items[0]).toMatchObject({ id, canResumePayment: true });
+    expect(history.items[0]).not.toHaveProperty('payment_token');
     const url = 'https://yookassa.ru/checkout/test';
     const gateway = jest.spyOn(payments as any, 'gateway').mockResolvedValue({
       id: 'kiosk-provider-payment',

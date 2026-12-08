@@ -217,23 +217,24 @@ export function normalizeSegments(raw: unknown, step = 30): Segment[] {
   });
   return segments;
 }
-export function isPendingKioskCash(row: any): boolean {
+export function isUnpaidKioskRequest(row: any): boolean {
   return (
     row.source === 'kiosk' &&
-    row.payment_method === 'cash' &&
+    (row.payment_method === 'cash' || row.payment_method === 'invoice') &&
     row.status === 'awaiting_payment' &&
+    row.paid_at == null &&
     row.payment_status !== 'paid'
   );
 }
 export function isExpiredKioskCash(row: any, now = Date.now()): boolean {
   return (
-    isPendingKioskCash(row) &&
-    row.paid_at == null &&
+    row.payment_method === 'cash' &&
+    isUnpaidKioskRequest(row) &&
     parseMoscow(`${row.date} 00:00:00`) + row.start_minute * 60_000 <= now
   );
 }
 export function blocksAvailability(row: any, now = Date.now()): boolean {
-  if (isPendingKioskCash(row)) return false;
+  if (isUnpaidKioskRequest(row)) return false;
   if (['confirmed', 'paid', 'completed', 'blocked'].includes(row.status))
     return true;
   if (

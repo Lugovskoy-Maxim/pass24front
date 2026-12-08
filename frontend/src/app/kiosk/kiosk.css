@@ -952,10 +952,12 @@
   font-weight: 600;
 }
 .kiosk-booking-rules-copy {
-  padding: 0 12px 12px;
+  margin: 0;
+  padding: 0 12px 12px 30px;
+  list-style: disc outside;
   overflow-wrap: break-word;
 }
-.kiosk-booking-rules-copy p + p {
+.kiosk-booking-rules-copy li + li {
   margin-top: 8px;
 }
 .kiosk-selection {

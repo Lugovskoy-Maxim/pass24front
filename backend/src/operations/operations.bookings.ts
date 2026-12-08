@@ -11,7 +11,7 @@ import { Ids } from '../integrations/mstyle-v2/mstyle-v2.ids';
 import {
   bookingCancellationDeadline,
   blocksAvailability,
-  isPendingKioskCash,
+  isUnpaidKioskRequest,
   bookingNeedsAction,
   BOOKING_STATUSES,
   checkVersion,
@@ -88,7 +88,47 @@ export class OperationsBookings {
         .toArray()
     ).reduce((n, p) => n + Number(p.amount_minor || 0), 0);
   }
-  async residentHistory(actor: OperationsActor, page: number) {
+  private canResumeKioskPayment(row: any, subject: string, roomId: number) {
+    return (
+      row.owner_subject === subject &&
+      row.room_id === roomId &&
+      row.source === 'kiosk' &&
+      row.status === 'hold' &&
+      row.payment_status !== 'paid' &&
+      ['qr_code', 'card_online'].includes(row.payment_method) &&
+      typeof row.payment_token === 'string' &&
+      row.payment_token.length > 0 &&
+      parseMoscow(row.expires_at || '') > Date.now()
+    );
+  }
+  async resumeKioskPayment(actor: OperationsActor, roomId: number, id: number) {
+    if (actor.kind !== 'resident' || !actor.subject)
+      fail('forbidden', 'Оплата недоступна.', 403);
+    const row = await this.store.collection('bookings').findOne({
+      id,
+      room_id: roomId,
+      owner_subject: actor.subject,
+      source: 'kiosk',
+    });
+    if (!row) fail('booking_not_found', 'Бронирование не найдено.', 404);
+    if (!this.canResumeKioskPayment(row, actor.subject, roomId))
+      fail(
+        'payment_unavailable',
+        'Оплату этой брони уже нельзя продолжить. Обновите историю.',
+        409,
+      );
+    return {
+      bookingId: row.id,
+      bookingNumber: row.number,
+      token: row.payment_token,
+      amount: row.total_amount_minor,
+    };
+  }
+  async residentHistory(
+    actor: OperationsActor,
+    page: number,
+    kioskRoomId?: number,
+  ) {
     const profiles = await this.identities.profileIds(actor);
     const query = {
       status: { $ne: 'blocked' },
@@ -113,6 +153,13 @@ export class OperationsBookings {
             payment_method: 1,
             total_amount_minor: 1,
             hours_debited_min: 1,
+            ...(kioskRoomId !== undefined && {
+              owner_subject: 1,
+              room_id: 1,
+              source: 1,
+              expires_at: 1,
+              payment_token: 1,
+            }),
           },
         })
         .sort({ date: -1, start_minute: -1, id: -1 })
@@ -165,6 +212,11 @@ export class OperationsBookings {
         amountMinor: row.total_amount_minor,
         hoursDebitedMinutes: row.hours_debited_min || 0,
         payments: byBooking.get(row.id) || [],
+        ...(kioskRoomId !== undefined && {
+          canResumePayment:
+            !!actor.subject &&
+            this.canResumeKioskPayment(row, actor.subject, kioskRoomId),
+        }),
       })),
     };
   }
@@ -764,7 +816,7 @@ export class OperationsBookings {
           );
         }
         const deferredHours =
-          payment.status === 'hold' || isPendingKioskCash(row);
+          payment.status === 'hold' || isUnpaidKioskRequest(row);
         if (quote.writeoff_min && !deferredHours) {
           await this.hours.change(
             party.resource_profile_id!,
@@ -928,7 +980,7 @@ export class OperationsBookings {
               'Онлайн-оплату подтверждает платёжный провайдер.',
             );
           if (row.payment_status !== 'paid') {
-            if (isPendingKioskCash(row)) {
+            if (isUnpaidKioskRequest(row)) {
               if (
                 row.segments.some(
                   (slot: Segment) =>
@@ -958,7 +1010,7 @@ export class OperationsBookings {
                   row.resource_profile_id,
                   -remainingHours,
                   actor,
-                  'Списание при подтверждении оплаты наличными',
+                  'Списание при подтверждении оплаты заявки из киоска',
                   id,
                   session,
                 );
@@ -993,7 +1045,7 @@ export class OperationsBookings {
               {
                 $set: {
                   payment_status: 'paid',
-                  ...(isPendingKioskCash(row) && {
+                  ...(isUnpaidKioskRequest(row) && {
                     hours_debited_min: row.hours_debited_min,
                   }),
                   paid_at: sqlNow(),

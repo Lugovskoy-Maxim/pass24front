@@ -2,6 +2,7 @@ import { API_URL, request, User } from './api';
 import type {
   BookingContext,
   BookingDraft,
+  BookingPayer,
   BookingQuote,
   BookingSubmission,
 } from './office-services';
@@ -19,6 +20,11 @@ export type KioskStatus = {
 };
 export type KioskSession = { token: string; user: User };
 export type KioskBookingContext = BookingContext & {
+  bookingDefaults?: {
+    payer?: BookingPayer;
+    contactName?: string;
+    email?: string;
+  } | null;
   onlinePayment?: KioskPaymentSetup;
   passMinutes?: number;
 };
@@ -42,6 +48,7 @@ export type KioskHistoryItem = {
   segments: Array<{ date: string; start_minute: number; end_minute: number }>;
   status: string;
   paymentStatus: string;
+  canResumePayment?: boolean;
   paymentMethod: string;
   amountMinor: number;
   hoursDebitedMinutes: number;
@@ -196,6 +203,8 @@ export const kioskApi = {
       bookingId: payment.bookingId,
       token: payment.token,
     }),
+  resumePayment: (token: string, id: number) =>
+    call<KioskPayment>(`/office-services/bookings/${id}/resume-payment`, token),
   create: (token: string, draft: BookingSubmission, key: string) =>
     request<{
       booking: {

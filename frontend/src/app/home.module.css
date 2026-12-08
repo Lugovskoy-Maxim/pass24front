@@ -1,0 +1,132 @@
+.home {
+  max-width: 58rem;
+  margin-inline: auto;
+  padding-block: clamp(1rem, 4.5vw, 3.5rem);
+}
+
+.heading {
+  margin-bottom: clamp(1.125rem, 2.5vw, 1.75rem);
+  font-size: clamp(1.875rem, 4.5vw, 2.625rem);
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.actions {
+  display: grid;
+  gap: 0.875rem;
+}
+
+.action {
+  --tile-tint: color-mix(in srgb, var(--accent) 7%, transparent);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(0.625rem, 1.5vw, 1.125rem);
+  min-width: 0;
+  min-height: 6rem;
+  padding: clamp(0.75rem, 2vw, 1.375rem);
+  border: 1px solid var(--border-strong);
+  border-radius: 0.75rem;
+  background:
+    linear-gradient(110deg, var(--tile-tint), transparent 68%), var(--surface);
+  color: var(--text);
+  text-align: left;
+}
+
+.action[data-featured='true'] {
+  --tile-tint: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
+.action[href]:is(:hover, :focus-visible) {
+  border-color: var(--accent);
+  background-color: var(--surface-elevated);
+}
+
+.action[href]:focus-visible {
+  outline: 2px solid var(--focus-border);
+  outline-offset: 3px;
+}
+
+.action:disabled {
+  --tile-tint: color-mix(in srgb, var(--accent) 4%, transparent);
+  background-color: var(--surface-muted);
+  cursor: not-allowed;
+}
+
+.icon {
+  display: grid;
+  width: clamp(2.375rem, 5vw, 3.125rem);
+  aspect-ratio: 1;
+  place-items: center;
+  border-radius: 0.6875rem;
+  background: var(--accent-soft);
+  color: color-mix(in srgb, var(--accent) 62%, var(--text));
+}
+
+.action:disabled .icon {
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.content {
+  display: grid;
+  grid-column: 2;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.action:disabled .content {
+  grid-column: 2 / -1;
+}
+
+.label {
+  font-size: clamp(1rem, 2vw, 1.25rem);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+}
+
+.detail {
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.arrow {
+  display: grid;
+  width: 2rem;
+  height: 2rem;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  color: var(--muted);
+}
+
+.action[href]:is(:hover, :focus-visible) .arrow {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.status {
+  justify-self: start;
+  padding: 0.1875rem 0.4375rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+@media (min-width: 43rem) {
+  .actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .action {
+    min-height: 7rem;
+  }
+}

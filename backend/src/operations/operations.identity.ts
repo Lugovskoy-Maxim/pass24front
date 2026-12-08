@@ -346,6 +346,11 @@ export class OperationsIdentity {
     session: ClientSession,
   ) {
     requirePermission(actor, 'bookings.manage');
+    const type = input.type ?? 'individual';
+    if (!['individual', 'ooo', 'ip'].includes(type))
+      fail('validation_error', 'Выберите тип заказчика бронирования.', 422);
+    const profileType = type === 'individual' ? 'individual' : 'company';
+    const legalForm = type === 'individual' ? null : type;
     const name = textValue(input.name, 191, true);
     const phone = textValue(input.phone, 40, true);
     if (!/^\+?[0-9 ()-]{7,30}$/.test(phone))
@@ -358,6 +363,8 @@ export class OperationsIdentity {
     const payload = {
       values: {},
       contacts: { displayName: name, phone, email },
+      profileType,
+      legalForm,
       sourceRevisions: { guestPartyRevision: 1 },
       declaredBy: actor.ref,
     };
@@ -407,8 +414,8 @@ export class OperationsIdentity {
       pass_snapshot_id: snapshotId,
       requester: { name, phone, email },
       client_type: 'guest',
-      profile_type: 'individual',
-      legal_form: null,
+      profile_type: profileType,
+      legal_form: legalForm,
       requisites_complete: false,
     };
   }
@@ -632,6 +639,44 @@ export class OperationsIdentity {
       name: payload.contacts?.displayName || '',
       phone: payload.contacts?.phone || '',
       email: payload.contacts?.email || '',
+    };
+  }
+  async kioskBookingDefaults(actor: OperationsActor, profileId: string) {
+    if (actor.kind !== 'resident' || !actor.subject) return null;
+    const booking = await this.store.collection('bookings').findOne(
+      {
+        source: 'kiosk',
+        owner_subject: actor.subject,
+        profile_id: profileId,
+        pass_party_type: 'resident_profile',
+        pass_party_id: profileId,
+        pass_snapshot_id: { $type: 'string' },
+      },
+      { sort: { id: -1 } },
+    );
+    if (!booking) return null;
+    const snapshot = await this.store.canonical('snapshots').findOne({
+      ...snapshotQuery(booking.pass_snapshot_id),
+      partyType: 'resident_profile',
+      partyId: profileId,
+    });
+    if (!snapshot) return null;
+    const payload = decryptJson<{
+      values?: Record<string, unknown>;
+      billingName?: string;
+      contacts?: { displayName?: string; email?: string };
+    }>(this.config.piiSecret(), snapshot.payloadEnc);
+    const type =
+      booking.profile_type === 'company' ? booking.legal_form : 'individual';
+    const payer =
+      booking.declared_booking_payer &&
+      ['individual', 'ip', 'ooo'].includes(type)
+        ? { type, values: payload.values ?? {}, name: payload.billingName }
+        : undefined;
+    return {
+      payer,
+      contactName: payload.contacts?.displayName,
+      email: payload.contacts?.email,
     };
   }
   async requester(booking: any, session?: ClientSession) {
