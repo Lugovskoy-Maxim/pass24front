@@ -79,9 +79,7 @@ export class OperationsCatalog {
       const error = await response.json().catch(() => null);
       const details = error?.error || error || {};
       fail(
-        typeof details.code === 'string'
-          ? details.code
-          : 'catalog_unavailable',
+        typeof details.code === 'string' ? details.code : 'catalog_unavailable',
         typeof details.message === 'string'
           ? details.message
           : 'Не удалось получить данные Mstyle.',

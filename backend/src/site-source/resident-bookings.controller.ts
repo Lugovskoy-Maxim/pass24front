@@ -285,11 +285,13 @@ export class ResidentBookingsController {
         room_id: roomId,
         date: dateValue(date),
       });
-      return { slots: (response?.slots || []).map((slot: any) => ({
-        start_minute: slot.start_minute,
-        end_minute: slot.end_minute,
-        state: slot.state === 'free' ? 'free' : 'busy',
-      })) };
+      return {
+        slots: (response?.slots || []).map((slot: any) => ({
+          start_minute: slot.start_minute,
+          end_minute: slot.end_minute,
+          state: slot.state === 'free' ? 'free' : 'busy',
+        })),
+      };
     }
     return this.bookings.availability(roomId, date, false, true);
   }

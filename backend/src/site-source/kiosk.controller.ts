@@ -254,7 +254,9 @@ export class KioskController {
     }
     const { user } = await this.auth.me(login.userId);
     const kioskSessionId =
-      typeof login.kioskSessionId === 'string' ? login.kioskSessionId : undefined;
+      typeof login.kioskSessionId === 'string'
+        ? login.kioskSessionId
+        : undefined;
     if (kioskSessionId && login.mstyleAuthentication) {
       await this.sessions().insertOne({
         sessionId: kioskSessionId,
