@@ -68,6 +68,24 @@ export class MstyleAuthService {
     @Optional() private readonly siteSettings?: SiteSettingsService,
   ) {}
 
+  /**
+   * Create a short-lived Mstyle authentication proof after an explicit PASS
+   * kiosk QR approval. This is intentionally a server-only method: callers
+   * must have already authenticated the approving PASS user and bound the
+   * approval to a kiosk device.
+   */
+  async issueKioskAuthentication(subject: string) {
+    const identity = await this.identities.findIdentityBySubject(subject);
+    if (!identity || identity.identityStatus !== 'active') {
+      problem(401, 'INVALID_CREDENTIALS');
+    }
+    return this.issueAuthentication(
+      identity.subject,
+      identity.authVersion,
+      'pass-kiosk-approval',
+    );
+  }
+
   async verifyPassword(
     dto: PasswordVerifyDto,
     clientId: string,

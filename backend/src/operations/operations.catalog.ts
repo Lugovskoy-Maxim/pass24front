@@ -11,7 +11,17 @@ import {
 @Injectable()
 export class OperationsCatalog {
   constructor(private readonly config: ConfigService) {}
-  async siteRequest(path: 'catalog' | 'render-invoice', payload: any = {}) {
+  async siteRequest(
+    path:
+      | 'catalog'
+      | 'render-invoice'
+      | 'kiosk-slots'
+      | 'kiosk-hold'
+      | 'kiosk-payment-status'
+      | 'kiosk-payment-setup'
+      | 'kiosk-history',
+    payload: any = {},
+  ) {
     const base = (
       this.config.get<string>('MSTYLE_OPERATIONS_SITE_URL') || ''
     ).replace(/\/$/, '');
@@ -65,8 +75,19 @@ export class OperationsCatalog {
         503,
       );
     }
-    if (!response.ok)
-      fail('catalog_unavailable', 'Не удалось получить данные Mstyle.', 503);
+    if (!response.ok) {
+      const error = await response.json().catch(() => null);
+      const details = error?.error || error || {};
+      fail(
+        typeof details.code === 'string'
+          ? details.code
+          : 'catalog_unavailable',
+        typeof details.message === 'string'
+          ? details.message
+          : 'Не удалось получить данные Mstyle.',
+        response.status,
+      );
+    }
     if (path === 'render-invoice')
       return Buffer.from(await response.arrayBuffer());
     return response.json();

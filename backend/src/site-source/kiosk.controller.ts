@@ -49,6 +49,30 @@ export class KioskController {
     return this.bookings.store.collection('kiosk_logins');
   }
 
+  private sessions() {
+    return this.bookings.store.collection('kiosk_sessions');
+  }
+
+  private async ownershipMode() {
+    const store = this.bookings.store as any;
+    return typeof store.ownership === 'function'
+      ? (await store.ownership())?.mode || 'mstyle'
+      : 'pass';
+  }
+
+  private async createMstyleKioskSession(userId: string, roomId: number) {
+    const kioskSessionId = nonce();
+    const authentication = await this.identity.kioskAuthentication({ userId });
+    await this.sessions().insertOne({
+      sessionId: kioskSessionId,
+      userId,
+      roomId,
+      authentication,
+      expiresAt: new Date(Date.now() + 5 * 60_000),
+    });
+    return { kioskSessionId, authentication };
+  }
+
   @Post('login/sms/request')
   @Header('Cache-Control', 'no-store')
   async requestSms(
@@ -85,8 +109,17 @@ export class KioskController {
       body?.mobile === true
         ? await this.auth.confirmKioskSms(...args, true)
         : await this.auth.confirmKioskSms(...args);
+    const kioskSession =
+      (await this.ownershipMode()) === 'mstyle'
+        ? await this.createMstyleKioskSession(user.id, device.roomId)
+        : null;
     const token = this.jwt.sign(
-      { sub: user.id, email: user.email, kioskRoomId: device.roomId },
+      {
+        sub: user.id,
+        email: user.email,
+        kioskRoomId: device.roomId,
+        ...(kioskSession && { kioskSessionId: kioskSession.kioskSessionId }),
+      },
       { expiresIn: '15m' },
     );
     return { user, token };
@@ -153,12 +186,35 @@ export class KioskController {
       )
     )
       fail('forbidden', 'Бронирование недоступно.', 403);
+    const ownership = { mode: await this.ownershipMode() };
+    const kioskSessionId = nonce();
     const result = await this.logins().updateOne(
       this.approvalQuery(body?.code),
-      { $set: { userId: req.user.userId } },
+      { $set: { userId: req.user.userId, kioskSessionId } },
     );
     if (!result.matchedCount)
       fail('kiosk_login_expired', 'QR-код недействителен или истёк.', 404);
+    if (ownership?.mode === 'mstyle') {
+      try {
+        const mstyleAuthentication = await this.identity.kioskAuthentication(
+          req.user,
+        );
+        await this.logins().updateOne(
+          {
+            approvalHash: digest(body.code),
+            kioskSessionId,
+            userId: req.user.userId,
+          },
+          { $set: { mstyleAuthentication } },
+        );
+      } catch (error) {
+        await this.logins().updateOne(
+          { kioskSessionId, userId: req.user.userId },
+          { $unset: { userId: '', kioskSessionId: '' } },
+        );
+        throw error;
+      }
+    }
     return { ok: true };
   }
 
@@ -180,10 +236,14 @@ export class KioskController {
       claimHash: digest(body.code),
       expiresAt: { $gt: new Date() },
     };
-    const login = await this.logins().findOneAndDelete({
+    const ownership = { mode: await this.ownershipMode() };
+    const loginQuery: any = {
       ...query,
       userId: { $type: 'string' },
-    });
+    };
+    if (ownership?.mode === 'mstyle')
+      loginQuery.mstyleAuthentication = { $exists: true };
+    const login = await this.logins().findOneAndDelete(loginQuery);
     if (!login) {
       if (await this.logins().findOne(query)) return { state: 'pending' };
       fail(
@@ -193,8 +253,24 @@ export class KioskController {
       );
     }
     const { user } = await this.auth.me(login.userId);
+    const kioskSessionId =
+      typeof login.kioskSessionId === 'string' ? login.kioskSessionId : undefined;
+    if (kioskSessionId && login.mstyleAuthentication) {
+      await this.sessions().insertOne({
+        sessionId: kioskSessionId,
+        userId: login.userId,
+        roomId: device.roomId,
+        authentication: login.mstyleAuthentication,
+        expiresAt: new Date(Date.now() + 5 * 60_000),
+      });
+    }
     const token = await this.jwt.signAsync(
-      { sub: login.userId, email: user.email, kioskRoomId: device.roomId },
+      {
+        sub: login.userId,
+        email: user.email,
+        kioskRoomId: device.roomId,
+        ...(kioskSessionId && { kioskSessionId }),
+      },
       { expiresIn: '5m' },
     );
     return { state: 'approved', session: { user, token } };
@@ -203,11 +279,16 @@ export class KioskController {
   @Post('payment-status')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
-  paymentStatus(
+  async paymentStatus(
     @Body() body: { bookingId: number; token: string; passId?: string },
   ) {
     if (typeof body?.passId === 'string' && /^[a-f0-9-]{36}$/.test(body.passId))
       return this.payments.meetingPassStatus(body.passId);
+    if (typeof body?.token === 'string' && body.token.startsWith('mstyle:')) {
+      return this.bookings.catalog.siteRequest('kiosk-payment-status', {
+        operation_token: body.token.slice('mstyle:'.length),
+      });
+    }
     return this.payments.kioskStatus(
       integer(body?.bookingId, 'bookingId', 1),
       typeof body?.token === 'string' ? body.token : '',
@@ -231,12 +312,16 @@ export class KioskController {
   @Header('Cache-Control', 'no-store')
   async rooms(@Req() req: any) {
     const rooms = await this.adminRooms(req.user);
+    const onlinePayment =
+      (await this.ownershipMode()) === 'mstyle'
+        ? await this.bookings.catalog.siteRequest('kiosk-payment-setup')
+        : await this.payments.kioskSetupStatus();
     return {
       rooms: rooms.map((room: any) => ({
         id: room.id,
         title: room.title,
       })),
-      onlinePayment: await this.payments.kioskSetupStatus(),
+      onlinePayment,
     };
   }
 
@@ -324,6 +409,30 @@ export class KioskController {
     const date = new Date(
       +now + (day === 'tomorrow' ? 86_400_000 : 0),
     ).toLocaleDateString('sv-SE', { timeZone: 'Europe/Moscow' });
+    if ((await this.ownershipMode()) === 'mstyle') {
+      const catalog = await this.bookings.catalog.get();
+      const room = catalog.rooms.find(
+        (item: any) =>
+          item.id === device.roomId &&
+          item.type === 'meeting' &&
+          item.active !== false,
+      );
+      if (!room) fail('room_not_found', 'Переговорная недоступна.', 404);
+      const data = await this.bookings.catalog.siteRequest('kiosk-slots', {
+        room_id: device.roomId,
+        date,
+      });
+      return {
+        room: { id: room.id, title: room.title },
+        date,
+        serverTime: data.server_time || new Date().toISOString(),
+        slots: (data.slots || []).map((slot: any) => ({
+          start_minute: slot.start_minute,
+          end_minute: slot.end_minute,
+          state: slot.state === 'free' ? 'free' : 'busy',
+        })),
+      };
+    }
     const data = await this.bookings.availability(
       integer(device.roomId, 'roomId', 1),
       date,

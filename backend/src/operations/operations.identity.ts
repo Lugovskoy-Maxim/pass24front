@@ -11,6 +11,7 @@ import {
 import { membershipIsEffective } from '../integrations/mstyle-v2/mstyle-v2.membership-policy';
 import { MstyleDirectoryService } from '../integrations/mstyle-v2/mstyle-v2.directory.service';
 import { MstyleIdentityService } from '../integrations/mstyle-v2/mstyle-v2.identities';
+import { MstyleAuthService } from '../integrations/mstyle-v2/mstyle-v2.auth.service';
 import { MstylePrivateDataService } from '../integrations/mstyle-v2/mstyle-v2.private-data.service';
 import { MstyleV2Config } from '../integrations/mstyle-v2/mstyle-v2.config';
 import {
@@ -79,7 +80,15 @@ export class OperationsIdentity {
     private readonly privateData: MstylePrivateDataService,
     private readonly config: MstyleV2Config,
     @Optional() private readonly nativeIdentities?: MstyleIdentityService,
+    @Optional() private readonly kioskAuth?: MstyleAuthService,
   ) {}
+
+  async kioskAuthentication(user: any) {
+    const actor = await this.residentActor(user);
+    if (!actor.subject || !this.kioskAuth)
+      fail('forbidden', 'Не удалось подтвердить сессию для киоска.', 403);
+    return this.kioskAuth.issueKioskAuthentication(actor.subject);
+  }
 
   async residentActor(user: any): Promise<OperationsActor> {
     let identity = await this.store

@@ -1516,7 +1516,7 @@ function Booking({
     start > serverMinute &&
     connected &&
     !slotRefreshFailed &&
-    context?.mode === 'pass' &&
+    context?.kioskBookingEnabled === true &&
     (!needsEmail || validBookingEmail(email));
   const readyForPayment =
     valid && (!needsPayer || !!payer) && validBookingPayer(payer);
@@ -2173,7 +2173,7 @@ function Booking({
           )}
         </div>
       )}
-      {context && context.mode !== 'pass' && (
+      {context && !context.kioskBookingEnabled && (
         <p role="alert" className="kiosk-error">
           Приём бронирований выключен администратором.
         </p>

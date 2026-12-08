@@ -69,6 +69,7 @@ import { MstyleManualTestingService } from './mstyle-v2.manual-testing.service';
     OperationsIdentity,
     OperationsSupport,
     MstyleIdentityService,
+    MstyleAuthService,
     MstyleDirectoryService,
     MstylePrivateDataService,
     MstyleOauthService,

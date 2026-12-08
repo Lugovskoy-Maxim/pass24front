@@ -37,12 +37,30 @@ export class ResidentBookingsController {
     private readonly payments: OperationsPayments,
     private readonly offices: OfficeServicesService,
   ) {}
+  private async ownershipMode() {
+    const store = (this.identity as any)?.store;
+    return typeof store?.ownership === 'function'
+      ? (await store.ownership())?.mode || 'mstyle'
+      : 'pass';
+  }
   private assertBookingAccess(user: {
     kioskRoomId?: number;
     permissions?: string[];
   }) {
     if (user.kioskRoomId === undefined && !canManageBookings(user))
       fail('forbidden', 'Бронирование скоро станет доступно.', 403);
+  }
+  private async kioskSession(user: any) {
+    if (user.kioskRoomId === undefined || !user.kioskSessionId) return null;
+    const session = await this.bookings.store
+      .collection('kiosk_sessions')
+      .findOne({
+        sessionId: user.kioskSessionId,
+        userId: user.userId,
+        roomId: user.kioskRoomId,
+        expiresAt: { $gt: new Date() },
+      });
+    return session || null;
   }
   private async resident(user: any) {
     if (
@@ -118,6 +136,8 @@ export class ResidentBookingsController {
     const bookingContact = await this.identity.bookingContactStatus(
       profile.profileId,
     );
+    const mode = await this.ownershipMode();
+    const kioskSession = await this.kioskSession(req.user);
     return {
       rooms:
         req.user.kioskRoomId === undefined
@@ -130,7 +150,10 @@ export class ResidentBookingsController {
       availableMinutes: available,
       monthlyMinutes: quota,
       canSpendHours,
-      mode: (await this.identity.store.ownership())?.mode || 'mstyle',
+      mode,
+      kioskBookingEnabled:
+        req.user.kioskRoomId !== undefined &&
+        (mode === 'pass' || !!kioskSession),
       bookingContact: {
         ...bookingContact,
         hasEmail: Boolean(actor.accountEmail || bookingContact.hasEmail),
@@ -142,7 +165,10 @@ export class ResidentBookingsController {
             profile.profileId,
           ),
         }),
-        onlinePayment: await this.payments.kioskSetupStatus(),
+        onlinePayment:
+          mode === 'mstyle'
+            ? await this.bookings.catalog.siteRequest('kiosk-payment-setup')
+            : await this.payments.kioskSetupStatus(),
         passMinutes: await this.bookings.hours.passBalance(
           resource.profileId,
           date ? dateValue(date) : undefined,
@@ -153,6 +179,19 @@ export class ResidentBookingsController {
   @Get('history')
   @Header('Cache-Control', 'no-store')
   async history(@Req() req: any, @Query('page') page?: string) {
+    if (
+      req.user.kioskRoomId !== undefined &&
+      (await this.ownershipMode()) === 'mstyle'
+    ) {
+      const session = await this.kioskSession(req.user);
+      if (!session)
+        fail('forbidden', 'Войдите в киоск по QR-коду заново.', 401);
+      return this.bookings.catalog.siteRequest('kiosk-history', {
+        subject: session.authentication.subject,
+        authentication: session.authentication,
+        kiosk_session_id: session.sessionId,
+      });
+    }
     return this.bookings.residentHistory(
       await this.resident(req.user),
       integer(page || 1, 'page', 1, 100000),
@@ -238,6 +277,20 @@ export class ResidentBookingsController {
     const roomId = integer(id, 'room_id', 1);
     if (!context.rooms.some((r: any) => r.id === roomId))
       fail('room_not_found', 'Переговорная недоступна.', 404);
+    if (context.mode === 'mstyle' && req.user.kioskRoomId !== undefined) {
+      const session = await this.kioskSession(req.user);
+      if (!session)
+        fail('forbidden', 'Войдите в киоск по QR-коду заново.', 401);
+      const response = await this.bookings.catalog.siteRequest('kiosk-slots', {
+        room_id: roomId,
+        date: dateValue(date),
+      });
+      return { slots: (response?.slots || []).map((slot: any) => ({
+        start_minute: slot.start_minute,
+        end_minute: slot.end_minute,
+        state: slot.state === 'free' ? 'free' : 'busy',
+      })) };
+    }
     return this.bookings.availability(roomId, date, false, true);
   }
   private async input(user: any, body: any, kiosk = false) {
@@ -303,7 +356,8 @@ export class ResidentBookingsController {
     const quote = await this.bookings.quote(actor, input);
     if (
       ['card_online', 'qr_code'].includes(input.payment_method) &&
-      quote.total_amount_minor > 0
+      quote.total_amount_minor > 0 &&
+      (await this.ownershipMode()) !== 'mstyle'
     )
       await this.payments.validateKioskPayment();
     return quote;
@@ -338,6 +392,48 @@ export class ResidentBookingsController {
         422,
       );
     const { actor, input } = await this.input(user, body, deferGateway);
+    if (
+      deferGateway &&
+      user.kioskRoomId !== undefined &&
+      (await this.ownershipMode()) === 'mstyle'
+    ) {
+      const session = await this.kioskSession(user);
+      if (!session)
+        fail('forbidden', 'Войдите в киоск по QR-коду заново.', 401);
+      const [segment] = input.segments;
+      const result = await this.bookings.catalog.siteRequest('kiosk-hold', {
+        subject: session.authentication.subject,
+        authentication: session.authentication,
+        kiosk_session_id: session.sessionId,
+        operation_key: key || randomUUID().replace(/-/g, ''),
+        booking: {
+          room_id: input.room_id,
+          booking_mode: 'slots',
+          date: segment.date,
+          start_minute: segment.start_minute,
+          duration_min: segment.end_minute - segment.start_minute,
+          payment_method: input.payment_method,
+          writeoff_min: input.writeoff_min,
+          profile_id: input.profile_id,
+          services: body.services || [],
+          comment_client: input.comment_client,
+          source: 'kiosk',
+        },
+      });
+      const booking = result?.booking || {};
+      return {
+        booking: {
+          id: integer(booking.id, 'bookingId', 1),
+          number: booking.number,
+          status: booking.status,
+          status_label: booking.status_label || booking.status,
+          total_amount_minor: booking.total_amount_minor,
+        },
+        payment: {
+          payment_token: result?.payment?.payment_token || '',
+        },
+      };
+    }
     return this.payments.finishCreate(
       actor,
       await this.bookings.create(

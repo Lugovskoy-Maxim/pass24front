@@ -27,6 +27,14 @@ export class OperationsStore implements OnModuleInit {
       { approvalHash: 1 },
       { unique: true },
     );
+    await this.collection('kiosk_sessions').createIndex(
+      { sessionId: 1 },
+      { unique: true },
+    );
+    await this.collection('kiosk_sessions').createIndex(
+      { expiresAt: 1 },
+      { expireAfterSeconds: 0 },
+    );
     for (const name of [
       'bookings',
       'tickets',

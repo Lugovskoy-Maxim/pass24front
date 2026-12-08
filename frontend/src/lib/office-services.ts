@@ -216,6 +216,7 @@ export type BookingContext = {
   monthlyMinutes: number;
   canSpendHours: boolean;
   mode: string;
+  kioskBookingEnabled?: boolean;
 };
 export type BookingPayer = {
   type: 'individual' | 'ooo' | 'ip';
