@@ -211,6 +211,26 @@ function PassesPageContent() {
     });
   }, [passes, loading, searchParams]);
 
+  const requestedPass = searchParams.get('id');
+  const needsRequestedPass =
+    !!requestedPass && !passes.some((pass) => pass.id === requestedPass);
+  useEffect(() => {
+    if (!requestedPass || !needsRequestedPass || loading || !canViewPassesList)
+      return;
+    let active = true;
+    void api
+      .getPass(requestedPass)
+      .then(({ pass }) => {
+        if (active) setSelected(pass);
+      })
+      .catch((error) => {
+        if (active) toast(getErrorMessage(error), 'error');
+      });
+    return () => {
+      active = false;
+    };
+  }, [requestedPass, needsRequestedPass, loading, canViewPassesList, toast]);
+
   const handleAction = async (
     id: string,
     action: 'reject' | 'checkin' | 'checkout' | 'cancel',

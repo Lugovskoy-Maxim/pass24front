@@ -9,6 +9,8 @@ import {
   Suspense,
 } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import Link from 'next/link';
+import { ArrowLeft } from 'lucide-react';
 import { ProtectedLayout } from '@/components/ProtectedLayout';
 import { PassTemplatesPicker } from '@/components/PassTemplatesPicker';
 import { VisitDatePicker } from '@/components/VisitDatePicker';
@@ -306,13 +308,10 @@ function NewPassForm() {
                 ? 'Заказ пропусков недоступен: у компании нет закреплённых офисов. Обратитесь к администратору бизнес-центра.'
                 : 'Заказ пропусков недоступен: офис не назначен. Дождитесь подтверждения регистрации и назначения офиса администратором.'}
             </p>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => router.back()}
-            >
-              Назад
-            </button>
+            <Link href="/" className="btn btn-secondary">
+              <ArrowLeft size={16} aria-hidden="true" />
+              На главную
+            </Link>
           </div>
         </div>
       </ProtectedLayout>
@@ -322,6 +321,10 @@ function NewPassForm() {
   return (
     <ProtectedLayout permissions={['passes.create']}>
       <div className="w-full max-w-6xl mx-auto">
+        <Link href="/" className="btn btn-secondary mb-3">
+          <ArrowLeft size={16} aria-hidden="true" />
+          На главную
+        </Link>
         <h1 className="page-title mb-2">
           {selectedTemplateId || templateId
             ? 'Заказ по шаблону'

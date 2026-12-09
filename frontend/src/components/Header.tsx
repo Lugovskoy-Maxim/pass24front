@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 import {
   AlertCircle,
@@ -15,7 +16,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { useConfig } from '@/hooks/useConfig';
-import { SiteBrand } from '@/components/SiteBrand';
+import { MSTYLE_BRAND_DEFAULTS } from '@/lib/brand-defaults';
 import { officeDisplayName, officePaymentLabel } from '@/lib/api';
 import {
   canSeeOverdueAlerts,
@@ -185,11 +186,16 @@ export function Header() {
             </div>
           )}
           <Link href={getHomePath(user)} className="app-header__brand">
-            <SiteBrand
-              config={config}
-              size="sm"
-              variant={theme === 'dark' ? 'dark' : 'light'}
-              className="app-header__brand-content"
+            <Image
+              src={
+                theme === 'dark'
+                  ? MSTYLE_BRAND_DEFAULTS.siteIconDark
+                  : MSTYLE_BRAND_DEFAULTS.siteIconLight
+              }
+              alt="M Style — главная"
+              width={142}
+              height={42}
+              className="app-header__brand-logo"
             />
           </Link>
         </div>

@@ -34,13 +34,9 @@
   text-decoration: none;
 }
 
-.app-header__brand-content,
-.app-header__brand-content > div {
+.app-header__brand-logo {
   max-width: 100%;
-}
-
-.app-header__brand-content img {
-  flex-shrink: 1;
+  height: auto;
   min-width: 0;
 }
 
@@ -558,15 +554,5 @@
     right: 0.75rem;
     width: min(22rem, calc(100vw - 1.5rem));
     max-height: calc(100dvh - 10rem - env(safe-area-inset-bottom, 0px));
-  }
-}
-
-@media (max-width: 399px) {
-  .app-header__brand-content:has(img) .font-semibold {
-    display: none;
-  }
-
-  .app-header__brand-content img {
-    max-width: 100%;
   }
 }

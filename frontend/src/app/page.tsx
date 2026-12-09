@@ -17,6 +17,7 @@ import {
   canOrderPasses,
   canUseTenantServiceRequests,
   canViewPasses,
+  hasAllPermissions,
   isAwaitingAdminApproval,
   isTenantCompanyUser,
 } from '@/lib/permissions';
@@ -57,11 +58,16 @@ export default function Home() {
           : 'Раздел сейчас недоступен',
     },
     {
-      href: '/passes',
-      title: 'Все пропуска',
-      description: 'Статусы и история заявок',
+      href: '/activity',
+      title: 'Все обращения',
+      description: 'Пропуска, сервисные заявки и оценки',
       icon: List,
-      unavailable: canViewPasses(user) ? null : noAccess,
+      unavailable:
+        canViewPasses(user) ||
+        canUseTenantServiceRequests(user, config) ||
+        hasAllPermissions(user, 'admin.panel', 'support.manage')
+          ? null
+          : noAccess,
     },
     {
       href: '/admin/booking-requests',
@@ -116,6 +122,7 @@ export default function Home() {
               return reason ? (
                 <button
                   key={href}
+                  data-home-action={href}
                   className={styles.action}
                   type="button"
                   disabled
@@ -125,6 +132,7 @@ export default function Home() {
               ) : (
                 <Link
                   key={href}
+                  data-home-action={href}
                   href={href}
                   className={styles.action}
                   data-featured={featured || undefined}

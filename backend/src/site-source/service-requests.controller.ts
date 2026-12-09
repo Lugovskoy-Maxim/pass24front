@@ -7,6 +7,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Req,
   Res,
   UseFilters,
@@ -75,14 +76,57 @@ export class ServiceRequestsController {
     };
   }
   @Get()
-  async list(@Req() req: any) {
+  async list(
+    @Req() req: any,
+    @Query('overview') overview?: string,
+    @Query('page') page?: string,
+  ) {
+    const summary = overview === '1';
     const result = await this.support.list(await this.actor(req.user), {
-      per_page: 100,
+      per_page: summary ? 25 : 100,
+      ...(summary && { page, sort: 'created' }),
     });
+    const ratings = new Map<number, number>();
+    if (summary && result.items.length) {
+      const links = await this.support.store
+        .collection('tickets')
+        .find(
+          { id: { $in: result.items.map((row) => row.id) } },
+          { projection: { id: 1, 'bitrix.deal_id': 1 } },
+        )
+        .toArray();
+      const pairs = links
+        .filter((row) => row.bitrix?.deal_id)
+        .map((row) => ({
+          _id: String(row.bitrix.deal_id),
+          passTicketId: String(row.id),
+        }));
+      if (pairs.length) {
+        const quality = await this.support.store
+          .collection('quality_tickets')
+          .find(
+            { $or: pairs },
+            { projection: { passTicketId: 1, requests: 1 } },
+          )
+          .toArray();
+        for (const row of quality) {
+          const answered = (row.requests ?? []).filter(
+            (entry) =>
+              entry.chat === true && typeof entry.answer?.score === 'number',
+          );
+          const score = answered.at(-1)?.answer?.score;
+          if (typeof score === 'number')
+            ratings.set(Number(row.passTicketId), score);
+        }
+      }
+    }
     return {
       stub: false,
       fields: [],
-      items: result.items.map((row) => this.ticket(row)),
+      items: result.items.map((row) => ({
+        ...this.ticket(row),
+        ...(summary && { rating: ratings.get(Number(row.id)) ?? null }),
+      })),
       total: result.total,
       topics: result.topics,
     };

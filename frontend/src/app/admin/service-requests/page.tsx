@@ -107,14 +107,14 @@ export default function ServiceRequestsPage() {
       }
     >(),
   );
-  const saveDraft = () => {
+  const saveDraft = useCallback(() => {
     if (selection.current)
       drafts.current.set(selection.current, {
         message,
         file,
         uploaded: uploaded.current,
       });
-  };
+  }, [message, file]);
   useEffect(() => {
     if (sidePanel) contextPanel.current?.focus({ preventScroll: true });
     else if (previousPanel.current)
@@ -255,29 +255,39 @@ export default function ServiceRequestsPage() {
       setCheckingCrm(false);
     }
   };
-  const open = async (id: number) => {
-    if (selection.current === id && (detail || detailLoading)) {
+  const openedFromUrl = useRef(false);
+  const open = useCallback(
+    async (id: number) => {
+      if (selection.current === id && (detail || detailLoading)) {
+        setMobileDetail(true);
+        return;
+      }
+      saveDraft();
+      selection.current = id;
+      ++selectionVersion.current;
+      setDetail(null);
+      setDetailLoading(true);
       setMobileDetail(true);
-      return;
-    }
-    saveDraft();
-    selection.current = id;
-    ++selectionVersion.current;
-    setDetail(null);
-    setDetailLoading(true);
-    setMobileDetail(true);
-    const draft = drafts.current.get(id);
-    setMessage(draft?.message || '');
-    setFile(draft?.file || null);
-    uploaded.current = draft?.uploaded || null;
-    setSidePanel(null);
-    try {
-      await refreshDetail(id);
-    } catch (e) {
-      toast(getErrorMessage(e), 'error');
-      if (selection.current === id) setDetailLoading(false);
-    }
-  };
+      const draft = drafts.current.get(id);
+      setMessage(draft?.message || '');
+      setFile(draft?.file || null);
+      uploaded.current = draft?.uploaded || null;
+      setSidePanel(null);
+      try {
+        await refreshDetail(id);
+      } catch (e) {
+        toast(getErrorMessage(e), 'error');
+        if (selection.current === id) setDetailLoading(false);
+      }
+    },
+    [detail, detailLoading, refreshDetail, saveDraft, toast],
+  );
+  useEffect(() => {
+    if (openedFromUrl.current) return;
+    openedFromUrl.current = true;
+    const id = Number(new URLSearchParams(window.location.search).get('id'));
+    if (Number.isSafeInteger(id) && id > 0) void open(id);
+  }, [open]);
   const send = async (e: FormEvent) => {
     e.preventDefault();
     if (

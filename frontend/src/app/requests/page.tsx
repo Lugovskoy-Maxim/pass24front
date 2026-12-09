@@ -172,7 +172,7 @@ function Requests() {
       detailPanel.current?.scrollIntoView({ block: 'start' });
     }
   }, [mobileDetail, detailLoading]);
-  async function open(id: string) {
+  const open = useCallback(async (id: string) => {
     selection.current = id;
     ++selectionVersion.current;
     const sequence = ++detailRequest.current;
@@ -190,7 +190,12 @@ function Requests() {
       if (selection.current === id && sequence === detailRequest.current)
         setDetailLoading(false);
     }
-  }
+  }, []);
+  const initialTicket = searchParams.get('id');
+  useEffect(() => {
+    if (enabled && user && initialTicket && /^\d+$/.test(initialTicket))
+      void open(initialTicket);
+  }, [enabled, user, initialTicket, open]);
   async function create(e: FormEvent) {
     e.preventDefault();
     if (!canCreate || !selectedOfficeId || busy) return;

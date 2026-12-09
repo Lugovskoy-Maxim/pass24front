@@ -168,7 +168,11 @@ export class OperationsSupport {
     let items = await this.store
       .collection('tickets')
       .find(filter, { projection: { _id: 0 } })
-      .sort({ last_message_at: -1, id: -1 })
+      .sort(
+        query.sort === 'created'
+          ? { created_at: -1, id: -1 }
+          : { last_message_at: -1, id: -1 },
+      )
       .toArray();
     if (query.needs_action === '1' || query.needs_action === true)
       items = items.filter(supportNeedsAction);
