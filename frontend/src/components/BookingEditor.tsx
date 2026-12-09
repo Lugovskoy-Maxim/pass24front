@@ -203,12 +203,7 @@ export function BookingEditor({
   const [search, setSearch] = useState('');
   const [resolvedSearch, setResolvedSearch] = useState<string | null>(null);
   const [profiles, setProfiles] = useState<
-    Array<{
-      profile_id: string;
-      label: string;
-      owner_subject: string;
-      owner_name: string;
-    }>
+    Awaited<ReturnType<typeof operations.profiles>>['items']
   >([]);
   const [profile, setProfile] = useState(booking?.profile_id || '');
   const [party, setParty] = useState('resident');
