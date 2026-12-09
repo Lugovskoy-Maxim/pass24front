@@ -162,10 +162,10 @@
   min-height: 2.75rem;
   max-width: 15.5rem;
   padding: 0.25rem 0.5rem;
-  border: 1px solid transparent;
+  border: 1px solid var(--header-border);
   border-radius: 0.625rem;
   color: var(--header-text);
-  background: transparent;
+  background: var(--nav-hover);
   text-align: left;
   cursor: pointer;
 }
@@ -180,8 +180,8 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 2rem;
-  height: 2rem;
+  width: 2.125rem;
+  height: 2.125rem;
   border: 1px solid var(--accent-border);
   border-radius: 0.625rem;
   background: var(--accent-soft);

@@ -8,6 +8,7 @@ import {
   useState,
 } from 'react';
 import { useSearchParams } from 'next/navigation';
+import Link from 'next/link';
 import { ProtectedLayout } from '@/components/ProtectedLayout';
 import {
   ArrowLeft,
@@ -276,6 +277,10 @@ function Requests() {
       ]}
     >
       <div className="space-y-4">
+        <Link href="/" className="btn btn-secondary min-h-11">
+          <ArrowLeft size={16} aria-hidden="true" />
+          На главную
+        </Link>
         <div className="flex flex-wrap justify-between items-center gap-3">
           <div>
             <h1 className="text-2xl font-semibold">Мои обращения</h1>
@@ -283,14 +288,19 @@ function Requests() {
               Переписка с сервисной службой по вашим офисам
             </p>
           </div>
-          <button
-            className="btn btn-primary"
-            disabled={!canCreate}
-            onClick={() => setCreator(!creator)}
-          >
-            <Plus size={16} />
-            Новое обращение
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <ServiceRequestPriceList officeId={selectedOfficeId} />
+            {!creator && (
+              <button
+                className="btn btn-primary"
+                disabled={!canCreate}
+                onClick={() => setCreator(!creator)}
+              >
+                <Plus size={16} />
+                Новое обращение
+              </button>
+            )}
+          </div>
         </div>
         {!selectedOfficeId && (
           <p role="status" className="text-sm text-[var(--muted)]">
@@ -304,45 +314,52 @@ function Requests() {
           </p>
         )}
         {creator && canCreate && selectedOfficeId && (
-          <form className="card p-5 space-y-3" onSubmit={create}>
-            <label className="block">
-              Категория
-              <select
-                className="input mt-1"
-                aria-label="Категория обращения"
-                value={topic}
-                onChange={(e) =>
-                  setTopic(e.target.value as ServiceRequestTopic)
-                }
-              >
+          <form
+            className="card space-y-4 p-3.5 sm:p-5"
+            onSubmit={create}
+            aria-labelledby="new-request-heading"
+          >
+            <h2 id="new-request-heading" className="text-lg font-semibold">
+              Новое обращение
+            </h2>
+            <fieldset disabled={busy} className="min-w-0">
+              <legend>Категория</legend>
+              <div className="request-form-categories mt-2">
                 {Object.entries(SERVICE_REQUEST_TOPICS).map(([key, label]) => (
-                  <option key={key} value={key}>
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={topic === key}
+                    className="btn btn-secondary request-form-choice"
+                    onClick={() => setTopic(key as ServiceRequestTopic)}
+                  >
                     {label}
-                  </option>
+                  </button>
                 ))}
-              </select>
-            </label>
-            <label className="block">
-              Офис
-              <select
-                className="input mt-1"
-                value={selectedOfficeId}
-                onChange={(e) => setOfficeId(e.target.value)}
-              >
+              </div>
+            </fieldset>
+            <fieldset disabled={busy} className="min-w-0">
+              <legend>Офис</legend>
+              <div className="mt-2 grid gap-2 sm:flex sm:flex-wrap">
                 {user?.offices?.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.number} · {o.businessCenterName}
-                  </option>
+                  <button
+                    key={o.id}
+                    type="button"
+                    aria-pressed={selectedOfficeId === o.id}
+                    className="btn btn-secondary request-form-choice"
+                    onClick={() => setOfficeId(o.id)}
+                  >
+                    {[o.number, o.businessCenterName]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </button>
                 ))}
-              </select>
-            </label>
-            {topic === 'services' && (
-              <ServiceRequestPriceList officeId={selectedOfficeId} />
-            )}
+              </div>
+            </fieldset>
             <label className="block">
               Тема
               <input
-                className="input mt-1"
+                className="input mt-1 min-h-11"
                 required
                 minLength={3}
                 maxLength={160}
@@ -353,7 +370,7 @@ function Requests() {
             <label className="block">
               Описание
               <textarea
-                className="input mt-1"
+                className="input mt-1 min-h-28"
                 required
                 minLength={5}
                 maxLength={4000}
@@ -361,9 +378,23 @@ function Requests() {
                 onChange={(e) => setBody(e.target.value)}
               />
             </label>
-            <button className="btn btn-primary" disabled={busy}>
-              Отправить
-            </button>
+            <div className="grid gap-2 sm:flex sm:justify-end">
+              <button
+                type="submit"
+                className="btn btn-primary min-h-11"
+                disabled={busy}
+              >
+                {busy ? 'Отправляем…' : 'Отправить обращение'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary min-h-11 sm:-order-1"
+                disabled={busy}
+                onClick={() => setCreator(false)}
+              >
+                Отмена
+              </button>
+            </div>
           </form>
         )}
         <div className="request-workspace request-workspace--tenant">

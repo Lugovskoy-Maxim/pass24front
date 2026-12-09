@@ -710,3 +710,110 @@
     margin-left: auto;
   }
 }
+.request-form-categories {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.request-form-choice.btn {
+  min-width: 0;
+  min-height: 44px;
+  white-space: normal;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.request-form-choice[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.request-price-dialog {
+  inset: 0;
+  margin: auto;
+  width: min(58rem, calc(100% - 24px));
+  max-height: min(84dvh, 52rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.request-price-dialog::backdrop {
+  background: rgb(0 0 0 / 65%);
+}
+
+.request-price-dialog__heading {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  font-weight: 650;
+}
+
+.request-price-dialog__heading .btn {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.request-price-dialog .request-price-list__content {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.request-price-list__cards {
+  display: none;
+}
+
+@media (min-width: 640px) {
+  .request-form-categories {
+    display: flex;
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 800px) {
+  .request-price-list__catalog .request-price-list__table-scroll {
+    display: none;
+  }
+
+  .request-price-list__cards {
+    display: block;
+  }
+
+  .request-price-list__cards article {
+    padding: 12px;
+    border-top: 1px solid var(--border);
+    overflow-wrap: anywhere;
+  }
+
+  .request-price-list__cards h3 {
+    margin-bottom: 8px;
+    font-weight: 650;
+  }
+
+  .request-price-list__cards dl {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .request-price-list__cards dt {
+    color: var(--muted);
+  }
+
+  .request-price-list__cards p {
+    margin-top: 8px;
+  }
+}
