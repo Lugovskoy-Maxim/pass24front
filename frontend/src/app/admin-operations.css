@@ -105,6 +105,23 @@
 .booking-editor-form > fieldset > legend {
   font-weight: 650;
 }
+.booking-editor-form fieldset,
+.booking-editor-form .grid > label {
+  min-width: 0;
+}
+.booking-editor-services {
+  display: grid;
+  gap: 8px;
+}
+.booking-editor-services > label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5rem;
+  align-items: center;
+  gap: 12px;
+}
+.booking-editor-services > label > span {
+  overflow-wrap: anywhere;
+}
 .operations-notice {
   padding: 12px 16px;
   margin-bottom: 16px;

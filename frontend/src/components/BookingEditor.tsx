@@ -721,18 +721,15 @@ export function BookingEditor({
           {!!catalog?.services.length && (
             <fieldset>
               <legend className="text-sm mb-2">Дополнительные услуги</legend>
-              <div className="space-y-2 max-h-40 overflow-auto">
+              <div className="booking-editor-services">
                 {catalog.services.map((s) => (
-                  <label
-                    key={s.id}
-                    className="flex items-center justify-between gap-3 text-sm"
-                  >
+                  <label key={s.id} className="text-sm">
                     <span>
                       {s.name} · {money(s.price_minor)}
                     </span>
                     <input
                       aria-label={`Количество: ${s.name}`}
-                      className="input w-20"
+                      className="input"
                       type="number"
                       min="0"
                       max="1000"
