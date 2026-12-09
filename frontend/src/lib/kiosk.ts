@@ -20,6 +20,7 @@ export type KioskStatus = {
 };
 export type KioskSession = { token: string; user: User };
 export type KioskBookingContext = BookingContext & {
+  bookingProfile?: { type: string; privateDataComplete: boolean };
   bookingDefaults?: {
     payer?: BookingPayer;
     contactName?: string;

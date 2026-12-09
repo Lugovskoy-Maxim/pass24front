@@ -1222,7 +1222,7 @@ function Booking({
   const [email, setEmail] = useState('');
   const [payer, setPayer] = useState<BookingPayer>();
   const [rulesAccepted, setRulesAccepted] = useState(false);
-  const [contactName, setContactName] = useState('');
+  const [contactName, setContactName] = useState<string>();
   const defaultsOffice = useRef<string | undefined>(undefined);
   const [comment, setComment] = useState('');
   const [slots, setSlots] = useState<KioskSlot[]>([]);
@@ -1236,8 +1236,22 @@ function Booking({
     'qr_code',
   );
   const qrPaymentAvailable = context?.onlinePayment === 'configured';
-  const paymentMethod = qrPaymentAvailable ? preferredPayment : 'invoice';
-  const needsPayer = session.user.private_data_complete !== true;
+  const companyProfile =
+    (context?.bookingProfile?.type ?? session.user.profile_type) === 'company';
+  const needsPayer =
+    companyProfile &&
+    !(
+      context?.bookingProfile?.privateDataComplete ??
+      session.user.private_data_complete
+    );
+  const invoiceAvailable =
+    companyProfile &&
+    (!needsPayer || payer?.type === 'ooo' || payer?.type === 'ip');
+  const paymentMethod = invoiceAvailable
+    ? qrPaymentAvailable
+      ? preferredPayment
+      : 'invoice'
+    : 'qr_code';
   const [quote, setQuote] = useState<{
     value: BookingQuote;
     key: string;
@@ -1307,10 +1321,8 @@ function Booking({
       if (defaultsOffice.current !== officeId && nextContext.bookingDefaults) {
         defaultsOffice.current = officeId;
         const defaults = nextContext.bookingDefaults;
-        setPayer(
-          (current) => current ?? (needsPayer ? defaults.payer : undefined),
-        );
-        setContactName((current) => current || defaults.contactName || '');
+        setPayer((current) => current ?? defaults.payer);
+        setContactName((current) => current ?? defaults.contactName);
         setEmail((current) => current || defaults.email || '');
       }
       if (nextContext.rooms.some((room) => room.id === status.room.id)) {
@@ -1337,15 +1349,7 @@ function Booking({
     return () => {
       active = false;
     };
-  }, [
-    session.token,
-    officeId,
-    status.room.id,
-    date,
-    availabilityKey,
-    needsPayer,
-    onExit,
-  ]);
+  }, [session.token, officeId, status.room.id, date, availabilityKey, onExit]);
   const loaded = loadedKey === availabilityKey;
   const room = loaded
     ? context?.rooms.find((r) => r.id === status.room.id)
@@ -1414,8 +1418,12 @@ function Booking({
       : 0;
   const needsEmail = context?.bookingContact?.hasEmail === false;
   const needsName = context?.bookingContact?.hasName === false;
-  const payerName = payer && payer.type !== 'ooo' ? payer.name : undefined;
-  const showContactName = needsName && (!needsPayer || payer?.type === 'ooo');
+  const bookingPayer = needsPayer ? payer : undefined;
+  const payerName =
+    bookingPayer?.type !== 'ooo' ? bookingPayer?.name : undefined;
+  const bookingContactName = contactName ?? session.user.full_name ?? '';
+  const showContactName =
+    needsName && (!needsPayer || bookingPayer?.type === 'ooo');
   const draft: BookingDraft = {
     officeId,
     roomId: status.room.id,
@@ -1427,7 +1435,7 @@ function Booking({
     comment,
     email: needsEmail ? email.trim() || undefined : undefined,
     contactName: needsName
-      ? (payerName ?? contactName).trim() || undefined
+      ? (payerName ?? bookingContactName).trim() || undefined
       : undefined,
   };
   const key = JSON.stringify(draft);
@@ -1519,8 +1527,14 @@ function Booking({
     context?.kioskBookingEnabled === true &&
     (!needsEmail || validBookingEmail(email));
   const readyForPayment =
-    valid && (!needsPayer || !!payer) && validBookingPayer(payer);
-  const canSubmit = readyForPayment && !!currentQuote && rulesAccepted;
+    valid && (!needsPayer || !!bookingPayer) && validBookingPayer(bookingPayer);
+  const canSubmit =
+    readyForPayment &&
+    !!currentQuote &&
+    (currentQuote.total_amount_minor === 0 ||
+      qrPaymentAvailable ||
+      invoiceAvailable) &&
+    rulesAccepted;
   useEffect(() => {
     if (bookingStep !== 'payment' || !readyForPayment || retry || busy) return;
     let active = true;
@@ -1541,6 +1555,7 @@ function Booking({
           error instanceof ApiError &&
           error.code === 'payment_unavailable'
         ) {
+          setQuoteError({ key: quoteKey, message: getErrorMessage(error) });
           setContext(
             (value) => value && { ...value, onlinePayment: 'unavailable' },
           );
@@ -1577,7 +1592,7 @@ function Booking({
         command = {
           draft: {
             ...draft,
-            payer,
+            payer: bookingPayer,
             pricingFingerprint: currentQuote.pricing_fingerprint,
             rulesAccepted: true,
           },
@@ -1941,9 +1956,9 @@ function Booking({
                 <div className="kiosk-booking-key-rules">
                   <p>
                     <strong>Заказчик</strong> ·{' '}
-                    {payer?.type === 'ooo'
-                      ? payer.values.company?.fullName
-                      : payerName || contactName || session.user.full_name}
+                    {bookingPayer?.type === 'ooo'
+                      ? bookingPayer.values.company?.fullName
+                      : payerName || bookingContactName}
                   </p>
                   {selectedOffice?.number && (
                     <p>Офис {selectedOffice.number}</p>
@@ -1997,7 +2012,7 @@ function Booking({
                   {showContactName && (
                     <div className="text-sm">
                       <label htmlFor="kiosk-contact-name">
-                        {payer?.type === 'ooo'
+                        {bookingPayer?.type === 'ooo'
                           ? 'ФИО контактного лица'
                           : 'Имя для бронирования'}
                       </label>
@@ -2005,7 +2020,7 @@ function Booking({
                         id="kiosk-contact-name-hint"
                         className="kiosk-contact-hint kiosk-muted"
                       >
-                        В профиле нет имени.
+                        Проверьте имя для бронирования.
                       </span>
                       <input
                         id="kiosk-contact-name"
@@ -2013,7 +2028,7 @@ function Booking({
                         className="input"
                         autoComplete="off"
                         maxLength={191}
-                        value={contactName}
+                        value={bookingContactName}
                         disabled={busy || !!retry}
                         onChange={(e) => setContactName(e.target.value)}
                       />
@@ -2042,26 +2057,35 @@ function Booking({
                 <>
                   {currentQuote?.total_amount_minor !== 0 && (
                     <div>
-                      <BookingChoiceButtons
-                        label="Способ оплаты"
-                        options={[
-                          ...(qrPaymentAvailable
-                            ? [
-                                {
-                                  value: 'qr_code' as const,
-                                  label: 'По QR-коду (СБП)',
-                                },
-                              ]
-                            : []),
-                          { value: 'invoice', label: 'По счёту' },
-                        ]}
-                        value={paymentMethod}
-                        disabled={busy || !!retry}
-                        onChange={(method) => {
-                          setPaymentMethod(method);
-                          setQuote(null);
-                        }}
-                      />
+                      {(qrPaymentAvailable || invoiceAvailable) && (
+                        <BookingChoiceButtons
+                          label="Способ оплаты"
+                          options={[
+                            ...(qrPaymentAvailable
+                              ? [
+                                  {
+                                    value: 'qr_code' as const,
+                                    label: 'По QR-коду (СБП)',
+                                  },
+                                ]
+                              : []),
+                            ...(invoiceAvailable
+                              ? [
+                                  {
+                                    value: 'invoice' as const,
+                                    label: 'По счёту',
+                                  },
+                                ]
+                              : []),
+                          ]}
+                          value={paymentMethod}
+                          disabled={busy || !!retry}
+                          onChange={(method) => {
+                            setPaymentMethod(method);
+                            setQuote(null);
+                          }}
+                        />
+                      )}
                       {paymentMethod === 'invoice' && (
                         <p className="kiosk-muted">
                           Счёт будет оформлен на заказчика. Время закрепляется

@@ -159,6 +159,10 @@ export class ResidentBookingsController {
         hasEmail: Boolean(actor.accountEmail || bookingContact.hasEmail),
       },
       ...(kiosk === '1' && {
+        bookingProfile: {
+          type: profile.type,
+          privateDataComplete: profile.privateDataComplete === true,
+        },
         ...(req.user.kioskRoomId !== undefined && {
           bookingDefaults: await this.identity.kioskBookingDefaults(
             actor,
@@ -341,7 +345,7 @@ export class ResidentBookingsController {
       fail('validation_error', 'Минимальная длительность брони — 1 час.', 422);
     if (input.writeoff_min || input.payment_method === 'balance')
       await this.identity.assertCanSpendHours(actor, profile.profileId);
-    return { actor, input };
+    return { actor, input, profile };
   }
   @Post('quote')
   async quote(
@@ -393,7 +397,19 @@ export class ResidentBookingsController {
         'Подтвердите ознакомление с правилами бронирования и посещения бизнес-центра.',
         422,
       );
-    const { actor, input } = await this.input(user, body, deferGateway);
+    const kiosk = deferGateway || user.kioskRoomId !== undefined;
+    const { actor, input, profile } = await this.input(user, body, kiosk);
+    const companyPayer =
+      profile.type === 'company' &&
+      (body.payer === undefined ||
+        body.payer?.type === 'ooo' ||
+        body.payer?.type === 'ip');
+    if (kiosk && input.payment_method === 'invoice' && !companyPayer)
+      fail(
+        'invoice_not_available',
+        'Оплата по счёту доступна для организаций и ИП.',
+        422,
+      );
     if (
       deferGateway &&
       user.kioskRoomId !== undefined &&

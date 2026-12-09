@@ -216,6 +216,60 @@ describe('meeting room kiosk access', () => {
     ).resolves.toEqual({ total_amount_minor: 0 });
   });
 
+  it.each([
+    ['individual', undefined, 'invoice', false],
+    ['individual', { type: 'ooo' }, 'invoice', false],
+    ['individual', undefined, 'qr_code', true],
+    ['company', { type: 'individual' }, 'invoice', false],
+    ['company', undefined, 'invoice', true],
+  ] as const)(
+    'checks kiosk payment for profile %s, payer %j and method %s',
+    async (type, payer, paymentMethod, allowed) => {
+      const create = jest.fn().mockResolvedValue({ booking: { id: 1 } });
+      const api = new ResidentBookingsController(
+        {
+          residentActor: jest.fn().mockResolvedValue({ kind: 'resident' }),
+          profileIds: jest.fn().mockResolvedValue(['profile']),
+          profile: jest.fn().mockResolvedValue({
+            profile: { profileId: 'profile', type },
+            resource: {},
+          }),
+        } as unknown as OperationsIdentity,
+        { create } as unknown as OperationsBookings,
+        {
+          finishCreate: jest.fn().mockResolvedValue({}),
+        } as unknown as OperationsPayments,
+        {
+          officeForProfile: jest.fn().mockResolvedValue({ _id: 'office' }),
+        } as unknown as OfficeServicesService,
+      );
+      const result = api.createKiosk(
+        { user: { kioskRoomId: 301, permissions: ['requests.create'] } },
+        {
+          roomId: 301,
+          officeId: 'office',
+          date: '2099-10-20',
+          startMinute: 600,
+          endMinute: 660,
+          payer,
+          paymentMethod,
+          rulesAccepted: true,
+        },
+        'test-key',
+      );
+
+      if (allowed) {
+        await expect(result).resolves.toEqual({});
+        expect(create).toHaveBeenCalled();
+      } else {
+        await expect(result).rejects.toMatchObject({
+          response: { error: { code: 'invoice_not_available' } },
+        });
+        expect(create).not.toHaveBeenCalled();
+      }
+    },
+  );
+
   it.each(['create', 'createKiosk'] as const)(
     'requires rules acceptance and forwards booking payer data through %s',
     async (method) => {
