@@ -23,6 +23,7 @@ import {
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import type { Response } from 'express';
+import { ObjectId } from 'mongodb';
 import { PermissionsGuard } from '../auth/permissions.guard';
 import { RequireAllPermissions } from '../auth/permissions.decorator';
 import {
@@ -148,11 +149,58 @@ export class OperationsAdminController {
   @RequireAllPermissions('bookings.manage')
   async profiles(@Req() req: any, @Query('q') query = '') {
     const actor = await this.identity.nativeActor(req.user);
-    const term = query.trim().slice(0, 100).toLowerCase();
+    const normalize = (value: string) =>
+      value.toLowerCase().replace(/ё/g, 'е').trim();
+    const terms = normalize(String(query).slice(0, 100))
+      .split(/\s+/)
+      .filter(Boolean);
     const profiles = await this.store
       .canonical('profiles')
       .find({ status: 'active' })
       .toArray();
+    const profilesById = new Map(
+      profiles.map((profile) => [profile.profileId, profile]),
+    );
+    const officeIds = [
+      ...new Set(
+        profiles.flatMap((profile) => (profile.officeIds || []).map(String)),
+      ),
+    ];
+    const offices = officeIds.length
+      ? await this.store.connection
+          .db!.collection('offices')
+          .find(
+            {
+              $or: [
+                { externalId: { $in: officeIds } },
+                {
+                  _id: {
+                    $in: officeIds
+                      .filter((id) => /^[a-f\d]{24}$/i.test(id))
+                      .map((id) => new ObjectId(id)),
+                  },
+                },
+              ],
+              ...(actor.role &&
+                actor.role !== 'admin' && {
+                  property: {
+                    $in: (actor.propertyIds || [])
+                      .filter((id) => /^[a-f\d]{24}$/i.test(id))
+                      .map((id) => new ObjectId(id)),
+                  },
+                }),
+            },
+            { projection: { number: 1, externalId: 1 } },
+          )
+          .toArray()
+      : [];
+    const officesById = new Map<string, string>();
+    for (const office of offices) {
+      if (!office.number) continue;
+      officesById.set(String(office._id), String(office.number));
+      if (office.externalId)
+        officesById.set(String(office.externalId), String(office.number));
+    }
     const items: any[] = [];
     for (const profile of profiles) {
       if (!(await this.identity.canAccessProfile(actor, profile))) continue;
@@ -168,14 +216,34 @@ export class OperationsAdminController {
             .findOne({ subject: member.subject, identityStatus: 'active' })
         : null;
       if (!identity) continue;
+      const parent = profilesById.get(profile.resourceOwnerProfileId);
+      const officeNumbers = [
+        ...new Set(
+          [...(profile.officeIds || []), ...(parent?.officeIds || [])]
+            .map((id) => officesById.get(String(id)))
+            .filter((number): number is string => Boolean(number)),
+        ),
+      ];
       const item = {
         profile_id: profile.profileId,
         label: profile.label || profile.profileId,
         owner_subject: identity.subject,
         owner_name: identity.displayName || identity.name || '',
+        office_numbers: officeNumbers,
       };
-      if (!term || JSON.stringify(item).toLowerCase().includes(term))
-        items.push(item);
+      const searchText = normalize(
+        [
+          item.label,
+          profile.companyName,
+          item.owner_name,
+          item.profile_id,
+          item.owner_subject,
+          ...officeNumbers.map((number) => `офис ${number}`),
+        ]
+          .filter(Boolean)
+          .join(' '),
+      );
+      if (terms.every((term) => searchText.includes(term))) items.push(item);
       if (items.length >= 100) break;
     }
     return { items };

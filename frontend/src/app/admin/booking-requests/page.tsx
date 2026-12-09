@@ -177,6 +177,22 @@ export default function BookingRequestsPage() {
     );
   }, [catalog, view]);
   useEffect(() => {
+    const readQueue = () => {
+      const tab = new URLSearchParams(window.location.search).get('tab') || '';
+      setList(null);
+      setFilters((current) => ({
+        ...current,
+        tab: ['pending', 'kiosk', 'conflicts', 'history'].includes(tab)
+          ? tab
+          : '',
+        page: 1,
+      }));
+    };
+    readQueue();
+    window.addEventListener('popstate', readQueue);
+    return () => window.removeEventListener('popstate', readQueue);
+  }, []);
+  useEffect(() => {
     const query = new URLSearchParams(window.location.search);
     const id = Number(query.get('id'));
     if (id) {
@@ -409,19 +425,25 @@ export default function BookingRequestsPage() {
                 label="Очереди бронирований"
                 active={filters.tab}
                 items={[
-                  { value: '', label: 'Все' },
-                  { value: 'kiosk', label: 'С киоска' },
                   {
                     value: 'pending',
                     label: 'Требуют действий',
                     count: counts?.bookings,
                   },
+                  { value: '', label: 'Все заявки' },
+                  { value: 'kiosk', label: 'С киоска' },
                   { value: 'conflicts', label: 'Конфликты' },
                   { value: 'history', label: 'История' },
                 ]}
-                onChange={(tab) =>
-                  setFilters((current) => ({ ...current, tab, page: 1 }))
-                }
+                onChange={(tab) => {
+                  if (tab === filters.tab) return;
+                  const url = new URL(window.location.href);
+                  if (tab) url.searchParams.set('tab', tab);
+                  else url.searchParams.delete('tab');
+                  window.history.replaceState(window.history.state, '', url);
+                  setList(null);
+                  setFilters((current) => ({ ...current, tab, page: 1 }));
+                }}
               />
               <div
                 className="operations-view"
@@ -700,6 +722,9 @@ export default function BookingRequestsPage() {
             </section>
           )}
           <BookingRequestsList
+            queueTitle={
+              filters.tab === 'pending' ? 'Требуют действий' : undefined
+            }
             list={list}
             loading={listLoading}
             page={filters.page}

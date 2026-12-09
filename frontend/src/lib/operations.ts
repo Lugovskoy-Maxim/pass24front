@@ -279,6 +279,7 @@ export const operations = {
         label: string;
         owner_subject: string;
         owner_name: string;
+        office_numbers?: string[];
       }>;
     }>('/admin/booking-requests/profiles' + params({ q: search })),
   hours: (profile: string) =>

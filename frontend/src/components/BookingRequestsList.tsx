@@ -125,6 +125,7 @@ function BookingSource({ booking }: { booking: Booking }) {
 }
 
 export function BookingRequestsList({
+  queueTitle = 'Заявки',
   list,
   loading,
   page,
@@ -132,6 +133,7 @@ export function BookingRequestsList({
   onOpen,
   onReset,
 }: {
+  queueTitle?: string;
   list: Page<Booking> | null;
   loading: boolean;
   page: number;
@@ -147,7 +149,7 @@ export function BookingRequestsList({
     >
       <div className="booking-register__heading">
         <h2>
-          Заявки <span>{list?.total ?? '…'}</span>
+          {queueTitle} <span>{loading ? '…' : (list?.total ?? '…')}</span>
         </h2>
         <span className="booking-secondary" role="status">
           {loading ? 'Обновляем…' : 'Время московское'}
@@ -159,7 +161,11 @@ export function BookingRequestsList({
         </div>
       ) : !list.items.length ? (
         <OperationsEmptyState
-          title="Заявок пока нет"
+          title={
+            queueTitle === 'Требуют действий' && !onReset
+              ? 'Нет заявок, требующих действий'
+              : 'Заявок пока нет'
+          }
           description="Измените фильтры или выберите другую очередь."
           onReset={onReset}
         />
@@ -231,11 +237,11 @@ export function BookingRequestsList({
                     <td>
                       <button
                         type="button"
-                        className="booking-open"
+                        className="booking-open booking-open--labeled"
                         aria-label={`Открыть заявку ${item.number}`}
                         onClick={() => onOpen(item.id)}
                       >
-                        <ArrowUpRight size={17} />
+                        Открыть <ArrowUpRight size={15} aria-hidden="true" />
                       </button>
                     </td>
                   </tr>

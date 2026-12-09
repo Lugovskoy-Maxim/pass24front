@@ -421,9 +421,21 @@ export function BookingEditor({
       onChange={() => setQuote(null)}
     >
       {wizard && (
-        <h2 ref={heading} tabIndex={-1} className="font-semibold">
-          Шаг {step + 1} из {steps.length} · {steps[step]}
-        </h2>
+        <>
+          <ol className="booking-editor-steps" aria-label="Шаги бронирования">
+            {steps.map((label, index) => (
+              <li
+                key={label}
+                aria-current={index === step ? 'step' : undefined}
+              >
+                <span aria-hidden="true">{index + 1}</span> {label}
+              </li>
+            ))}
+          </ol>
+          <h2 ref={heading} tabIndex={-1} className="text-xl font-semibold">
+            {steps[step]}
+          </h2>
+        </>
       )}
       {wizard && step > 0 && selectedRoom && (
         <div className="text-sm space-y-1">
@@ -473,78 +485,97 @@ export function BookingEditor({
             <legend className="text-sm mb-2">Дата и время · Москва</legend>
             {segments.map((segment, i) => (
               <div key={i} className="space-y-2">
-                <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] gap-2">
-                  <input
-                    aria-label="Дата"
-                    type="date"
-                    required
-                    className="input min-w-0 col-span-3 sm:col-span-1"
-                    value={segment.date}
-                    onChange={(e) =>
-                      setSegments((s) =>
-                        s.map((v, j) =>
-                          j === i ? { ...v, date: e.target.value } : v,
-                        ),
-                      )
-                    }
-                  />
-                  <input
-                    aria-label="Начало"
-                    type="time"
-                    required
-                    step={1800}
-                    className="input min-w-0"
-                    value={clock(segment.start_minute)}
-                    onChange={(e) =>
-                      setSegments((s) =>
-                        s.map((v, j) =>
-                          j === i
-                            ? { ...v, start_minute: minutes(e.target.value) }
-                            : v,
-                        ),
-                      )
-                    }
-                  />
-                  <input
-                    aria-label="Окончание"
-                    type="time"
-                    required
-                    step={1800}
-                    className="input min-w-0"
-                    value={clock(segment.end_minute)}
-                    onChange={(e) =>
-                      setSegments((s) =>
-                        s.map((v, j) =>
-                          j === i
-                            ? { ...v, end_minute: minutes(e.target.value) }
-                            : v,
-                        ),
-                      )
-                    }
-                  />
-                  <button
-                    type="button"
-                    aria-label="Удалить интервал"
-                    disabled={segments.length < 2}
-                    onClick={() =>
-                      setSegments((s) => s.filter((_, j) => j !== i))
-                    }
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                <div className="booking-editor-times">
+                  <label>
+                    Дата
+                    <input
+                      aria-label="Дата"
+                      type="date"
+                      required
+                      className="input"
+                      value={segment.date}
+                      onChange={(e) =>
+                        setSegments((s) =>
+                          s.map((v, j) =>
+                            j === i ? { ...v, date: e.target.value } : v,
+                          ),
+                        )
+                      }
+                    />
+                  </label>
+                  <label>
+                    Начало
+                    <input
+                      aria-label="Начало"
+                      type="time"
+                      required
+                      step={1800}
+                      className="input min-w-0"
+                      value={clock(segment.start_minute)}
+                      onChange={(e) =>
+                        setSegments((s) =>
+                          s.map((v, j) =>
+                            j === i
+                              ? { ...v, start_minute: minutes(e.target.value) }
+                              : v,
+                          ),
+                        )
+                      }
+                    />
+                  </label>
+                  <label>
+                    Окончание
+                    <input
+                      aria-label="Окончание"
+                      type="time"
+                      required
+                      step={1800}
+                      className="input min-w-0"
+                      value={clock(segment.end_minute)}
+                      onChange={(e) =>
+                        setSegments((s) =>
+                          s.map((v, j) =>
+                            j === i
+                              ? { ...v, end_minute: minutes(e.target.value) }
+                              : v,
+                          ),
+                        )
+                      }
+                    />
+                  </label>
+                  {segments.length > 1 && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      aria-label="Удалить интервал"
+                      onClick={() =>
+                        setSegments((s) => s.filter((_, j) => j !== i))
+                      }
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
                 {wizard && !!room && segment.date && (
-                  <BookingTimeSlots
-                    key={room + ':' + segment.date}
-                    room={room}
-                    segment={segment}
-                    onSelect={(next) => {
-                      setSegments((items) =>
-                        items.map((item, index) => (index === i ? next : item)),
-                      );
-                      setQuote(null);
-                    }}
-                  />
+                  <>
+                    <p className="text-sm text-[var(--muted)]">
+                      Выберите начало в расписании. Нажмите соседний свободный
+                      слот, чтобы продлить интервал.
+                    </p>
+                    <BookingTimeSlots
+                      key={room + ':' + segment.date}
+                      room={room}
+                      segment={segment}
+                      onSelect={(next) => {
+                        setSegments((items) =>
+                          items.map((item, index) =>
+                            index === i ? next : item,
+                          ),
+                        );
+                        setQuote(null);
+                      }}
+                    />
+                  </>
                 )}
               </div>
             ))}
@@ -622,7 +653,7 @@ export function BookingEditor({
               <input
                 aria-label="Поиск резидента"
                 className="input"
-                placeholder="ФИО арендатора или название компании"
+                placeholder="Название компании, ФИО или номер офиса"
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
@@ -650,6 +681,8 @@ export function BookingEditor({
                 {(resolvedSearch === search ? profiles : []).map((p) => (
                   <option key={p.profile_id} value={p.profile_id}>
                     {p.label} · {p.owner_name}
+                    {!!p.office_numbers?.length &&
+                      ` · Офис: ${p.office_numbers.join(', ')}`}
                   </option>
                 ))}
               </select>
