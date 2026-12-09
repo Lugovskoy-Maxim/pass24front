@@ -15,6 +15,7 @@ import {
   fail,
   isExpiredKioskCash,
   isExpiredInvoiceRequest,
+  isStaleIndividualKioskInvoice,
   OperationsActor,
   paymentPolicy,
   parseMoscow,
@@ -1200,6 +1201,12 @@ export class OperationsPayments implements OnModuleInit, OnModuleDestroy {
           $or: [
             { date: { $lt: date } },
             { date, start_minute: { $lte: hours * 60 + minutes } },
+            {
+              source: 'kiosk',
+              payment_method: 'invoice',
+              profile_type: 'individual',
+              created_at: { $lt: `${date} 00:00:00` },
+            },
           ],
         },
         { projection: { id: 1, revision: 1 } },
@@ -1225,7 +1232,9 @@ export class OperationsPayments implements OnModuleInit, OnModuleDestroy {
               row,
               row.payment_method === 'cash'
                 ? 'Время бронирования наступило, оплата наличными не подтверждена.'
-                : 'Время бронирования наступило, оплата по счёту не подтверждена.',
+                : isStaleIndividualKioskInvoice(row, now)
+                  ? 'Неоплаченная заявка прошлых дней. Оплата по счёту в киоске недоступна для физлиц.'
+                  : 'Время бронирования наступило, оплата по счёту не подтверждена.',
               session,
             );
           return { ok: true };

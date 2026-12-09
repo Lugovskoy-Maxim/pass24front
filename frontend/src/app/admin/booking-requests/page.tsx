@@ -25,6 +25,7 @@ import {
 } from '@/components/GuestInvoiceFields';
 import { BookingEditor } from '@/components/BookingEditor';
 import { BookingKeyRules } from '@/components/BookingRules';
+import { AdminModal } from '@/components/AdminModal';
 import { PageError } from '@/components/PageError';
 import {
   BookingRequestsList,
@@ -71,6 +72,20 @@ const calendarLabels: Record<string, string> = {
   blocked: 'Блокировка',
 };
 
+const cancellationTemplates = [
+  { label: 'По просьбе заказчика', reason: 'По просьбе заказчика.' },
+  { label: 'Дубль заявки', reason: 'Дублирующая заявка.' },
+  { label: 'Ошибка в заявке', reason: 'Заявка оформлена ошибочно.' },
+  {
+    label: 'Помещение недоступно',
+    reason: 'Помещение недоступно в выбранное время.',
+  },
+];
+const unpaidCancellationTemplate = {
+  label: 'Оплата не поступила',
+  reason: 'Оплата по заявке не поступила.',
+};
+
 export default function BookingRequestsPage() {
   const { user } = useAuth();
   const { toast } = useToast();
@@ -94,7 +109,7 @@ export default function BookingRequestsPage() {
     tab: '',
     page: 1,
   });
-  const [view, setView] = useState('list');
+  const [view, setView] = useState('calendar');
   const [calendar, setCalendar] = useState<{
     key: string;
     slots: Array<{
@@ -109,7 +124,11 @@ export default function BookingRequestsPage() {
     Segment & { room_id: number }
   >();
   const [action, setAction] = useState('');
+  const [refundHours, setRefundHours] = useState<boolean | null>(null);
+  const [refundWindowExpired, setRefundWindowExpired] = useState(false);
+  const [actionError, setActionError] = useState('');
   const [note, setNote] = useState('');
+  const actionNoteRef = useRef<HTMLTextAreaElement>(null);
   const [invoiceParty, setInvoiceParty] = useState<GuestInvoiceParty>({
     profile_type: 'individual',
     legal_form: null,
@@ -177,20 +196,27 @@ export default function BookingRequestsPage() {
     );
   }, [catalog, view]);
   useEffect(() => {
-    const readQueue = () => {
-      const tab = new URLSearchParams(window.location.search).get('tab') || '';
+    const readQueue = (initial = false) => {
+      const requestedTab =
+        new URLSearchParams(window.location.search).get('tab') || '';
+      const tab = ['pending', 'kiosk', 'conflicts', 'history'].includes(
+        requestedTab,
+      )
+        ? requestedTab
+        : '';
+      if (initial && tab) setView('list');
       setList(null);
       setFilters((current) => ({
         ...current,
-        tab: ['pending', 'kiosk', 'conflicts', 'history'].includes(tab)
-          ? tab
-          : '',
+        tab,
+        ...(initial && !tab && { date: bookingDay() }),
         page: 1,
       }));
     };
-    readQueue();
-    window.addEventListener('popstate', readQueue);
-    return () => window.removeEventListener('popstate', readQueue);
+    const onPopState = () => readQueue();
+    readQueue(true);
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
   }, []);
   useEffect(() => {
     const query = new URLSearchParams(window.location.search);
@@ -276,8 +302,36 @@ export default function BookingRequestsPage() {
     setAction('');
     setNote('');
   };
+  const closeAction = () => {
+    if (busy) return;
+    setAction('');
+    setNote('');
+    setActionError('');
+  };
+  const refundDeadline = Date.parse(
+    detail?.booking.cancellation_deadline ?? '',
+  );
+  const canRefundHours = !refundWindowExpired && Date.now() <= refundDeadline;
+  const refundableHours = detail?.refundable_hours_min ?? 0;
+  useEffect(() => {
+    if (action !== 'cancel' || !Number.isFinite(refundDeadline)) return;
+    const remaining = refundDeadline - Date.now();
+    if (remaining < 0 || remaining >= 2_147_483_647) return;
+    const timer = window.setTimeout(
+      () => setRefundWindowExpired(true),
+      remaining + 1,
+    );
+    return () => window.clearTimeout(timer);
+  }, [action, refundDeadline]);
   const run = async () => {
-    if (!detail || busy) return;
+    if (!detail || busy || !writable) return;
+    const refundRequested =
+      action === 'cancel' &&
+      refundableHours > 0 &&
+      Date.now() <= refundDeadline &&
+      refundHours === true;
+    let hoursReturned = 0;
+    setActionError('');
     setBusy(true);
     try {
       if (
@@ -304,14 +358,18 @@ export default function BookingRequestsPage() {
             note,
             reason: note,
             comment_admin: note,
+            ...(action === 'cancel' && { refund_hours: refundRequested }),
             ...(action === 'issue-invoice' &&
             detail.booking.requisites_complete === false
               ? { invoice_party: guestInvoicePayload(invoiceParty) }
               : {}),
           },
         );
-        if (result.booking) setDetail(result);
-        else await open(detail.booking.id);
+        if (result.booking) {
+          setDetail(result);
+          if (refundRequested)
+            hoursReturned = refundableHours - result.refundable_hours_min;
+        } else await open(detail.booking.id);
       }
       setAction('');
       setNote('');
@@ -319,16 +377,26 @@ export default function BookingRequestsPage() {
       toast(
         action === 'send-payment-link'
           ? 'Отправка ссылки поставлена в очередь'
-          : 'Изменения сохранены',
+          : action === 'cancel'
+            ? hoursReturned > 0
+              ? `Бронь отменена. На баланс возвращено ${hoursReturned} мин.`
+              : refundableHours > 0
+                ? 'Бронь отменена. Часы не возвращены.'
+                : 'Бронь отменена.'
+            : 'Изменения сохранены',
         'success',
       );
     } catch (e) {
-      toast(getErrorMessage(e), 'error');
+      setActionError(getErrorMessage(e));
     } finally {
       setBusy(false);
     }
   };
   const b = detail?.booking;
+  const cancellationReasons =
+    b?.payment_status === 'unpaid'
+      ? [...cancellationTemplates, unpaidCancellationTemplate]
+      : cancellationTemplates;
   const firstSlot = b?.segments
     .slice()
     .sort(
@@ -342,6 +410,23 @@ export default function BookingRequestsPage() {
       : b?.payment_method === 'invoice'
         ? 'Подтвердить оплату по счёту'
         : 'Подтвердить получение оплаты';
+  const actionTitle =
+    (
+      {
+        'resolve-attention': 'Зафиксировать решение конфликта',
+        confirm: 'Подтвердить бронирование',
+        'mark-paid': paymentConfirmation,
+        cancel: 'Отменить бронирование',
+        comment: 'Комментарий администратора',
+        hours: 'Корректировка часов',
+        'issue-invoice': 'Выставить счёт',
+        'send-invoice': 'Отправить счёт заказчику',
+        'send-payment-link': 'Отправить ссылку на оплату заказчику',
+      } as Record<string, string>
+    )[action] ?? '';
+  const requiresReason = ['cancel', 'hours', 'resolve-attention'].includes(
+    action,
+  );
   const showList = !selectedBookingId && !editor;
   const hasFilters = !!(
     filters.search ||
@@ -762,10 +847,13 @@ export default function BookingRequestsPage() {
               {b.room?.type === 'meeting' &&
                 b.cancellation_deadline &&
                 firstSlot && (
-                  <BookingKeyRules
-                    date={firstSlot.date}
-                    startMinute={firstSlot.start_minute}
-                  />
+                  <details className="booking-history">
+                    <summary>Правила для заказчика</summary>
+                    <BookingKeyRules
+                      date={firstSlot.date}
+                      startMinute={firstSlot.start_minute}
+                    />
+                  </details>
                 )}
               {!!b.services.length && (
                 <div>
@@ -794,23 +882,20 @@ export default function BookingRequestsPage() {
                 </div>
               )}
               <div className="booking-detail-actions">
-                {canBookingAction(b.status, 'confirm') && (
-                  <>
-                    <button
-                      className="btn btn-primary"
-                      disabled={
-                        !writable ||
-                        busy ||
-                        (b.payment_method !== 'postpay' &&
-                          b.payment_status !== 'paid')
-                      }
-                      onClick={() => setAction('confirm')}
-                    >
-                      <Check className="w-4 h-4" />
-                      Подтвердить бронирование
-                    </button>
-                  </>
-                )}
+                {canBookingAction(b.status, 'confirm') &&
+                  (b.payment_method === 'postpay' ||
+                    b.payment_status === 'paid') && (
+                    <>
+                      <button
+                        className="btn btn-success"
+                        disabled={!writable || busy}
+                        onClick={() => setAction('confirm')}
+                      >
+                        <Check className="w-4 h-4" />
+                        Подтвердить бронирование
+                      </button>
+                    </>
+                  )}
                 {(canBookingAction(b.status, 'mark-paid') ||
                   (b.status === 'cancelled' &&
                     b.payment_method === 'invoice' &&
@@ -839,11 +924,15 @@ export default function BookingRequestsPage() {
                 )}
                 {canBookingAction(b.status, 'cancel') && (
                   <button
-                    className="btn btn-secondary"
+                    className="btn btn-danger"
                     disabled={!writable}
-                    onClick={() => setAction('cancel')}
+                    onClick={() => {
+                      setRefundHours(null);
+                      setRefundWindowExpired(false);
+                      setAction('cancel');
+                    }}
                   >
-                    Отменить
+                    Отменить бронь
                   </button>
                 )}
                 <button
@@ -877,12 +966,6 @@ export default function BookingRequestsPage() {
                   Связанные обращения
                 </Link>
               </div>
-              {cancellationClosed && canBookingAction(b.status, 'cancel') && (
-                <p className="text-sm text-[var(--muted)]">
-                  Срок самостоятельной отмены истёк. Администратор может
-                  отменить бронь с указанием причины.
-                </p>
-              )}
               {finance && (
                 <div className="flex flex-wrap gap-2">
                   {b.status === 'hold' && (
@@ -977,27 +1060,15 @@ export default function BookingRequestsPage() {
                   )}
                 </div>
               )}
-              {action && (
-                <div className="booking-detail-section booking-detail-section--action space-y-3">
-                  <h3 className="font-semibold">
-                    {
-                      (
-                        {
-                          'resolve-attention':
-                            'Зафиксировать решение конфликта',
-                          confirm: 'Подтвердить бронирование',
-                          'mark-paid': paymentConfirmation,
-                          cancel: 'Отменить бронирование',
-                          comment: 'Комментарий администратора',
-                          hours: 'Корректировка часов',
-                          'issue-invoice': 'Выставить счёт',
-                          'send-invoice': 'Отправить счёт заказчику',
-                          'send-payment-link':
-                            'Отправить ссылку на оплату заказчику',
-                        } as Record<string, string>
-                      )[action]
-                    }
-                  </h3>
+              <AdminModal
+                open={!!action}
+                title={actionTitle}
+                onClose={closeAction}
+              >
+                <div className="space-y-4">
+                  <p className="text-sm text-[var(--muted)]">
+                    Заявка {b.number}
+                  </p>
                   {action === 'mark-paid' &&
                     b.source === 'kiosk' &&
                     b.payment_method === 'cash' && (
@@ -1015,10 +1086,45 @@ export default function BookingRequestsPage() {
                       />
                     )}
                   {action === 'cancel' && (
-                    <p className="text-sm text-[var(--muted)]">
-                      Будет возвращено {detail.refundable_hours_min} мин. Отмена
-                      не выполняет денежный возврат.
-                    </p>
+                    <div className="space-y-2 text-sm text-[var(--muted)]">
+                      {cancellationClosed && (
+                        <p>Срок самостоятельной отмены для заказчика истёк.</p>
+                      )}
+                      {refundableHours > 0 && !canRefundHours && (
+                        <p>
+                          Списанные часы не вернутся. Для возврата нужно не
+                          меньше двух часов до начала брони.
+                        </p>
+                      )}
+                      {refundableHours > 0 && canRefundHours && (
+                        <fieldset className="space-y-2" disabled={busy}>
+                          <legend className="mb-1 font-medium">
+                            Вернуть на баланс резидента {refundableHours} мин?
+                          </legend>
+                          <label className="flex items-center gap-2">
+                            <input
+                              type="radio"
+                              name="booking-refund-hours"
+                              checked={refundHours === true}
+                              onChange={() => setRefundHours(true)}
+                            />
+                            Вернуть часы
+                          </label>
+                          <label className="flex items-center gap-2">
+                            <input
+                              type="radio"
+                              name="booking-refund-hours"
+                              checked={refundHours === false}
+                              onChange={() => setRefundHours(false)}
+                            />
+                            Без возврата
+                          </label>
+                        </fieldset>
+                      )}
+                      {b.payment_status === 'paid' && (
+                        <p>Денежный возврат оформляется отдельно.</p>
+                      )}
+                    </div>
                   )}
                   {action === 'hours' && (
                     <div className="grid grid-cols-2 gap-3">
@@ -1041,6 +1147,38 @@ export default function BookingRequestsPage() {
                       />
                     </div>
                   )}
+                  {action === 'cancel' && (
+                    <fieldset disabled={busy}>
+                      <legend className="mb-2 text-sm">Частые причины</legend>
+                      <div className="flex flex-wrap gap-2">
+                        {cancellationReasons.map(({ label, reason }) => (
+                          <button
+                            key={label}
+                            type="button"
+                            className="btn btn-secondary text-sm"
+                            onClick={() => setNote(reason)}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          className="btn btn-secondary text-sm"
+                          onClick={() => {
+                            if (
+                              cancellationReasons.some(
+                                ({ reason }) => reason === note,
+                              )
+                            )
+                              setNote('');
+                            actionNoteRef.current?.focus();
+                          }}
+                        >
+                          Другое
+                        </button>
+                      </div>
+                    </fieldset>
+                  )}
                   {[
                     'cancel',
                     'comment',
@@ -1048,27 +1186,50 @@ export default function BookingRequestsPage() {
                     'mark-paid',
                     'resolve-attention',
                   ].includes(action) && (
-                    <textarea
-                      aria-label="Причина или комментарий"
-                      placeholder={
-                        action === 'cancel' || action === 'hours'
-                          ? 'Причина (обязательно)'
-                          : 'Комментарий'
-                      }
-                      className="input"
-                      value={note}
-                      onChange={(e) => setNote(e.target.value)}
-                    />
+                    <label className="block text-sm">
+                      {requiresReason ? 'Причина (обязательно)' : 'Комментарий'}
+                      <textarea
+                        ref={actionNoteRef}
+                        className="input mt-1"
+                        required={requiresReason}
+                        disabled={busy}
+                        rows={3}
+                        value={note}
+                        onChange={(e) => setNote(e.target.value)}
+                      />
+                    </label>
                   )}
-                  <div className="flex gap-2">
+                  {actionError && (
+                    <p role="alert" className="booking-alert text-sm">
+                      {actionError}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap justify-end gap-2">
                     <button
-                      className="btn btn-primary"
+                      className="btn btn-secondary"
+                      disabled={busy}
+                      onClick={closeAction}
+                    >
+                      {action === 'cancel' ? 'Оставить бронь' : 'Закрыть'}
+                    </button>
+                    <button
+                      className={
+                        action === 'cancel'
+                          ? 'btn btn-danger'
+                          : action === 'confirm'
+                            ? 'btn btn-success'
+                            : 'btn btn-primary'
+                      }
                       disabled={
                         busy ||
-                        (['cancel', 'hours', 'resolve-attention'].includes(
-                          action,
-                        ) &&
-                          !note.trim())
+                        !writable ||
+                        (action === 'cancel' &&
+                          refundableHours > 0 &&
+                          canRefundHours &&
+                          refundHours === null) ||
+                        (requiresReason && !note.trim()) ||
+                        (action === 'hours' &&
+                          (!Number.isInteger(amount) || amount < 1))
                       }
                       onClick={() => void run()}
                     >
@@ -1076,23 +1237,13 @@ export default function BookingRequestsPage() {
                         ? 'Сохранение…'
                         : action === 'mark-paid'
                           ? 'Зафиксировать оплату'
-                          : action === 'confirm'
-                            ? 'Подтвердить бронирование'
-                            : 'Выполнить'}
-                    </button>
-                    <button
-                      className="btn btn-secondary"
-                      disabled={busy}
-                      onClick={() => {
-                        setAction('');
-                        setNote('');
-                      }}
-                    >
-                      Закрыть форму
+                          : action === 'comment' || action === 'hours'
+                            ? 'Сохранить'
+                            : actionTitle}
                     </button>
                   </div>
                 </div>
-              )}
+              </AdminModal>
               <details className="booking-history">
                 <summary>
                   История действий <span>{detail.history.length}</span>
@@ -1105,23 +1256,33 @@ export default function BookingRequestsPage() {
                     >
                       {operationDate(h.created_at)} · {h.actor_label}
                       <p className="text-[var(--muted)]">
-                        {(
-                          {
-                            'booking.created': 'Заявка создана',
-                            'booking.confirm': 'Бронь подтверждена',
-                            'booking.mark-paid': 'Получена оплата',
-                            'booking.cancelled': 'Бронь отменена',
-                            'booking.completed': 'Бронь завершена',
-                            'booking.edit': 'Бронь изменена',
-                            'booking.transfer': 'Бронь перенесена',
-                            'booking.extend': 'Бронь продлена',
-                            'payment.received': 'Получена онлайн-оплата',
-                            'invoice.issued': 'Выставлен счёт',
-                            'booking.comment': 'Изменён комментарий',
-                            'booking.blocked': 'Время заблокировано',
-                          } as Record<string, string>
-                        )[h.action] || 'Действие с бронированием'}
+                        {h.action === 'booking.created' &&
+                        h.details?.status === 'hold'
+                          ? 'Создан резерв до оплаты'
+                          : (
+                              {
+                                'booking.created': 'Заявка создана',
+                                'booking.confirm': 'Бронь подтверждена',
+                                'booking.mark-paid': 'Получена оплата',
+                                'booking.cancelled': 'Бронь отменена',
+                                'booking.completed': 'Бронь завершена',
+                                'booking.edit': 'Бронь изменена',
+                                'booking.transfer': 'Бронь перенесена',
+                                'booking.extend': 'Бронь продлена',
+                                'payment.received': 'Получена онлайн-оплата',
+                                'invoice.issued': 'Выставлен счёт',
+                                'booking.comment': 'Изменён комментарий',
+                                'booking.blocked': 'Время заблокировано',
+                              } as Record<string, string>
+                            )[h.action] || 'Действие с бронированием'}
                       </p>
+                      {h.action === 'booking.cancelled' &&
+                        !!h.details?.hours_refunded_min && (
+                          <p className="text-[var(--muted)]">
+                            На баланс возвращено {h.details.hours_refunded_min}{' '}
+                            мин.
+                          </p>
+                        )}
                     </li>
                   ))}
                 </ul>

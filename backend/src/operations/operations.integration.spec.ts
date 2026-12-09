@@ -1312,6 +1312,46 @@ describe('Operations with real replica-set transactions', () => {
       clock.mockRestore();
     }
   });
+  it.each([
+    [0, true, 30],
+    [1, true, 0],
+    [-1, false, 0],
+    [-1, undefined, 0],
+  ])(
+    'enforces the refund choice %s ms after the admin cutoff with refund_hours=%s',
+    async (offset, refundHours, refunded) => {
+      const { booking } = await bookings.create(
+        resident,
+        input,
+        'admin-cancellation-refund',
+      );
+      const cutoff = Date.parse(booking.cancellation_deadline!);
+      const clock = jest.spyOn(Date, 'now').mockReturnValue(cutoff + offset);
+      try {
+        await expect(
+          bookings.action(
+            admin,
+            booking.id,
+            'cancel',
+            {
+              revision: booking.revision,
+              reason: 'Тест отмены',
+              refund_hours: refundHours,
+            },
+            'admin-cancel',
+          ),
+        ).resolves.toMatchObject({
+          booking: { status: 'cancelled', hours_debited_min: 30 - refunded },
+          refundable_hours_min: 30 - refunded,
+        });
+        expect(
+          (await store.collection('hours_accounts').findOne({}))?.balance_min,
+        ).toBe(570 + refunded);
+      } finally {
+        clock.mockRestore();
+      }
+    },
+  );
   it('checks revisions and limits manual refunds to actual unreturned debits', async () => {
     const a = await bookings.create(resident, input, 'create-hours');
     await expect(
@@ -2176,6 +2216,38 @@ describe('Operations with real replica-set transactions', () => {
     expect(
       await store.collection('hours_ledger').countDocuments(bookingId),
     ).toBe(0);
+    expect(await collection.countDocuments({ status: 'cancelled' })).toBe(1);
+  });
+
+  it('cancels yesterday’s unpaid individual kiosk invoice before the slot starts', async () => {
+    const { booking } = await bookings.create(
+      resident,
+      input,
+      'kiosk-old-individual-invoice',
+      undefined,
+      'kiosk',
+    );
+    const collection = store.collection('bookings');
+    const oldInvoice = {
+      payment_method: 'invoice',
+      profile_type: 'individual',
+      created_at: '2000-01-01 11:40:00',
+    };
+    await collection.updateOne({ id: booking.id }, { $set: oldInvoice });
+    await collection.insertMany([
+      { ...booking, ...oldInvoice, id: 90, profile_type: 'company' },
+      { ...booking, ...oldInvoice, id: 91, payment_status: 'paid' },
+    ]);
+
+    await payments.tick();
+    await payments.tick();
+
+    const detail = await bookings.detail(admin, booking.id);
+    expect(detail.booking).toMatchObject({
+      status: 'cancelled',
+      needs_action: false,
+      revision: booking.revision + 1,
+    });
     expect(await collection.countDocuments({ status: 'cancelled' })).toBe(1);
   });
 

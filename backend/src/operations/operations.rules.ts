@@ -244,11 +244,25 @@ export function isExpiredKioskCash(row: any, now = Date.now()): boolean {
     parseMoscow(`${row.date} 00:00:00`) + row.start_minute * 60_000 <= now
   );
 }
+export function isStaleIndividualKioskInvoice(
+  row: any,
+  now = new Date(),
+): boolean {
+  return (
+    row.payment_method === 'invoice' &&
+    row.profile_type === 'individual' &&
+    isUnpaidKioskRequest(row) &&
+    parseMoscow(row.created_at || '') <
+      parseMoscow(`${sqlNow(now).slice(0, 10)} 00:00:00`)
+  );
+}
+
 export function isExpiredInvoiceRequest(row: any, now = Date.now()): boolean {
   return (
     row.payment_method === 'invoice' &&
     isUnreservedBookingRequest(row) &&
-    parseMoscow(`${row.date} 00:00:00`) + row.start_minute * 60_000 <= now
+    (parseMoscow(`${row.date} 00:00:00`) + row.start_minute * 60_000 <= now ||
+      isStaleIndividualKioskInvoice(row, new Date(now)))
   );
 }
 export function blocksAvailability(row: any, now = Date.now()): boolean {
@@ -274,7 +288,7 @@ export function bookingNeedsAction(row: any): boolean {
   if (row.requires_attention) return true;
   if (['completed', 'cancelled', 'draft', 'blocked'].includes(row.status))
     return false;
-  if (isExpiredKioskCash(row)) return false;
+  if (isExpiredKioskCash(row) || isExpiredInvoiceRequest(row)) return false;
   if (row.expires_at && parseMoscow(row.expires_at) <= Date.now()) return false;
   return (
     ['awaiting_confirmation', 'guest_request'].includes(row.status) ||

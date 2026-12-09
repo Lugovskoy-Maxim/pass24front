@@ -625,10 +625,6 @@ button.booking-number:hover {
   font-size: 12px;
   padding: 9px 12px;
 }
-.booking-detail-section--action {
-  border-color: var(--accent-border);
-  background: color-mix(in srgb, var(--accent-soft) 40%, var(--surface));
-}
 .booking-alert {
   display: flex;
   align-items: flex-start;

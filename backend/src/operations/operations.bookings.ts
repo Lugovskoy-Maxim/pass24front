@@ -963,6 +963,7 @@ export class OperationsBookings {
             row,
             textValue(input.reason, 1000, true),
             session,
+            input.refund_hours === true,
           );
         }
         if (action === 'confirm') {
@@ -1187,15 +1188,22 @@ export class OperationsBookings {
     row: any,
     reason: string,
     session: ClientSession,
+    refundHours?: boolean,
   ) {
     if (row.status === 'cancelled') return this.detail(actor, row.id, session);
     await this.lockDays(row.room_id, row.segments, session);
-    const refunded = await this.hours.refund(
-      row,
-      actor,
-      'Отмена бронирования: ' + reason,
-      session,
-    );
+    const deadline = bookingCancellationDeadline(row);
+    const shouldRefund =
+      refundHours === undefined ||
+      (refundHours && deadline !== null && Date.now() <= deadline);
+    const refunded = shouldRefund
+      ? await this.hours.refund(
+          row,
+          actor,
+          'Отмена бронирования: ' + reason,
+          session,
+        )
+      : 0;
     await this.store.collection('bookings').updateOne(
       { id: row.id },
       {
@@ -1203,7 +1211,7 @@ export class OperationsBookings {
           status: 'cancelled',
           expires_at: null,
           cancellation_reason: reason,
-          hours_debited_min: 0,
+          hours_debited_min: shouldRefund ? 0 : (row.hours_debited_min ?? 0),
           updated_at: sqlNow(),
           requires_attention: (await this.paidAmount(row.id, session)) > 0,
         },

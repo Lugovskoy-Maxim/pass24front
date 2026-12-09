@@ -350,6 +350,13 @@ export function BookingOverview({ booking }: { booking: Booking }) {
           <span className="booking-secondary">
             {booking.guest ? 'Гость' : 'Резидент'}
           </span>
+          {!booking.guest &&
+            booking.office_number != null &&
+            booking.office_number !== '' && (
+              <span className="booking-secondary">
+                Офис {booking.office_number}
+              </span>
+            )}
           <span>{booking.requester.phone}</span>
           <span className="booking-fact__email">{booking.requester.email}</span>
         </section>

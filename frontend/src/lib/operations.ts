@@ -99,6 +99,7 @@ export type Booking = {
   id: number;
   source?: string;
   number: string;
+  office_number?: string | number | null;
   room_id: number;
   room: {
     title: string;
@@ -165,6 +166,7 @@ export type BookingDetail = {
     action: string;
     actor_label: string;
     created_at: string;
+    details?: { status?: string; hours_refunded_min?: number };
   }>;
   hours_account: HoursAccount | null;
   refundable_hours_min: number;
