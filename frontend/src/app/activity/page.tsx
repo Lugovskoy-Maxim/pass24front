@@ -113,18 +113,16 @@ function ActivityList({
             total: passList.total,
             rows: [
               ...previous.rows,
-              ...passList.passes.map(
-                (item): Row => ({
-                  id: item.id,
-                  kind: 'pass',
-                  title: [item.passNumber, item.visitorName]
-                    .filter(Boolean)
-                    .join(' · '),
-                  status: item.status,
-                  date: item.createdAt,
-                  href: `/passes?id=${encodeURIComponent(item.id)}`,
-                }),
-              ),
+              ...passList.passes.map((item): Row => ({
+                id: item.id,
+                kind: 'pass',
+                title: [item.passNumber, item.visitorName]
+                  .filter(Boolean)
+                  .join(' · '),
+                status: item.status,
+                date: item.createdAt,
+                href: `/passes?id=${encodeURIComponent(item.id)}`,
+              })),
             ],
           }));
         if (serviceList)
@@ -132,17 +130,15 @@ function ActivityList({
             total: serviceList.total,
             rows: [
               ...previous.rows,
-              ...serviceList.items.map(
-                (item): Row => ({
-                  id: item.id,
-                  kind: 'service',
-                  title: item.title,
-                  status: item.raw?.status_label || item.status,
-                  date: item.created_at,
-                  rating: item.rating,
-                  href: `${admin ? '/admin/service-requests' : '/requests'}?id=${encodeURIComponent(item.id)}`,
-                }),
-              ),
+              ...serviceList.items.map((item): Row => ({
+                id: item.id,
+                kind: 'service',
+                title: item.title,
+                status: item.raw?.status_label || item.status,
+                date: item.created_at,
+                rating: item.rating,
+                href: `${admin ? '/admin/service-requests' : '/requests'}?id=${encodeURIComponent(item.id)}`,
+              })),
             ],
           }));
         setLoaded(page);

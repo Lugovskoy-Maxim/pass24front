@@ -274,7 +274,12 @@ describe('Operations with real replica-set transactions', () => {
     const controller = new ServiceRequestsController(identity, support, {
       getUserOffices,
     } as unknown as AuthService);
-    jest.spyOn(identity, 'residentActor').mockResolvedValue(resident);
+    await store
+      .canonical('identities')
+      .updateOne(
+        { subject: resident.subject },
+        { $set: { userId: 'employee' } },
+      );
     const request = {
       user: {
         userId: 'employee',

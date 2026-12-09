@@ -136,7 +136,10 @@ export const kioskApi = {
   approveLogin: (token: string, code: string) =>
     call<{ ok: true }>('/kiosk/login/approve', token, { code }),
   login: (deviceToken: string, login: string, password: string) =>
-    call<KioskSession>('/kiosk/login/password', deviceToken, { login, password }),
+    call<KioskSession>('/kiosk/login/password', deviceToken, {
+      login,
+      password,
+    }),
   requestSms: (token: string, phone: string) =>
     call<{ ok: true; channel?: 'sms' | 'mobile' }>(
       '/kiosk/login/sms/request',
