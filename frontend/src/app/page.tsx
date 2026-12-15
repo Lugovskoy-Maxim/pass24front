@@ -4,8 +4,8 @@ import Link from 'next/link';
 import {
   ArrowRight,
   CalendarDays,
+  Dumbbell,
   IdCard,
-  List,
   MessageSquareText,
 } from 'lucide-react';
 import { ProtectedLayout } from '@/components/ProtectedLayout';
@@ -16,8 +16,6 @@ import {
   canManageBookings,
   canOrderPasses,
   canUseTenantServiceRequests,
-  canViewPasses,
-  hasAllPermissions,
   isAwaitingAdminApproval,
   isTenantCompanyUser,
 } from '@/lib/permissions';
@@ -58,16 +56,11 @@ export default function Home() {
           : 'Раздел сейчас недоступен',
     },
     {
-      href: '/activity',
-      title: 'Все обращения',
-      description: 'Пропуска, сервисные заявки и оценки',
-      icon: List,
-      unavailable:
-        canViewPasses(user) ||
-        canUseTenantServiceRequests(user, config) ||
-        hasAllPermissions(user, 'admin.panel', 'support.manage')
-          ? null
-          : noAccess,
+      href: '/gym',
+      title: 'Спортзал',
+      description: 'Информация о спортзале',
+      icon: Dumbbell,
+      comingSoon: true,
     },
     {
       href: '/admin/booking-requests',
