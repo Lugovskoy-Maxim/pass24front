@@ -122,8 +122,12 @@
 }
 
 @media (width < 43rem) {
-  .action[data-home-action='/activity'] {
+  .action[data-home-action='/admin/booking-requests'] {
     order: 1;
+  }
+
+  .action[data-home-action='/gym'] {
+    order: 2;
   }
 }
 
