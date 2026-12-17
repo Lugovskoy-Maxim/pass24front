@@ -1,5 +1,12 @@
 import { Injectable, Optional } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
 import { OfficeServicesService } from '../office-services/office-services.service';
+import { SiteSettingsService } from '../site-settings/site-settings.service';
+import { MailService } from '../mail/mail.service';
+import { Bitrix24Service } from '../integrations/bitrix24/bitrix24.service';
+import { AUTH_CONNECTION } from '../database/auth-database.constants';
+import { User, UserDocument } from '../schemas';
 import { ClientSession } from 'mongodb';
 import { randomUUID } from 'crypto';
 import { OperationsStore } from './operations.store';
@@ -45,7 +52,86 @@ export class OperationsBookings {
     readonly catalog: OperationsCatalog,
     private readonly config: MstyleV2Config,
     @Optional() private readonly officeServices?: OfficeServicesService,
+    @Optional() private readonly siteSettings?: SiteSettingsService,
+    @Optional() private readonly mail?: MailService,
+    @Optional() private readonly bitrix?: Bitrix24Service,
+    @Optional()
+    @InjectModel(User.name, AUTH_CONNECTION)
+    private readonly userModel?: Model<UserDocument>,
   ) {}
+
+  private async notifyNewBooking(booking: any) {
+    if (!this.siteSettings || !this.mail) return;
+    let emails = new Set<string>();
+    let selectedStaffEmails = new Set<string>();
+    try {
+      const settings = await this.siteSettings.get();
+      emails = new Set<string>(
+        (settings.registrationNotifyEmails || [])
+          .map((email: string) => email.trim().toLowerCase())
+          .filter(Boolean),
+      );
+      const staffIds = (settings.registrationNotifyUserIds || []).filter(
+        (id: string) => /^[a-fA-F0-9]{24}$/.test(id),
+      );
+      if (staffIds.length && this.userModel) {
+        const staff = await this.userModel
+          .find({
+            _id: { $in: staffIds },
+            role: { $in: ['admin', 'security', 'bc_admin'] },
+            isActive: { $ne: false },
+            email: { $exists: true, $nin: [null, ''] },
+          })
+          .select('email')
+          .lean();
+        for (const user of staff) {
+          if (!user.email) continue;
+          const email = String(user.email).trim().toLowerCase();
+          emails.add(email);
+          selectedStaffEmails.add(email);
+        }
+      }
+      if (!emails.size) return;
+    } catch {
+      return;
+    }
+    const number = booking.number || String(booking.id || '');
+    const room = booking.room?.title || 'помещение';
+    const time = (minute: number) =>
+      `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+    const schedule = (booking.segments || [])
+      .map(
+        (segment: any) =>
+          `${segment.date} ${time(segment.start_minute)}–${time(segment.end_minute)}`,
+      )
+      .join(', ');
+    const details = [
+      `Новая заявка на бронирование ${number}`,
+      '',
+      `Помещение: ${room}`,
+      `Дата и время: ${schedule || booking.date || '—'}`,
+      `Статус: ${booking.status || '—'}`,
+    ].join('\n');
+    try {
+      await this.mail.sendServiceRequestEmail(
+        [...emails].join(', '),
+        `Новая заявка на бронирование ${number}`,
+        details,
+      );
+    } catch {
+      // Notification delivery must not change the result of a committed booking.
+    }
+    try {
+      await this.bitrix?.notifyBookingRecipients(
+        [...selectedStaffEmails],
+        number,
+        room,
+        `${this.mail.getPublicAppOrigin()}/admin/booking-requests?id=${booking.id}`,
+      );
+    } catch {
+      // Notification delivery must not change the result of a committed booking.
+    }
+  }
 
   private async attendees(
     raw: unknown,
@@ -667,7 +753,7 @@ export class OperationsBookings {
     )
       fail('price_changed', 'Стоимость изменилась. Обновите расчёт.');
     let partyPromise: ReturnType<OperationsIdentity['party']> | undefined;
-    return this.store.command(
+    const result = await this.store.command(
       actor,
       key,
       'booking.create',
@@ -914,6 +1000,8 @@ export class OperationsBookings {
         };
       },
     );
+    void this.notifyNewBooking(result.booking).catch(() => undefined);
+    return result;
   }
   async action(
     actor: OperationsActor,

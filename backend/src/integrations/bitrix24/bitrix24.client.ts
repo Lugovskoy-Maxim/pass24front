@@ -121,6 +121,7 @@ export class Bitrix24Client {
         'SECOND_NAME',
         'ACTIVE',
         'WORK_POSITION',
+        'EMAIL',
       ],
     });
     return users
@@ -132,6 +133,9 @@ export class Bitrix24Client {
             .filter(Boolean)
             .join(' ') || `Сотрудник №${user.ID}`,
         position: user.WORK_POSITION || '',
+        email: String(user.EMAIL || '')
+          .trim()
+          .toLowerCase(),
       }));
   }
   async capabilities() {

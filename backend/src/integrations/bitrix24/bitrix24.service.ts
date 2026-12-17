@@ -472,6 +472,45 @@ export class Bitrix24Service implements OnModuleInit, OnModuleDestroy {
         : '',
     };
   }
+  async notifyBookingRecipients(
+    emails: string[],
+    number: string,
+    title: string,
+    bookingUrl?: string,
+  ) {
+    if (!this.client.enabled() || !emails.length) return;
+    await this.assertOwnership();
+    const wanted = new Set(emails.map((email) => email.trim().toLowerCase()));
+    const staff = await this.client.staff();
+    const recipients = staff.filter(
+      (user: any) => user.email && wanted.has(user.email),
+    );
+    for (const user of recipients) {
+      try {
+        const { result } = await this.client.call<number>(
+          'im.notify.system.add',
+          {
+            USER_ID: user.id,
+            MESSAGE: bookingUrl
+              ? `Новое бронирование: [URL=${bookingUrl}]${number}[/URL], ${title.replace(/[[\]]/g, '')}`
+              : `Новое бронирование ${number}: ${title}`,
+            MESSAGE_OUT: bookingUrl
+              ? `Новое бронирование ${number}: ${title}. ${bookingUrl}`
+              : `Новое бронирование ${number}: ${title}`,
+            CLIENT_ID: this.client.originator(),
+            TAG: `${this.client.originator()}:booking:${number}`,
+            SUB_TAG: `${this.client.originator()}:booking:${number}`,
+          },
+        );
+        if (!Number.isSafeInteger(Number(result)) || Number(result) <= 0)
+          throw new Bitrix24Error('notification_failed');
+      } catch (error) {
+        this.logger.warn(
+          `Bitrix24 booking notification failed for ${number} (${this.errorCode(error)}).`,
+        );
+      }
+    }
+  }
   private async ensureDeal(ticket: any, funnel: ServiceFunnel) {
     if (ticket.bitrix?.deal_id) return Number(ticket.bitrix.deal_id);
     const originator = this.client.originator();
