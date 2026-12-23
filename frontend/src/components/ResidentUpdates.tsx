@@ -77,9 +77,13 @@ export function ReviewLink({ kind }: { kind: 'pass' | 'service' }) {
   useAutoRefresh(load, { intervalMs: 120000 });
   if (!count) return null;
   return (
-    <Link className="btn btn-secondary text-sm" href={'/reviews?kind=' + kind}>
+    <Link
+      className="btn btn-secondary pending-review-link"
+      href={'/reviews?kind=' + kind}
+    >
       <Star size={16} className="pending-review-star" aria-hidden="true" />
-      {kind === 'pass' ? 'Оценить пропуска' : 'Оценить обращения'} ({count})
+      <span>{kind === 'pass' ? 'Оценить пропуска' : 'Оценить обращения'}</span>
+      <span className="pending-review-count">{count}</span>
     </Link>
   );
 }
@@ -101,7 +105,7 @@ export function ResidentUpdates() {
   useAutoRefresh(load);
   return (
     <section className="grid gap-3 min-w-0" aria-label="Обновления">
-      <div className="flex flex-wrap gap-2 empty:hidden">
+      <div className="pending-review-links grid gap-2 empty:hidden sm:flex sm:flex-wrap">
         <ReviewLink kind="pass" />
         <ReviewLink kind="service" />
       </div>

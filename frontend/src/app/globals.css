@@ -486,6 +486,25 @@ input[type='checkbox']:not(.checkbox) {
   cursor: pointer;
 }
 
+.pending-review-count {
+  min-width: 1.65rem;
+  padding: 0.125rem 0.375rem;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+@media (max-width: 639px) {
+  .pending-review-links .pending-review-link {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    min-height: 2.75rem;
+    padding-inline: 0.875rem;
+  }
+}
+
 .pending-review-star {
   flex-shrink: 0;
   color: var(--accent);
