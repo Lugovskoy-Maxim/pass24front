@@ -1,4 +1,4 @@
-name: Deploy production
+name: Развёртывание на продакшене
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       no_cache:
-        description: Rebuild Docker images without cache
+        description: Пересобрать образы Docker без кеша
         type: boolean
         default: false
 
@@ -19,12 +19,12 @@ permissions:
 
 jobs:
   deploy:
-    name: SSH and update.sh
+    name: Обновление сервера по SSH
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 45
     steps:
-      - name: Deploy /opt/pass24front
+      - name: Развернуть приложение в /opt/pass24front
         uses: appleboy/ssh-action@v1.2.2
         with:
           host: ${{ secrets.PROD_SSH_HOST || '188.64.164.202' }}

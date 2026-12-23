@@ -10,7 +10,7 @@
 
 После каждого пуша в `main` workflow `.github/workflows/deploy-production.yml`
 подключается по SSH и запускает `./scripts/update.sh` в `/opt/pass24front`.
-Вручную тот же job: Actions → **Deploy production** → Run workflow.
+Вручную тот же запуск доступен через Actions → **Развёртывание на продакшене** → Run workflow.
 
 ### Видеоинструкции
 
