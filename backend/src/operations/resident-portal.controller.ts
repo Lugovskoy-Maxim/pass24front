@@ -36,7 +36,7 @@ function field(input: unknown, max: number) {
     throw new BadRequestException('Проверьте заполнение полей');
   return input.trim();
 }
-export function reviewAnswer(score: unknown, comment: unknown = '') {
+function reviewAnswer(score: unknown, comment: unknown = '') {
   if (
     typeof score !== 'number' ||
     !Number.isInteger(score) ||
@@ -48,6 +48,9 @@ export function reviewAnswer(score: unknown, comment: unknown = '') {
     throw new BadRequestException(
       'Укажите оценку от 1 до 5 и комментарий до 500 символов',
     );
+  if (score < 4 && !comment.trim()) {
+    throw new BadRequestException('Расскажите, что не понравилось');
+  }
   return { score, comment: comment.trim(), receivedAt: new Date() };
 }
 
@@ -293,6 +296,42 @@ export class ResidentPortalController {
       })),
       more: rows.length > 20,
     };
+  }
+  @Post('reviews/pass/batch')
+  async ratePasses(
+    @Req() context: Context,
+    @Body('ids') ids: unknown,
+    @Body('score') score: unknown,
+    @Body('comment') comment: unknown,
+  ) {
+    reviewAnswer(score, comment);
+    if (
+      !Array.isArray(ids) ||
+      ids.length < 1 ||
+      ids.length > 20 ||
+      ids.some((id) => typeof id !== 'string' || !id.trim() || id.length > 128)
+    ) {
+      throw new BadRequestException('Выберите от 1 до 20 пропусков');
+    }
+    const saved: string[] = [];
+    const skipped: string[] = [];
+    for (const id of new Set<string>(ids)) {
+      try {
+        await this.rate(context, 'pass', id, score, comment);
+        saved.push(id);
+      } catch (error) {
+        if (
+          !(
+            error instanceof NotFoundException ||
+            error instanceof ConflictException
+          )
+        ) {
+          throw error;
+        }
+        skipped.push(id);
+      }
+    }
+    return { saved, skipped };
   }
   @Post('reviews/:kind/:id')
   async rate(

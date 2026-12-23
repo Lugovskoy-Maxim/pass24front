@@ -23,7 +23,10 @@ function Reviews() {
     [busy, setBusy] = useState(false);
   const [active, setActive] = useState(''),
     [score, setScore] = useState(0),
-    [comment, setComment] = useState('');
+    [comment, setComment] = useState(''),
+    [bulk, setBulk] = useState(false),
+    [selected, setSelected] = useState<string[]>([]);
+  const commentRequired = score > 0 && score < 4;
   const { toast } = useToast();
   useEffect(() => {
     if (new URLSearchParams(location.search).get('kind') === 'service')
@@ -52,21 +55,115 @@ function Reviews() {
     setScore(0);
     setComment('');
   }
+  function resetBulk() {
+    setBulk(false);
+    setSelected([]);
+    select();
+  }
   async function submit() {
+    if (
+      !score ||
+      (commentRequired && !comment.trim()) ||
+      (bulk && !selected.length)
+    )
+      return;
     setBusy(true);
     try {
-      await request(
-        '/portal/reviews/' + kind + '/' + encodeURIComponent(active),
-        { method: 'POST', body: JSON.stringify({ score, comment }) },
-      );
-      toast('Спасибо за оценку!', 'success');
-      select();
+      if (bulk) {
+        const { saved, skipped } = await request<{
+          saved: string[];
+          skipped: string[];
+        }>('/portal/reviews/pass/batch', {
+          method: 'POST',
+          body: JSON.stringify({ ids: selected, score, comment }),
+        });
+        if (skipped.length) {
+          toast(
+            `Оценено пропусков: ${saved.length}. Уже оценены или недоступны: ${skipped.length}.`,
+            'info',
+          );
+        } else {
+          toast(`Оценено пропусков: ${saved.length}.`, 'success');
+        }
+      } else {
+        await request(
+          '/portal/reviews/' + kind + '/' + encodeURIComponent(active),
+          {
+            method: 'POST',
+            body: JSON.stringify({ score, comment }),
+          },
+        );
+        toast('Спасибо за оценку!', 'success');
+      }
+      resetBulk();
       reload((n) => n + 1);
     } catch (e) {
       toast(getErrorMessage(e), 'error');
     } finally {
       setBusy(false);
     }
+  }
+  function ratingFields() {
+    return (
+      <fieldset disabled={busy} className="mt-4 min-w-0 space-y-3">
+        <legend className="float-left mb-2 w-full border-t border-[var(--border)] pt-4 font-medium">
+          Как прошло обслуживание?
+        </legend>
+        <div className="clear-both flex flex-wrap">
+          {[1, 2, 3, 4, 5].map((n) => (
+            <button
+              className="p-2 min-h-11 min-w-11"
+              key={n}
+              aria-label={n + ' из 5'}
+              aria-pressed={score === n}
+              onClick={() => setScore(n)}
+            >
+              <Star
+                size={26}
+                fill={score >= n ? 'var(--accent)' : 'none'}
+                color={score >= n ? 'var(--accent)' : 'var(--muted)'}
+              />
+            </button>
+          ))}
+        </div>
+        {commentRequired && (
+          <p className="text-sm font-medium">
+            Что не понравилось?{' '}
+            <span className="text-[var(--muted)]">(обязательно)</span>
+          </p>
+        )}
+        <textarea
+          className="input"
+          rows={3}
+          value={comment}
+          onChange={(e) => setComment(e.target.value)}
+          aria-label={commentRequired ? 'Что не понравилось?' : 'Комментарий'}
+          required={commentRequired}
+          placeholder={
+            commentRequired
+              ? 'Расскажите, что не понравилось'
+              : 'Комментарий по желанию'
+          }
+          maxLength={500}
+        />
+        <button
+          className="btn btn-primary min-h-11 w-full sm:w-auto"
+          disabled={
+            !score ||
+            busy ||
+            (commentRequired && !comment.trim()) ||
+            (bulk && !selected.length)
+          }
+          onClick={submit}
+        >
+          {busy
+            ? 'Отправка…'
+            : bulk
+              ? 'Оценить выбранные пропуска'
+              : 'Отправить оценку'}
+        </button>
+      </fieldset>
+    );
   }
   return (
     <div className="space-y-5">
@@ -93,7 +190,7 @@ function Reviews() {
             className={'btn ' + (kind === k ? 'btn-primary' : 'btn-secondary')}
             onClick={() => {
               setKind(k);
-              select();
+              resetBulk();
               setPage(1);
               history.replaceState(null, '', '?kind=' + k);
             }}
@@ -107,6 +204,62 @@ function Reviews() {
           </button>
         ))}
       </div>
+      {kind === 'pass' && !!data?.items.length && (
+        <div className="space-y-3">
+          {!bulk ? (
+            <button
+              type="button"
+              className="btn btn-secondary min-h-11 w-full sm:w-auto"
+              onClick={() => {
+                select();
+                setBulk(true);
+              }}
+            >
+              <ClipboardList size={16} aria-hidden="true" />
+              Массовая оценка
+            </button>
+          ) : (
+            <section
+              className="card p-4 sm:p-5"
+              aria-label="Массовая оценка пропусков"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="font-semibold">
+                  Выбрано пропусков: {selected.length}
+                </h2>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={busy}
+                  onClick={resetBulk}
+                >
+                  Отмена
+                </button>
+              </div>
+              <label className="mt-2 flex min-h-11 items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  disabled={busy}
+                  checked={selected.length === data.items.length}
+                  onChange={(event) =>
+                    setSelected(
+                      event.target.checked
+                        ? data.items.map((item) => item.id)
+                        : [],
+                    )
+                  }
+                />
+                Выбрать все на странице
+              </label>
+              <p className="text-sm text-[var(--muted)]">
+                Одна оценка и комментарий будут сохранены для каждого выбранного
+                пропуска.
+              </p>
+              {ratingFields()}
+            </section>
+          )}
+        </div>
+      )}
       {error ? (
         <button
           className="btn btn-secondary"
@@ -148,60 +301,41 @@ function Reviews() {
                   </p>
                 </div>
               </div>
-              <button
-                disabled={busy}
-                className="btn btn-secondary min-h-11 shrink-0"
-                aria-expanded={active === item.id}
-                onClick={() => select(active === item.id ? '' : item.id)}
-              >
-                {active === item.id ? 'Свернуть' : 'Оценить'}
-                <ChevronDown
-                  size={16}
-                  aria-hidden="true"
-                  className={active === item.id ? 'rotate-180' : ''}
-                />
-              </button>
-            </div>
-            {active === item.id && (
-              <fieldset disabled={busy} className="mt-4 min-w-0 space-y-3">
-                <legend className="float-left mb-2 w-full border-t border-[var(--border)] pt-4 font-medium">
-                  Как прошло обслуживание?
-                </legend>
-                <div className="clear-both flex flex-wrap">
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <button
-                      className="p-2 min-h-11 min-w-11"
-                      key={n}
-                      aria-label={n + ' из 5'}
-                      aria-pressed={score === n}
-                      onClick={() => setScore(n)}
-                    >
-                      <Star
-                        size={26}
-                        fill={score >= n ? 'var(--accent)' : 'none'}
-                        color={score >= n ? 'var(--accent)' : 'var(--muted)'}
-                      />
-                    </button>
-                  ))}
-                </div>
-                <textarea
-                  className="input"
-                  rows={3}
-                  value={comment}
-                  onChange={(e) => setComment(e.target.value)}
-                  aria-label="Комментарий"
-                  placeholder="Комментарий по желанию"
-                  maxLength={500}
-                />
+              {bulk ? (
+                <label className="flex min-h-11 shrink-0 items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    disabled={busy}
+                    checked={selected.includes(item.id)}
+                    aria-label={'Выбрать ' + item.title}
+                    onChange={(event) => {
+                      const checked = event.target.checked;
+                      setSelected((ids) =>
+                        checked
+                          ? [...ids, item.id]
+                          : ids.filter((id) => id !== item.id),
+                      );
+                    }}
+                  />
+                  Выбрать
+                </label>
+              ) : (
                 <button
-                  className="btn btn-primary min-h-11 w-full sm:w-auto"
-                  disabled={!score || busy}
-                  onClick={submit}
+                  disabled={busy}
+                  className="btn btn-secondary min-h-11 shrink-0"
+                  aria-expanded={active === item.id}
+                  onClick={() => select(active === item.id ? '' : item.id)}
                 >
-                  {busy ? 'Отправка…' : 'Отправить оценку'}
+                  {active === item.id ? 'Свернуть' : 'Оценить'}
+                  <ChevronDown
+                    size={16}
+                    aria-hidden="true"
+                    className={active === item.id ? 'rotate-180' : ''}
+                  />
                 </button>
-              </fieldset>
-            )}
+              )}
+            </div>
+            {!bulk && active === item.id && ratingFields()}
           </article>
         ))
       )}
@@ -211,7 +345,7 @@ function Reviews() {
             className="btn btn-secondary"
             disabled={busy}
             onClick={() => {
-              select();
+              resetBulk();
               setPage(page - 1);
             }}
           >
@@ -223,7 +357,7 @@ function Reviews() {
             className="btn btn-secondary"
             disabled={busy}
             onClick={() => {
-              select();
+              resetBulk();
               setPage(page + 1);
             }}
           >

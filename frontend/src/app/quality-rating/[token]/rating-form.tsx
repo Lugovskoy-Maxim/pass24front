@@ -159,12 +159,13 @@ export function RatingForm({
             <label className="rating-comment-field">
               <span>
                 {isLowScore ? 'Что пошло не так?' : 'Комментарий'}{' '}
-                <em>необязательно</em>
+                <em>{isLowScore ? 'обязательно' : 'необязательно'}</em>
               </span>
               <textarea
                 value={comment}
                 onChange={(event) => setComment(event.target.value)}
                 maxLength={500}
+                required={isLowScore}
                 rows={4}
                 disabled={pending}
                 placeholder={
@@ -176,7 +177,7 @@ export function RatingForm({
             </label>
             <button
               type="submit"
-              disabled={pending || !score}
+              disabled={pending || !score || (isLowScore && !comment.trim())}
               className="rating-submit"
             >
               {pending ? 'Отправка…' : 'Отправить'}

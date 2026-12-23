@@ -786,6 +786,9 @@ export class QualityRatingController {
         'Комментарий должен содержать не более 500 символов',
       );
     }
+    if (score < 4 && (typeof comment !== 'string' || !comment.trim())) {
+      throw new BadRequestException('Расскажите, что не понравилось');
+    }
     await this.store.collection('quality_tickets').updateOne(
       {
         portalRated: { $ne: true },

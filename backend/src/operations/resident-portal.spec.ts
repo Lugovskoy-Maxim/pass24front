@@ -57,7 +57,7 @@ describe('resident portal', () => {
     expect((await portal.pending(ctx, 'pass')).items.map((i) => i.id)).toEqual([
       'A',
     ]);
-    await expect(portal.rate(ctx, 'pass', 'C', 3, '')).rejects.toThrow();
+    await expect(portal.rate(ctx, 'pass', 'C', 3, 'Долго')).rejects.toThrow();
     await expect(portal.rate(ctx, 'pass', 'A', 6, '')).rejects.toThrow();
     const results = await Promise.allSettled(
       [1, 2].map(() => portal.rate(ctx, 'pass', 'A', 5, '$отлично')),
@@ -121,17 +121,58 @@ describe('resident portal', () => {
       (await portal.pending(ctx, 'service')).items.map((i) => i.id).sort(),
     ).toEqual(['1', '5']);
     await portal.rate(ctx, 'service', '1', 4, 'хорошо');
-    await portal.rate(ctx, 'service', '5', 3, '');
+    await expect(portal.rate(ctx, 'service', '5', 3, '  ')).rejects.toThrow(
+      'Расскажите, что не понравилось',
+    );
+    await portal.rate(ctx, 'service', '5', 3, 'Заявку закрыли поздно');
     await store
       .collection('tickets')
       .updateOne({ id: 5 }, { $set: { 'bitrix.deal_id': 505 } });
     await expect(portal.rate(ctx, 'service', '5', 5, '')).rejects.toThrow();
-    await new QualityRatingController(store).answer('old', 1, '');
+    await expect(
+      new QualityRatingController(store).answer('old', 1, ''),
+    ).rejects.toThrow('Расскажите, что не понравилось');
+    await new QualityRatingController(store).answer('old', 1, 'Долго');
     const row = await store.collection('quality_tickets').findOne({ _id: '1' });
     expect(row?.requests).toHaveLength(2);
     expect(row?.requests[0].answer).toBeUndefined();
     expect(row?.requests[1].answer.score).toBe(4);
     expect((await portal.pending(ctx, 'service')).items).toHaveLength(0);
+  });
+  it('rates selected passes once and skips passes outside the account', async () => {
+    await db.collection('passes').insertMany([
+      { passNumber: 'batch-1', createdBy: owner, status: 'completed' },
+      { passNumber: 'batch-2', createdBy: owner, status: 'completed' },
+      {
+        passNumber: 'batch-other',
+        createdBy: new ObjectId(),
+        status: 'completed',
+      },
+    ]);
+    const ids = ['batch-1', 'batch-2', 'batch-1', 'batch-other'];
+    await expect(portal.ratePasses(ctx, ids, 3, '  ')).rejects.toThrow(
+      'Расскажите, что не понравилось',
+    );
+    await expect(
+      portal.ratePasses(ctx, ids, 3, 'Долго ждали'),
+    ).resolves.toEqual({
+      saved: ['batch-1', 'batch-2'],
+      skipped: ['batch-other'],
+    });
+    const tickets = await store
+      .collection('quality_tickets')
+      .find({
+        portalOrder: { $in: ['pass:batch-1', 'pass:batch-2'] },
+      })
+      .toArray();
+    expect(tickets.map((ticket) => ticket.requests[0].answer.comment)).toEqual([
+      'Долго ждали',
+      'Долго ждали',
+    ]);
+    await expect(portal.ratePasses(ctx, ['batch-1'], 5, '')).resolves.toEqual({
+      saved: [],
+      skipped: ['batch-1'],
+    });
   });
   it('keeps company notes, deadlines and private activity within administrator permissions', async () => {
     const users = db.model(User.name, UserSchema);
