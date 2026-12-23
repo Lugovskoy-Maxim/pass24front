@@ -1,14 +1,7 @@
 .home {
   max-width: 58rem;
   margin-inline: auto;
-  padding-block: clamp(1rem, 4.5vw, 3.5rem);
-}
-
-.heading {
-  margin-bottom: clamp(1.125rem, 2.5vw, 1.75rem);
-  font-size: clamp(1.875rem, 4.5vw, 2.625rem);
-  font-weight: 700;
-  line-height: 1.15;
+  padding-block: clamp(0.75rem, 2.5vw, 2rem);
 }
 
 .actions {

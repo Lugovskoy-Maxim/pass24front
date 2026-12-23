@@ -4,7 +4,6 @@
  * Нижняя навигация (sm only, .mobile-nav).
  * Пункты зависят от permissions; max 5. HelpFaq/PWA учитывают высоту nav.
  */
-import { useMobileOrder } from './MobilePreferences';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
@@ -16,10 +15,9 @@ export function MobileNav() {
   const config = useConfig();
   const pathname = usePathname();
 
-  const { sort } = useMobileOrder();
   if (!user) return null;
 
-  const items = getPrimaryNavigation(user, config).sort(sort).slice(0, 5);
+  const items = getPrimaryNavigation(user, config).slice(0, 5);
 
   return (
     <nav className="mobile-nav" aria-label="Основное меню">

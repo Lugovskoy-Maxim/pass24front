@@ -1,7 +1,6 @@
 'use client';
 import { ResidentUpdates } from '@/components/ResidentUpdates';
 
-import { MobilePreferences } from '@/components/MobilePreferences';
 import Link from 'next/link';
 import {
   ArrowRight,
@@ -77,7 +76,7 @@ export default function Home() {
   return (
     <ProtectedLayout>
       <div className={styles.home}>
-        <h1 id="home-title" className={styles.heading}>
+        <h1 id="home-title" className="sr-only">
           Главная
         </h1>
         {user && user.is_active !== false && (
@@ -146,7 +145,6 @@ export default function Home() {
             },
           )}
         </nav>
-        <MobilePreferences />
       </div>
     </ProtectedLayout>
   );
