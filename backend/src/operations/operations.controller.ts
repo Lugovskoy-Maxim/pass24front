@@ -1,3 +1,4 @@
+import { MstyleReadinessService } from '../integrations/mstyle-v2/mstyle-v2.readiness';
 import {
   ArgumentsHost,
   Body,
@@ -45,6 +46,7 @@ import { OperationsPayments } from './operations.payments';
 import { OperationsHours } from './operations.hours';
 import {
   bookingNeedsAction,
+  sqlNow,
   fail,
   integer,
   normalizeSegments,
@@ -100,39 +102,89 @@ export class OperationsAdminController {
     readonly payments: OperationsPayments,
     readonly hours: OperationsHours,
     @Optional() readonly bitrix?: Bitrix24Service,
+    @Optional() readonly readiness?: MstyleReadinessService,
   ) {}
   @Get('work-queue/counts')
   @Header('Cache-Control', 'no-store')
   async counts(@Req() req: any) {
     const permissions: string[] = req.user.permissions || [];
     const actor = await this.identity.nativeActor(req.user);
-    const bookings = permissions.includes('bookings.manage')
-      ? (
-          await this.store
-            .collection('bookings')
-            .find(await this.identity.bookingFilter(actor), {
-              projection: {
-                source: 1,
-                date: 1,
-                start_minute: 1,
-                status: 1,
-                payment_status: 1,
-                payment_method: 1,
-                paid_at: 1,
-                expires_at: 1,
-                requires_attention: 1,
+    const today = sqlNow().slice(0, 10);
+    const bookingRows = permissions.includes('bookings.manage')
+      ? await this.store
+          .collection('bookings')
+          .find(await this.identity.bookingFilter(actor), {
+            projection: {
+              source: 1,
+              date: 1,
+              start_minute: 1,
+              segments: {
+                $filter: {
+                  input: { $ifNull: ['$segments', []] },
+                  as: 'segment',
+                  cond: { $eq: ['$$segment.date', today] },
+                },
               },
-            })
-            .toArray()
-        ).filter(bookingNeedsAction).length
-      : 0;
-    const support = permissions.includes('support.manage')
-      ? (await this.support.list(actor, { needs_action: '1' })).total
-      : 0;
+              id: 1,
+              'room.title': 1,
+              status: 1,
+              payment_status: 1,
+              payment_method: 1,
+              paid_at: 1,
+              expires_at: 1,
+              requires_attention: 1,
+            },
+          })
+          .toArray()
+      : [];
+    const bookings = bookingRows.filter(bookingNeedsAction).length;
+
+    const minute = Math.floor((Date.now() / 60000 + 180) % 1440);
+    const intervals = bookingRows
+      .filter(
+        (row) =>
+          ![
+            'completed',
+            'cancelled',
+            'expired',
+            'rejected',
+            'draft',
+            'blocked',
+          ].includes(row.status),
+      )
+      .flatMap((row) =>
+        (row.segments || [])
+          .filter(
+            (slot: { date: string; end_minute: number }) =>
+              slot.date === today && slot.end_minute > minute,
+          )
+          .map((slot: { start_minute: number; end_minute: number }) => ({
+            id: row.id,
+            title: row.room?.title,
+            start: slot.start_minute,
+            end: slot.end_minute,
+          })),
+      )
+      .sort((a, b) => a.start - b.start);
+    const queue = permissions.includes('support.manage')
+      ? await this.support.list(actor, { needs_action: '1' })
+      : null;
+    const support = queue?.total ?? 0;
     return {
       bookings,
       support,
       total: bookings + support,
+      ...(permissions.includes('admin.settings') && {
+        mstyle: this.readiness?.status(),
+      }),
+      overdue: queue?.overdue ?? 0,
+      upcoming: intervals.slice(0, 5),
+      starting: intervals.filter(
+        (s) => s.start >= minute && s.start - minute <= 15,
+      ).length,
+      occupied: new Set(
+        intervals.filter((s) => s.start <= minute).map((s) => s.id),
+      ).size,
       mode: (await this.store.ownership())?.mode || 'mstyle',
     };
   }

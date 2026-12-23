@@ -7,11 +7,11 @@ import { SettingsNav } from '@/components/SettingsNav';
 
 export default function AdminSettingsPage() {
   return (
-    <AdminLayout title="Настройки">
+    <AdminLayout
+      title="Настройки"
+      description="Оформление портала, подключение WordPress и обмен данными с Mstyle."
+    >
       <SettingsNav />
-      <p className="text-[var(--muted)] -mt-2 mb-6">
-        Сайт, подключение к WordPress и связи с уже существующими БЦ и офисами.
-      </p>
       <div className="grid sm:grid-cols-2 gap-4">
         <Link
           href="/admin/site"
@@ -20,7 +20,7 @@ export default function AdminSettingsPage() {
           <Globe className="w-5 h-5 text-[var(--primary)] mb-2" />
           <div className="font-semibold">Сайт</div>
           <p className="text-sm text-[var(--muted)] mt-1">
-            Бренд, цвета, SMS, FAQ. Путь: /admin/site
+            Бренд, цвета, SMS, FAQ.
           </p>
         </Link>
         <Link
@@ -30,7 +30,7 @@ export default function AdminSettingsPage() {
           <Database className="w-5 h-5 text-[var(--primary)] mb-2" />
           <div className="font-semibold">MySQL</div>
           <p className="text-sm text-[var(--muted)] mt-1">
-            Подключение, поля сайта, автопроверка. Путь: /admin/mysql
+            Подключение, поля сайта, автопроверка.
           </p>
         </Link>
         <Link
@@ -40,7 +40,7 @@ export default function AdminSettingsPage() {
           <Link2 className="w-5 h-5 text-[var(--primary)] mb-2" />
           <div className="font-semibold">Связи</div>
           <p className="text-sm text-[var(--muted)] mt-1">
-            Подтвердить автопары или связать вручную, потом обновить.
+            Сопоставление записей сайта с бизнес-центрами и офисами.
           </p>
         </Link>
         <Link
@@ -50,7 +50,7 @@ export default function AdminSettingsPage() {
           <Webhook className="w-5 h-5 text-[var(--primary)] mb-2" />
           <div className="font-semibold">API Mstyle</div>
           <p className="text-sm text-[var(--muted)] mt-1">
-            58 маршрутов: запрос, успех, ошибки, curl.
+            Маршруты, примеры запросов и ответы API.
           </p>
         </Link>
       </div>

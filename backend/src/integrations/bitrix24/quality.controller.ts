@@ -42,6 +42,9 @@ interface QualityTicket {
   officeId?: string | null;
   autoOfficeId?: string;
   passTicketId?: string;
+  portalRated?: boolean;
+  portalKind?: 'pass' | 'service';
+  assigneeName?: string;
   important?: boolean;
   excluded?: boolean;
   requests: {
@@ -53,6 +56,23 @@ interface QualityTicket {
 
 const ratingStage = /^\s*(Можно закрывать|Сделка успешна)\s*$/i;
 
+function ratingFilter(value: string) {
+  switch (value) {
+    case 'all':
+      return {};
+    case 'pending':
+      return { 'requests.answer': { $exists: false } };
+    case 'answered':
+      return { 'requests.answer': { $exists: true } };
+    case 'pass':
+    case 'service':
+      return { portalKind: value };
+    case 'low':
+      return { 'requests.answer.score': { $lte: 3 } };
+    default:
+      throw new BadRequestException('Неверный фильтр оценок');
+  }
+}
 function qualitySearch(value: string) {
   if (typeof value !== 'string' || value.length > 100)
     throw new BadRequestException('Неверный поисковый запрос');
@@ -64,6 +84,8 @@ function qualitySearch(value: string) {
       {
         $or: [
           ...(/^\d+$/.test(term) ? [{ _id: term }] : []),
+          { title: pattern },
+          { _id: pattern },
           { officeId: pattern },
           { officeId: { $in: ['', null] }, autoOfficeId: pattern },
         ],
@@ -101,9 +123,9 @@ export class QualityAdminController {
       throw new NotFoundException();
     const ticket = await this.store
       .collection<QualityTicket>('quality_tickets')
-      .findOne({ _id: id }, { projection: { stageName: 1 } });
+      .findOne({ _id: id }, { projection: { stageName: 1, portalRated: 1 } });
     if (!ticket) throw new NotFoundException();
-    if (!ratingStage.test(ticket.stageName ?? ''))
+    if (ticket.portalRated || !ratingStage.test(ticket.stageName ?? ''))
       throw new ConflictException(
         'На текущей стадии отправка письма недоступна',
       );
@@ -143,9 +165,9 @@ export class QualityAdminController {
     }
     const ticket = await this.store
       .collection<QualityTicket>('quality_tickets')
-      .findOne({ _id: id }, { projection: { stageName: 1 } });
+      .findOne({ _id: id }, { projection: { stageName: 1, portalRated: 1 } });
     if (!ticket) throw new NotFoundException();
-    if (!ratingStage.test(ticket.stageName ?? ''))
+    if (ticket.portalRated || !ratingStage.test(ticket.stageName ?? ''))
       throw new ConflictException(
         'На текущей стадии отправка письма недоступна',
       );
@@ -176,9 +198,9 @@ export class QualityAdminController {
     }
     const ticket = await this.store
       .collection<QualityTicket>('quality_tickets')
-      .findOne({ _id: id }, { projection: { stageName: 1 } });
+      .findOne({ _id: id }, { projection: { stageName: 1, portalRated: 1 } });
     if (!ticket) throw new NotFoundException();
-    if (!ratingStage.test(ticket.stageName ?? ''))
+    if (ticket.portalRated || !ratingStage.test(ticket.stageName ?? ''))
       throw new ConflictException('На текущей стадии отправка СМС недоступна');
     if (!this.sms?.textEnabled())
       throw new BadRequestException('Обычные СМС не настроены');
@@ -230,6 +252,7 @@ export class QualityAdminController {
     @Query('importantOnly') importantOnly?: string,
     @Query('hideOpen') hideOpen?: string,
     @Query('q') q = '',
+    @Query('rating') rating = 'all',
   ) {
     const parseDay = (value: string) => {
       if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value))
@@ -265,8 +288,18 @@ export class QualityAdminController {
             }
           : {}),
         ...(importantOnly === 'true' ? { important: true } : {}),
-        ...(hideOpen === 'true' ? { stageName: ratingStage } : {}),
+        ...(hideOpen === 'true'
+          ? {
+              $nor: [
+                {
+                  stageName: { $not: ratingStage },
+                  portalRated: { $ne: true },
+                },
+              ],
+            }
+          : {}),
         ...qualitySearch(q),
+        ...ratingFilter(rating),
       })
       .sort({ createdAt: -1, _id: -1 });
     const format = new Intl.DateTimeFormat('ru-RU', {
@@ -349,6 +382,7 @@ export class QualityAdminController {
     @Query('pageSize') sizeParam = '25',
     @Query('hideOpen') hideOpen = 'false',
     @Query('q') q = '',
+    @Query('rating') rating = 'all',
   ) {
     if (
       (week !== undefined && typeof week !== 'string') ||
@@ -384,15 +418,26 @@ export class QualityAdminController {
     };
     const tableFilter = {
       ...filter,
-      ...(hideOpen === 'true' ? { stageName: ratingStage } : {}),
+      ...(hideOpen === 'true'
+        ? {
+            $nor: [
+              { stageName: { $not: ratingStage }, portalRated: { $ne: true } },
+            ],
+          }
+        : {}),
       ...qualitySearch(q),
+      ...ratingFilter(rating),
     };
     const total = await collection.countDocuments(tableFilter);
     const pages = Math.max(1, Math.ceil(total / pageSize));
     const page = Math.min(requestedPage, pages);
     const rows = await collection
       .find(tableFilter)
-      .sort({ createdAt: -1, _id: -1 })
+      .sort(
+        ['answered', 'low', 'pass', 'service'].includes(rating)
+          ? { 'requests.answer.receivedAt': -1, _id: -1 }
+          : { createdAt: -1, _id: -1 },
+      )
       .skip((page - 1) * pageSize)
       .limit(pageSize)
       .toArray();
@@ -425,7 +470,9 @@ export class QualityAdminController {
     const tickets = rows.map((row) => ({
       ...row,
       officeId: row.officeId || row.autoOfficeId || '',
-      ratingAvailable: ratingStage.test(row.stageName ?? ''),
+      stageName: row.stageName || (row.portalRated ? 'Завершено' : undefined),
+      ratingAvailable:
+        !row.portalRated && ratingStage.test(row.stageName ?? ''),
       crmUrl:
         crmOrigin && /^\d+$/.test(row._id)
           ? crmOrigin + '/crm/deal/details/' + row._id + '/'
@@ -496,10 +543,13 @@ export class QualityAdminController {
       }
     }
     let report: ReturnType<typeof buildWeeklyQualityReport> | null = null;
+    let previous: ReturnType<typeof buildWeeklyQualityReport> | null = null;
+    const performers: { name: string; average: number; count: number }[] = [];
     if (week !== undefined) {
       try {
         const [start, end] = qualityWeekBounds(week);
-        const range = { $gte: new Date(start), $lt: new Date(end) };
+        const prior = start - 7 * 86400000;
+        const range = { $gte: new Date(prior), $lt: new Date(end) };
         const reportRows = await collection
           .find(
             {
@@ -514,9 +564,37 @@ export class QualityAdminController {
                 },
               ],
             },
-            { projection: { createdAt: 1, excluded: 1, requests: 1 } },
+            {
+              projection: {
+                createdAt: 1,
+                excluded: 1,
+                requests: 1,
+                assigneeName: 1,
+              },
+            },
           )
           .toArray();
+        const groups = new Map<string, QualityTicket[]>();
+        for (const row of reportRows) {
+          if (!row.assigneeName) continue;
+          const rows = groups.get(row.assigneeName) || [];
+          rows.push({ ...row, requests: row.requests ?? [] });
+          groups.set(row.assigneeName, rows);
+        }
+        for (const [name, rows] of groups) {
+          const stats = buildWeeklyQualityReport(rows, week);
+          if (stats.average !== null)
+            performers.push({
+              name,
+              average: stats.average,
+              count: stats.distribution.reduce((a, b) => a + b, 0),
+            });
+        }
+        performers.sort((a, b) => b.average - a.average || b.count - a.count);
+        previous = buildWeeklyQualityReport(
+          reportRows.map((r) => ({ ...r, requests: r.requests ?? [] })),
+          new Date(prior + 10800000).toISOString().slice(0, 10),
+        );
         report = buildWeeklyQualityReport(
           reportRows.map((ticket) => ({
             createdAt: ticket.createdAt,
@@ -547,6 +625,8 @@ export class QualityAdminController {
       emailAvailable: this.mail?.isConfigured() ?? false,
       pagination: { page, pageSize, pages, total },
       report,
+      previous,
+      performers,
       lastSyncedAt: sync?.completedAt ?? sync?.scannedAt ?? null,
     };
   }
@@ -599,10 +679,10 @@ export class QualityAdminController {
     const tickets = this.store.collection<QualityTicket>('quality_tickets');
     const current = await tickets.findOne(
       { _id: id },
-      { projection: { stageName: 1, passTicketId: 1 } },
+      { projection: { stageName: 1, passTicketId: 1, portalRated: 1 } },
     );
     if (!current) throw new NotFoundException();
-    if (!ratingStage.test(current.stageName ?? '')) {
+    if (current.portalRated || !ratingStage.test(current.stageName ?? '')) {
       throw new ConflictException('На текущей стадии запрос оценки недоступен');
     }
     const linked =
@@ -627,6 +707,7 @@ export class QualityAdminController {
         {
           _id: id,
           stageName: current.stageName,
+          portalRated: { $ne: true },
           ...linked,
           ...(repeat === true ? {} : { 'requests.0': { $exists: false } }),
         },
@@ -636,6 +717,7 @@ export class QualityAdminController {
       (await tickets.findOne({
         _id: id,
         stageName: current.stageName,
+        portalRated: { $ne: true },
         ...linked,
       }));
     if (!ticket) throw new NotFoundException();
@@ -663,14 +745,19 @@ export class QualityRatingController {
   @Get(':token')
   @Header('Cache-Control', 'no-store')
   async get(@Param('token') token: string) {
-    const ticket = await this.store
-      .collection('quality_tickets')
-      .findOne(
-        { 'requests.token': token },
-        { projection: { title: 1, requests: { $elemMatch: { token } } } },
-      );
+    const ticket = await this.store.collection('quality_tickets').findOne(
+      { 'requests.token': token },
+      {
+        projection: {
+          portalRated: 1,
+          title: 1,
+          requests: { $elemMatch: { token } },
+        },
+      },
+    );
     if (!ticket) throw new NotFoundException();
-    if (ticket.requests[0].answer) return { closed: true };
+    if (ticket.portalRated || ticket.requests[0].answer)
+      return { closed: true };
     return { title: ticket.title, closed: false };
   }
 
@@ -700,7 +787,10 @@ export class QualityRatingController {
       );
     }
     await this.store.collection('quality_tickets').updateOne(
-      { requests: { $elemMatch: { token, answer: { $exists: false } } } },
+      {
+        portalRated: { $ne: true },
+        requests: { $elemMatch: { token, answer: { $exists: false } } },
+      },
       {
         $set: {
           'requests.$.answer': {

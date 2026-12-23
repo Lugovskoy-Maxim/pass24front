@@ -51,14 +51,10 @@ export default function ApiConsolePage() {
   };
 
   return (
-    <AdminLayout title="Прогон API">
-      <p className="text-[var(--muted)] -mt-4 mb-4 text-sm">
-        Только для администратора. Новые маршруты — 58 из контракта Mstyle v2.
-        Короткоживущий токен для прогона выдаётся автоматически; приватные ключи
-        не передаются в браузер. Старые — CRUD Pass (офисы, пользователи,
-        пропуска).
-      </p>
-
+    <AdminLayout
+      title="Прогон API"
+      description="Только для администратора. Новые маршруты — 58 из контракта Mstyle v2. Короткоживущий токен для прогона выдаётся автоматически; приватные ключи не передаются в браузер. Старые — CRUD Pass (офисы, пользователи, пропуска)."
+    >
       <div className="flex flex-wrap gap-2 mb-4">
         <button
           type="button"
@@ -84,7 +80,7 @@ export default function ApiConsolePage() {
         </button>
       </div>
 
-      <div className="flex flex-wrap items-end gap-3 mb-4">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-4">
         <button
           type="button"
           className="btn btn-primary"
@@ -98,7 +94,7 @@ export default function ApiConsolePage() {
               ? 'Прогон 58 маршрутов v2'
               : 'Прогон CRUD v1'}
         </button>
-        <span className="text-sm text-[var(--muted)]">
+        <span role="status" className="text-sm text-[var(--muted)]">
           {steps.length ? (
             <>
               <span className="text-emerald-700">{ok} ок</span>
@@ -112,7 +108,7 @@ export default function ApiConsolePage() {
       </div>
 
       <div
-        className="flex border border-[var(--border)] rounded-lg overflow-hidden bg-[var(--surface)]"
+        className="admin-console flex border border-[var(--border)] rounded-lg overflow-hidden bg-[var(--surface)]"
         style={{ height: 'calc(100vh - 260px)', minHeight: 360 }}
         onPointerMove={(e) => {
           if (!drag.current) return;
@@ -174,7 +170,7 @@ export default function ApiConsolePage() {
         <div className="flex-1 min-w-0 overflow-auto p-4">
           {active && active.ver === (tab === 'v2' ? 'v2' : 'v1') ? (
             <>
-              <div className="flex items-center gap-2 mb-2">
+              <div className="flex flex-wrap items-center gap-2 mb-2">
                 <Terminal className="w-4 h-4 text-[var(--muted)]" />
                 <span className="font-medium">
                   {active.ver} {active.id} · {active.title}
@@ -213,7 +209,9 @@ export default function ApiConsolePage() {
               </pre>
             </>
           ) : (
-            <p className="text-sm text-[var(--muted)]">Выберите шаг слева.</p>
+            <p className="text-sm text-[var(--muted)]">
+              Выберите шаг из списка.
+            </p>
           )}
         </div>
       </div>

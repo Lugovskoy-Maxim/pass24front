@@ -71,15 +71,17 @@ const MAX_GUIDE_SECTIONS = 40;
 
 import { KioskVideoSettings } from './KioskVideoSettings';
 
-type Tab =
-  | 'brand'
-  | 'colors'
-  | 'labels'
-  | 'registration'
-  | 'faq'
-  | 'guide'
-  | 'kiosk'
-  | 'tenant-access';
+const siteTabs = [
+  ['tenant-access', 'Доступ арендаторов', MessageSquare],
+  ['brand', 'Бренд и контакты', Globe],
+  ['colors', 'Цветовая гамма', Palette],
+  ['labels', 'Тексты и плейсхолдеры', Type],
+  ['registration', 'Регистрация', MessageSquare],
+  ['faq', 'Вопросы и ответы', CircleHelp],
+  ['guide', 'Инструкции', BookOpen],
+  ['kiosk', 'Киоск', null],
+] as const;
+type Tab = (typeof siteTabs)[number][0];
 
 /** Редактор: steps/paragraphs как многострочный текст, на API — string[]. */
 type GuideSectionForm = {
@@ -174,6 +176,8 @@ export default function AdminSiteSettingsPage() {
   const { user } = useAuth();
   const { toast } = useToast();
   const isSuperAdmin = user?.role === 'admin';
+  const [saved, setSaved] = useState<SiteSettings>();
+  const [previous, setPrevious] = useState<SiteSettings>();
   const [settings, setSettings] = useState<SiteSettings | null>(null);
   const [guideForms, setGuideForms] = useState<GuideSectionForm[]>([]);
   const [loadError, setLoadError] = useState('');
@@ -184,6 +188,44 @@ export default function AdminSiteSettingsPage() {
   const [staffUsers, setStaffUsers] = useState<AdminUser[]>([]);
   const [manualEmailInput, setManualEmailInput] = useState('');
 
+  const dirty =
+    !!saved &&
+    (JSON.stringify(settings) !== JSON.stringify(saved) ||
+      JSON.stringify(guideForms) !==
+        JSON.stringify(toGuideForm(saved.helpGuideSections || [])) ||
+      JSON.stringify(labels) !== JSON.stringify(mergeUiLabels(saved.uiLabels)));
+  useEffect(() => {
+    if (!dirty) return;
+    function warn(e: BeforeUnloadEvent) {
+      e.preventDefault();
+      e.returnValue = true;
+    }
+    function leave(e: MouseEvent) {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.button !== 0)
+        return;
+      const a = (e.target as Element).closest('a');
+      if (
+        a &&
+        a.target !== '_blank' &&
+        a.href !== location.href &&
+        !confirm('Покинуть страницу без сохранения изменений?')
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }
+    window.addEventListener('beforeunload', warn);
+    document.addEventListener('click', leave, true);
+    return () => {
+      window.removeEventListener('beforeunload', warn);
+      document.removeEventListener('click', leave, true);
+    };
+  }, [dirty]);
+  function restore(value: SiteSettings) {
+    setSettings(value);
+    setLabels(mergeUiLabels(value.uiLabels));
+    setGuideForms(toGuideForm(value.helpGuideSections || []));
+  }
   const load = () => {
     setLoadError('');
     setLoadErrorCause(null);
@@ -191,6 +233,7 @@ export default function AdminSiteSettingsPage() {
       .getSiteSettings()
       .then(({ settings: s }) => {
         const normalized = normalizeSettings(s);
+        setSaved(normalized);
         setSettings(normalized);
         setGuideForms(toGuideForm(normalized.helpGuideSections || []));
         setLabels(mergeUiLabels(s.uiLabels));
@@ -439,6 +482,8 @@ export default function AdminSiteSettingsPage() {
         uiLabels: labels as unknown as Record<string, unknown>,
       });
       const normalized = normalizeSettings(updated);
+      setPrevious(saved);
+      setSaved(normalized);
       setSettings(normalized);
       setGuideForms(toGuideForm(normalized.helpGuideSections || []));
       setLabels(mergeUiLabels(updated.uiLabels));
@@ -496,81 +541,49 @@ export default function AdminSiteSettingsPage() {
     uiLabels: labels as unknown as Record<string, unknown>,
   };
 
+  const visibleTabs = siteTabs.filter(
+    ([key]) => key !== 'registration' || isSuperAdmin,
+  );
   return (
-    <AdminLayout title="Базовые настройки">
+    <AdminLayout
+      title="Базовые настройки"
+      description="После сохранения изменения сразу увидят все пользователи портала."
+    >
       <SettingsNav />
-      <p className="text-[var(--muted)] -mt-2 mb-6">
-        Бренд портала меняется без пересборки: сохраните настройки — изменения
-        появятся сразу у всех пользователей
-      </p>
 
-      <div className="flex flex-wrap gap-2 mb-6">
-        <button
-          type="button"
-          className={`btn text-sm ${tab === 'tenant-access' ? 'btn-primary' : 'btn-secondary'}`}
-          onClick={() => setTab('tenant-access')}
+      <div className="sm:hidden mb-5">
+        <select
+          style={{ appearance: 'auto' }}
+          className="input"
+          aria-label="Раздел настроек сайта"
+          value={tab}
+          onChange={(event) => setTab(event.target.value as Tab)}
         >
-          <MessageSquare className="w-4 h-4" /> Доступ арендаторов
-        </button>
-        <button
-          type="button"
-          className={`btn text-sm ${tab === 'brand' ? 'btn-primary' : 'btn-secondary'}`}
-          onClick={() => setTab('brand')}
-        >
-          <Globe className="w-4 h-4" />
-          Бренд и контакты
-        </button>
-        <button
-          type="button"
-          className={`btn text-sm ${tab === 'colors' ? 'btn-primary' : 'btn-secondary'}`}
-          onClick={() => setTab('colors')}
-        >
-          <Palette className="w-4 h-4" />
-          Цветовая гамма
-        </button>
-        <button
-          type="button"
-          className={`btn text-sm ${tab === 'labels' ? 'btn-primary' : 'btn-secondary'}`}
-          onClick={() => setTab('labels')}
-        >
-          <Type className="w-4 h-4" />
-          Тексты и плейсхолдеры
-        </button>
-        {isSuperAdmin && (
+          {visibleTabs.map(([key, label]) => (
+            <option key={key} value={key}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="hidden sm:flex flex-wrap gap-2 mb-6">
+        {visibleTabs.map(([key, label, Icon]) => (
           <button
             type="button"
-            className={`btn text-sm ${tab === 'registration' ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => setTab('registration')}
+            key={key}
+            aria-pressed={tab === key}
+            className={
+              tab === key
+                ? 'btn text-sm btn-primary'
+                : 'btn text-sm btn-secondary'
+            }
+            onClick={() => setTab(key)}
           >
-            <MessageSquare className="w-4 h-4" />
-            Регистрация
+            {Icon && <Icon className="w-4 h-4" />}
+            {label}
           </button>
-        )}
-        <button
-          type="button"
-          className={`btn text-sm ${tab === 'faq' ? 'btn-primary' : 'btn-secondary'}`}
-          onClick={() => setTab('faq')}
-        >
-          <CircleHelp className="w-4 h-4" />
-          Вопросы и ответы
-        </button>
-        <button
-          type="button"
-          className={`btn text-sm ${tab === 'guide' ? 'btn-primary' : 'btn-secondary'}`}
-          onClick={() => setTab('guide')}
-        >
-          <BookOpen className="w-4 h-4" />
-          Инструкции
-        </button>
-        <button
-          type="button"
-          className={`btn text-sm ${tab === 'kiosk' ? 'btn-primary' : 'btn-secondary'}`}
-          onClick={() => setTab('kiosk')}
-        >
-          Киоск
-        </button>
+        ))}
       </div>
-
       {tab === 'kiosk' && <KioskVideoSettings />}
       <form onSubmit={handleSubmit} hidden={tab === 'kiosk'}>
         {tab === 'tenant-access' && (
@@ -1527,7 +1540,30 @@ export default function AdminSiteSettingsPage() {
           </div>
         )}
 
-        <div className="mt-6 max-w-4xl flex flex-wrap gap-3">
+        <div className="admin-save-bar mt-6 max-w-4xl flex flex-wrap gap-3">
+          {dirty && saved && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={saving}
+              onClick={() => {
+                if (confirm('Сбросить несохранённые изменения?'))
+                  restore(saved);
+              }}
+            >
+              Отменить правки
+            </button>
+          )}
+          {previous && !dirty && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={saving}
+              onClick={() => restore(previous)}
+            >
+              Вернуть предыдущую версию в форму
+            </button>
+          )}
           <button type="submit" className="btn btn-primary" disabled={saving}>
             {saving ? 'Сохранение...' : labels.buttons.save}
           </button>

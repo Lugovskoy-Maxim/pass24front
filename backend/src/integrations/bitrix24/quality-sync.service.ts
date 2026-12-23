@@ -20,6 +20,7 @@ interface QualityDeal {
   CLOSED?: string;
   STAGE_ID: string;
   CREATED_BY_ID: string;
+  ASSIGNED_BY_ID?: string;
   COMPANY_ID: string;
   CONTACT_ID?: string;
   SOURCE_ID: string;
@@ -119,6 +120,7 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
               'CLOSED',
               'STAGE_ID',
               'CREATED_BY_ID',
+              'ASSIGNED_BY_ID',
               'COMPANY_ID',
               'CONTACT_ID',
               'SOURCE_ID',
@@ -156,6 +158,13 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
                   { projection: { requester_name: 1 } },
                 )
             : null;
+          // A ticket can be rated locally before Bitrix assigns its deal.
+          const localReview =
+            passTicket &&
+            (await tickets.findOne(
+              { _id: 'service:' + passTicketId, portalRated: true },
+              { projection: { _id: 1 } },
+            ));
           // The Pass CRM worker writes the resolved tenant company to the deal.
           const companyId = Number(deal.COMPANY_ID) || null;
           if (companyId && !companies.has(companyId)) {
@@ -222,7 +231,7 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
             passTicket?.requester_name ||
             (creatorId ? await this.client.author(creatorId) : '');
           await tickets.updateOne(
-            { _id: String(dealId) },
+            { _id: localReview ? localReview._id : String(dealId) },
             {
               $set: {
                 title: deal.TITLE,
@@ -233,6 +242,9 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
                 source: passTicketId ? 'Pass' : deal.SOURCE_ID || 'Битрикс24',
                 creatorId,
                 creatorName,
+                assigneeName: deal.ASSIGNED_BY_ID
+                  ? await this.client.author(String(deal.ASSIGNED_BY_ID))
+                  : undefined,
                 companyId,
                 autoOfficeId: office
                   ? [propertyNames.get(String(office.property)), office.number]
@@ -245,6 +257,7 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
             { upsert: true },
           );
           if (
+            !localReview &&
             checkpoint?.scannedAt &&
             closedAt &&
             checkpoint.categoryId === funnel.id &&

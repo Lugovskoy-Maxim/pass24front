@@ -121,11 +121,10 @@ export default function OfficePricesPage() {
     }
   }
   return (
-    <AdminLayout title="Прайс и категории офисов">
-      <p className="text-sm text-[var(--muted)] mb-5">
-        Каждая услуга и её условия для каждого типа офиса заполняются вручную.
-        Если условия категории не заданы, услуга для неё не отображается.
-      </p>
+    <AdminLayout
+      title="Прайс и категории офисов"
+      description="Каждая услуга и её условия для каждого типа офиса заполняются вручную. Если условия категории не заданы, услуга для неё не отображается."
+    >
       {error && (
         <p className="card p-4 mb-4 text-[var(--danger)]" role="alert">
           {error}
@@ -140,6 +139,12 @@ export default function OfficePricesPage() {
       {rates && (
         <section className="card p-5 mb-5 space-y-4">
           <h2 className="font-semibold">Тарифы переговорных с НДС</h2>
+          <a
+            href="/admin/audit?action=office.price_saved"
+            className="text-sm underline"
+          >
+            История цен
+          </a>
           <form onSubmit={saveRates}>
             <fieldset
               disabled={busy || user?.role !== 'admin'}
@@ -294,7 +299,7 @@ export default function OfficePricesPage() {
           )}
         </div>
         {categoryDraft && (
-          <form className="grid sm:grid-cols-2 gap-3" onSubmit={saveCategory}>
+          <form className="grid sm:grid-cols-2 gap-4" onSubmit={saveCategory}>
             <label>
               Код
               <input
@@ -440,7 +445,7 @@ export default function OfficePricesPage() {
               />
             </label>
           </div>
-          <label className="flex gap-2">
+          <label className="flex min-h-11 items-center gap-2">
             <input
               type="checkbox"
               checked={draft.active}
@@ -515,7 +520,7 @@ export default function OfficePricesPage() {
         <div className="grid lg:grid-cols-2 gap-4">
           {services.map((s) => (
             <article className="card p-5 space-y-3" key={s.id}>
-              <div className="flex justify-between gap-3">
+              <div className="flex flex-wrap justify-between gap-3">
                 <div>
                   <h3 className="font-semibold">
                     {s.name}
@@ -527,6 +532,22 @@ export default function OfficePricesPage() {
                       : 'Все БЦ'}
                   </p>
                 </div>
+                <button
+                  type="button"
+                  className="btn btn-secondary text-sm"
+                  disabled={user?.role !== 'admin' && !s.propertyId}
+                  onClick={() =>
+                    editService({
+                      ...structuredClone(s),
+                      id: '',
+                      revision: 0,
+                      active: false,
+                      name: s.name + ' (копия)',
+                    })
+                  }
+                >
+                  Копировать
+                </button>
                 <button
                   className="btn btn-secondary text-sm"
                   disabled={user?.role !== 'admin' && !s.propertyId}

@@ -177,12 +177,11 @@ export default function IntegrationCatalogPage() {
   }
 
   return (
-    <AdminLayout title="API Mstyle">
+    <AdminLayout
+      title="API Mstyle"
+      description={meta || 'Описание маршрутов Mstyle и примеры запросов.'}
+    >
       <SettingsNav />
-      <p className="text-[var(--muted)] -mt-2 mb-6">
-        {meta ||
-          '58 маршрутов из эндпоинты.md. Путь password-verify как в коде, не password:verify.'}
-      </p>
       <div className="card p-4 mb-4 flex flex-col sm:flex-row sm:items-center gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
@@ -218,7 +217,7 @@ export default function IntegrationCatalogPage() {
         </button>
       </div>
       <section className="card p-4 mb-4">
-        <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+        <div className="admin-form-controls grid gap-4 2xl:grid-cols-[minmax(14rem,1fr)_auto] 2xl:items-end">
           <div className="min-w-0 flex-1">
             <h2 className="font-semibold">Для ручного тестирования</h2>
             <p className="text-sm text-[var(--muted)] mt-1">
@@ -228,7 +227,7 @@ export default function IntegrationCatalogPage() {
             <label className="block text-sm mt-3">
               Почта для кодов
               <input
-                className="input mt-1"
+                className="input"
                 type="email"
                 value={manualTestingEmail}
                 disabled={manualTestingBusy}
@@ -242,7 +241,7 @@ export default function IntegrationCatalogPage() {
               </p>
             ) : null}
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
               className="btn btn-secondary"

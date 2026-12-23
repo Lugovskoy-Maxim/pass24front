@@ -92,6 +92,7 @@ export default function AdminPermissionsPage() {
   const [loadError, setLoadError] = useState('');
   const [loadErrorCause, setLoadErrorCause] = useState<unknown>(null);
   const [newRoleLabel, setNewRoleLabel] = useState('');
+  const [template, setTemplate] = useState('');
   const [newRoleKey, setNewRoleKey] = useState('');
 
   const load = () => {
@@ -158,9 +159,13 @@ export default function AdminPermissionsPage() {
     setConfig({
       ...config,
       roles: [...config.roles, key],
-      rolePermissions: { ...config.rolePermissions, [key]: [] },
+      rolePermissions: {
+        ...config.rolePermissions,
+        [key]: [...(config.rolePermissions[template] || [])],
+      },
       roleLabels: { ...(config.roleLabels || {}), [key]: label },
     });
+    setTemplate('');
     setNewRoleLabel('');
     setNewRoleKey('');
   };
@@ -239,13 +244,10 @@ export default function AdminPermissionsPage() {
   const groups = [...new Set(config.permissions.map((p) => p.group))];
 
   return (
-    <AdminLayout title="Права и типы пропусков">
-      <p className="text-[var(--muted)] -mt-4 mb-6">
-        Настройте, какие типы пропусков доступны для заказа и какие действия
-        разрешены каждой роли. Дополнительные типы пользователей можно назначать
-        сотрудникам компаний-арендаторов.
-      </p>
-
+    <AdminLayout
+      title="Права и типы пропусков"
+      description="Настройте, какие типы пропусков доступны для заказа и какие действия разрешены каждой роли. Дополнительные типы пользователей можно назначать сотрудникам компаний-арендаторов."
+    >
       <form onSubmit={handleSubmit} className="space-y-8">
         <section className="card p-6 max-w-3xl">
           <h2 className="font-semibold mb-4">Типы пропусков</h2>
@@ -281,6 +283,53 @@ export default function AdminPermissionsPage() {
             назначения сотрудникам арендаторов.
           </p>
 
+          <div className="mb-4 space-y-2">
+            <label className="text-sm">
+              Шаблон для нового типа
+              <select
+                className="input mt-1"
+                value={template}
+                onChange={(e) => setTemplate(e.target.value)}
+              >
+                <option value="">Без прав</option>
+                {config.roles
+                  .filter(
+                    (r) =>
+                      r !== 'admin' &&
+                      !config.rolePermissions[r]?.includes('admin.panel'),
+                  )
+                  .map((r) => (
+                    <option key={r} value={r}>
+                      {roleLabel(config, r)}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            {template && (
+              <p className="text-sm text-[var(--muted)]">
+                {config.permissions
+                  .filter((p) =>
+                    config.rolePermissions[template]?.includes(p.key),
+                  )
+                  .map((p) => p.label)
+                  .join(' · ') || 'Нет прав'}
+              </p>
+            )}
+            <details>
+              <summary className="cursor-pointer">
+                Предпросмотр прав по ролям
+              </summary>
+              {config.roles.map((r) => (
+                <p key={r} className="my-2 text-sm">
+                  <strong>{roleLabel(config, r)} · </strong>
+                  {config.permissions
+                    .filter((p) => config.rolePermissions[r]?.includes(p.key))
+                    .map((p) => p.label)
+                    .join(', ') || 'Нет прав'}
+                </p>
+              ))}
+            </details>
+          </div>
           <div className="flex flex-col sm:flex-row gap-3 mb-6 p-4 rounded-lg border border-[var(--border)] bg-[var(--surface-muted)]">
             <FormField
               id="newRoleLabel"
@@ -395,9 +444,11 @@ export default function AdminPermissionsPage() {
           </table>
         </section>
 
-        <button type="submit" className="btn btn-primary" disabled={saving}>
-          {saving ? 'Сохранение...' : 'Сохранить настройки'}
-        </button>
+        <div className="admin-save-bar">
+          <button type="submit" className="btn btn-primary" disabled={saving}>
+            {saving ? 'Сохранение...' : 'Сохранить настройки'}
+          </button>
+        </div>
       </form>
     </AdminLayout>
   );

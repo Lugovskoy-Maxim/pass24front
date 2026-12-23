@@ -858,6 +858,7 @@ export class AdminService {
     if (!user) throw new NotFoundException('Пользователь не найден');
 
     const prevRole = user.role;
+    const before = { role: user.role, isActive: user.isActive };
     let emailChanged = false;
 
     if (
@@ -1040,7 +1041,13 @@ export class AdminService {
       entityType: 'user',
       entityId: user._id,
       actor,
-      details: { email: user.email, role: user.role, isActive: user.isActive },
+      details: {
+        before,
+        after: { role: user.role, isActive: user.isActive },
+        email: user.email,
+        role: user.role,
+        isActive: user.isActive,
+      },
     });
 
     return {

@@ -66,11 +66,19 @@ export class OfficeServicesService implements OnModuleInit {
       guestRateMinor: num(body.guestRateMinor, 100000000, 100),
       passes,
     };
+    const before = await this.meetingRates();
     await this.collection('office_booking_settings').updateOne(
       { key: 'meeting-rates' },
       { $set: rates },
       { upsert: true },
     );
+    await this.audit.log({
+      action: 'office.price_saved',
+      entityType: 'office_service',
+      entityId: 'meeting-rates',
+      actor: user,
+      details: { name: 'Переговорные', before, after: rates },
+    });
     return rates;
   }
   async hourlyMeetingCatalog(catalog: any, resident: boolean) {
@@ -217,10 +225,12 @@ export class OfficeServicesService implements OnModuleInit {
     if (value.rules.some((r) => !categories.has(r.categoryCode)))
       invalid('Неизвестная категория');
     const collection = this.collection('office_service_prices');
+    let before: unknown;
     const _id = id ? this.id(id) : new ObjectId();
     if (id) {
       const previous = await collection.findOne({ _id });
       if (!previous) throw new NotFoundException('Услуга не найдена');
+      before = previous.rules;
       this.assertProperty(user, previous.propertyId, true);
       const updated = await collection.updateOne(
         { _id, revision: num(body.revision, 2147483647, 1) },
@@ -241,7 +251,7 @@ export class OfficeServicesService implements OnModuleInit {
       entityType: 'office_service',
       entityId: String(_id),
       actor: user,
-      details: { name: value.name },
+      details: { name: value.name, before, after: value.rules },
     });
     return { service: this.presentService(await collection.findOne({ _id })) };
   }

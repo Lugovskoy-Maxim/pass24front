@@ -1,5 +1,7 @@
 'use client';
+import { ResidentUpdates } from '@/components/ResidentUpdates';
 
+import { MobilePreferences } from '@/components/MobilePreferences';
 import Link from 'next/link';
 import {
   ArrowRight,
@@ -78,6 +80,11 @@ export default function Home() {
         <h1 id="home-title" className={styles.heading}>
           Главная
         </h1>
+        {user && user.is_active !== false && (
+          <div className="mb-4">
+            <ResidentUpdates />
+          </div>
+        )}
         <nav className={styles.actions} aria-labelledby="home-title">
           {actions.map(
             ({
@@ -139,6 +146,7 @@ export default function Home() {
             },
           )}
         </nav>
+        <MobilePreferences />
       </div>
     </ProtectedLayout>
   );

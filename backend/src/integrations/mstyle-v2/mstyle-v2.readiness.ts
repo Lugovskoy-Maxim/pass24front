@@ -18,6 +18,13 @@ export class MstyleReadinessService implements OnModuleInit {
     private readonly cfg: MstyleV2Config,
   ) {}
 
+  status() {
+    return {
+      enabled: this.cfg.isEnabled(),
+      ready: this.ready,
+      initializing: !!this.pending,
+    };
+  }
   onModuleInit() {
     void this.refresh();
   }

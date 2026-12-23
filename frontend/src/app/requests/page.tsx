@@ -1,4 +1,5 @@
 'use client';
+import { ReviewLink } from '@/components/ResidentUpdates';
 import {
   FormEvent,
   Suspense,
@@ -284,6 +285,7 @@ function Requests() {
         <div className="flex flex-wrap justify-between items-center gap-3">
           <div>
             <h1 className="text-2xl font-semibold">Мои обращения</h1>
+            <ReviewLink kind="service" />
             <p className="mt-1 text-xs text-[var(--muted)]">
               Переписка с сервисной службой по вашим офисам
             </p>

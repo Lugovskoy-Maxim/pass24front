@@ -13,6 +13,9 @@ import {
   Clock,
   AlertCircle,
 } from 'lucide-react';
+import { useAuth } from '@/lib/auth';
+import { hasPermission } from '@/lib/permissions';
+import { AdminOverview } from '@/components/AdminOverview';
 import { AdminLayout } from '@/components/AdminLayout';
 import { useToast } from '@/components/Toast';
 import { useConfig } from '@/hooks/useConfig';
@@ -28,6 +31,7 @@ import { getUiLabels } from '@/lib/ui-labels';
 import { CardSkeleton } from '@/components/ui/Skeleton';
 
 export default function AdminDashboardPage() {
+  const { user } = useAuth();
   const config = useConfig();
   const labels = getUiLabels(config);
   const { toast } = useToast();
@@ -98,37 +102,38 @@ export default function AdminDashboardPage() {
   const { stats, recentActivity, businessCenterNames } = data;
 
   return (
-    <AdminLayout title="Обзор БЦ">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 -mt-4 mb-6">
-        <p className="text-[var(--muted)]">
-          {businessCenterNames.length === 0
-            ? 'Бизнес-центры создаются в разделе «Офисы»'
-            : businessCenterNames.join(' · ')}
-        </p>
-        {config?.devMode ? (
-          <button
-            className="btn btn-secondary text-sm"
-            onClick={handleSeed}
-            disabled={seeding}
-          >
-            <Sparkles className="w-4 h-4" />
-            {seeding ? 'Создание...' : 'Создать тестовые БЦ и арендаторов'}
-          </button>
-        ) : null}
-      </div>
-
-      <div className="flex flex-wrap gap-3 mb-6">
-        <Link href="/passes" className="btn btn-secondary text-sm">
-          <List className="w-4 h-4" />
-          {labels.buttons.allPasses}
-        </Link>
-        <Link href="/admin/audit" className="btn btn-secondary text-sm">
-          <ScrollText className="w-4 h-4" />
-          {labels.buttons.auditLog}
-        </Link>
-      </div>
-
-      {(stats.registrationPending ?? 0) > 0 && (
+    <AdminLayout
+      title="Обзор БЦ"
+      description={
+        businessCenterNames.length === 0
+          ? 'Бизнес-центры создаются в разделе «Офисы»'
+          : businessCenterNames.join(' · ')
+      }
+      actions={
+        <>
+          <Link href="/passes" className="btn btn-secondary text-sm">
+            <List className="w-4 h-4" />
+            {labels.buttons.allPasses}
+          </Link>
+          <Link href="/admin/audit" className="btn btn-secondary text-sm">
+            <ScrollText className="w-4 h-4" />
+            {labels.buttons.auditLog}
+          </Link>
+          {config?.devMode ? (
+            <button
+              className="btn btn-secondary text-sm"
+              onClick={handleSeed}
+              disabled={seeding}
+            >
+              <Sparkles className="w-4 h-4" />
+              {seeding ? 'Создание...' : 'Создать тестовые БЦ и арендаторов'}
+            </button>
+          ) : null}
+        </>
+      }
+    >
+      <AdminOverview />
+      {hasPermission(user,'admin.users')&&(stats.registrationPending ?? 0) > 0 && (
         <Link
           href="/admin/users?category=tenants&highlight=registration"
           className="card p-4 mb-6 flex flex-col sm:flex-row sm:items-center gap-3 border-2 border-[var(--status-pending-border)] bg-[var(--status-pending-soft)] hover:brightness-[0.98] transition"
@@ -152,26 +157,45 @@ export default function AdminDashboardPage() {
       )}
 
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
-        <div className="card p-4 stat-card">
+        <div className="card p-4 stat-card relative">
           <Users className="w-5 h-5 text-[var(--primary)] mb-2" />
           <div className="text-2xl font-bold tabular-nums">
             {stats.users.total}
           </div>
           <div className="text-sm text-[var(--muted)]">Пользователей</div>
+          {hasPermission(user, 'admin.users') && (
+            <Link
+              className="absolute inset-0 rounded-xl hover:ring-2 hover:ring-[var(--accent)]"
+              aria-label="Открыть пользователей"
+              href="/admin/users"
+            />
+          )}
         </div>
-        <div className="card p-4 stat-card">
+        <div className="card p-4 stat-card relative">
           <FileText className="w-5 h-5 text-[var(--accent)] mb-2" />
           <div className="text-2xl font-bold tabular-nums">
             {stats.passes.total}
           </div>
           <div className="text-sm text-[var(--muted)]">Всего пропусков</div>
+          <Link
+            className="absolute inset-0 rounded-xl hover:ring-2 hover:ring-[var(--accent)]"
+            aria-label="Открыть пропуска"
+            href="/passes"
+          />
         </div>
-        <div className="card p-4 stat-card col-span-2 lg:col-span-1">
+        <div className="card p-4 stat-card relative col-span-2 lg:col-span-1">
           <Building2 className="w-5 h-5 text-emerald-600 mb-2" />
           <div className="text-2xl font-bold tabular-nums">
             {stats.businessCenters}
           </div>
           <div className="text-sm text-[var(--muted)]">Бизнес-центров</div>
+          {hasPermission(user, 'admin.offices') && (
+            <Link
+              className="absolute inset-0 rounded-xl hover:ring-2 hover:ring-[var(--accent)]"
+              aria-label="Открыть офисы"
+              href="/admin/offices"
+            />
+          )}
         </div>
       </div>
 

@@ -15,7 +15,10 @@ import {
   Users,
   ScrollText,
   ArrowLeft,
-  Shield,
+  ChevronDown,
+  Tags,
+  Menu,
+  Megaphone,
   DoorOpen,
   KeyRound,
   Settings,
@@ -25,6 +28,8 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
 } from 'lucide-react';
+import { AdminReminders } from './AdminReminders';
+import { AdminSearch } from './AdminSearch';
 import { ProtectedLayout } from './ProtectedLayout';
 import { useAuth } from '@/lib/auth';
 import { getHomePath, hasPermission } from '@/lib/permissions';
@@ -34,51 +39,77 @@ import { useAutoRefresh } from '@/hooks/useAutoRefresh';
 
 const NAV = [
   {
+    href: '/admin',
+    section: 'Работа',
+    label: 'Обзор',
+    icon: LayoutDashboard,
+    exact: true,
+  },
+  {
     href: '/admin/booking-requests',
+    section: 'Работа',
     label: 'Бронирования',
     icon: CalendarDays,
     permission: 'bookings.manage',
   },
   {
     href: '/admin/service-requests',
+    section: 'Работа',
     label: 'Сервисные заявки',
     icon: MessagesSquare,
     permission: 'support.manage',
   },
-  { href: '/admin', label: 'Обзор', icon: LayoutDashboard, exact: true },
   {
     href: '/admin/quality',
+    section: 'Работа',
     label: 'Контроль качества',
     icon: ClipboardCheck,
     permission: 'support.manage',
   },
   {
+    href: '/admin/audit',
+    section: 'Работа',
+    label: 'Журнал действий',
+    icon: ScrollText,
+  },
+  {
+    href: '/admin/announcements',
+    section: 'Управление',
+    label: 'Объявления БЦ',
+    icon: Megaphone,
+    permission: 'admin.settings',
+  },
+  {
     href: '/admin/users',
+    section: 'Управление',
     label: 'Пользователи',
     icon: Users,
     permission: 'admin.users',
   },
   {
     href: '/admin/offices',
+    section: 'Управление',
     label: 'Офисы',
     icon: DoorOpen,
     permission: 'admin.offices',
   },
   {
     href: '/admin/office-services',
+    section: 'Управление',
     label: 'Прайс и категории',
-    icon: DoorOpen,
+    icon: Tags,
     permission: 'admin.offices',
   },
   {
     href: '/admin/permissions',
+    section: 'Управление',
     label: 'Права и пропуска',
     icon: KeyRound,
     permission: 'admin.permissions',
   },
-  { href: '/admin/audit', label: 'Журнал действий', icon: ScrollText },
   {
     href: '/admin/settings',
+    section: 'Система',
     label: 'Настройки',
     icon: Settings,
     permission: 'admin.settings',
@@ -86,6 +117,7 @@ const NAV = [
   },
   {
     href: '/admin/mysql',
+    section: 'Система',
     label: 'MySQL',
     icon: Database,
     permission: 'admin.settings',
@@ -93,12 +125,14 @@ const NAV = [
   },
   {
     href: '/admin/integration',
+    section: 'Система',
     label: 'API Mstyle',
     icon: Webhook,
     permission: 'admin.settings',
   },
   {
     href: '/admin/api-console',
+    section: 'Система',
     label: 'Прогон API',
     icon: Terminal,
     permission: 'admin.panel',
@@ -122,15 +156,16 @@ export function AdminLayout({
   const { user } = useAuth();
   const { counts } = useWorkQueue();
   const [registrationPending, setRegistrationPending] = useState(0);
-  const [compactNav, setCompactNav] = useState(true);
+  const [compactNav, setCompactNav] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
     try {
       setCompactNav(
-        localStorage.getItem('pass24-admin-nav-compact') !== 'false',
+        localStorage.getItem('pass24-admin-nav-compact') === 'true',
       );
     } catch {
-      // Compact navigation remains the default.
+      // Expanded navigation remains the default.
     }
   }, []);
 
@@ -170,6 +205,13 @@ export function AdminLayout({
     (item) => !item.permission || hasPermission(user, item.permission),
   );
 
+  const current = links.find((item) =>
+    item.exact
+      ? pathname === item.href
+      : pathname.startsWith(item.href) ||
+        item.also?.some((path) => pathname.startsWith(path)),
+  );
+
   return (
     <ProtectedLayout
       permissions={[
@@ -182,151 +224,144 @@ export function AdminLayout({
       ]}
       wide
     >
+      <AdminReminders registrations={registrationPending} />
       <div
-        className={`flex flex-col lg:flex-row ${compactNav ? 'gap-4' : 'gap-6'} ${compactHeader ? 'admin-shell--inbox' : ''}`}
+        className={`admin-shell flex flex-col lg:flex-row ${compactNav ? 'gap-4' : 'gap-6'} ${compactHeader ? 'admin-shell--inbox' : ''}`}
       >
         <aside
           className={`${compactNav ? 'lg:w-[4.5rem]' : 'lg:w-60'} w-full shrink-0 transition-[width] duration-200`}
           aria-label="Навигация администратора"
         >
-          <div
-            className={`card lg:sticky lg:top-20 ${compactNav ? 'p-2 lg:py-3' : 'p-3 lg:p-4'}`}
-          >
-            <div
-              className={`hidden lg:flex items-center gap-2 mb-3 pb-3 border-b border-[var(--border)] ${
-                compactNav ? 'justify-center' : ''
-              }`}
-            >
-              <Shield className="w-5 h-5 text-[var(--primary)]" />
-              <span
-                className={`font-semibold text-sm ${compactNav ? 'lg:sr-only' : ''}`}
-              >
-                Администрирование
-              </span>
-            </div>
-            <nav className="flex gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:block lg:space-y-1 lg:overflow-visible">
-              {links.map(({ href, label, icon: Icon, exact, also }) => {
-                const active = exact
-                  ? pathname === href
-                  : pathname.startsWith(href) ||
-                    (also || []).some((path) => pathname.startsWith(path));
-                const badge =
-                  href === '/admin/users'
-                    ? registrationPending
-                    : href === '/admin/booking-requests'
-                      ? counts?.bookings || 0
-                      : href === '/admin/service-requests'
-                        ? counts?.support || 0
-                        : 0;
-                const showBadge = badge > 0;
-                return (
-                  <Link
-                    key={href}
-                    href={
-                      showBadge && href === '/admin/users'
-                        ? '/admin/users?category=tenants&highlight=registration'
-                        : href
-                    }
-                    aria-current={active ? 'page' : undefined}
-                    className={`group relative flex shrink-0 items-center gap-2 rounded px-3 py-2.5 text-sm ${
-                      compactNav ? 'lg:justify-center lg:px-2.5' : ''
-                    } ${active ? 'nav-link-light-active' : 'nav-link-light'}`}
-                  >
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span
-                      className={`whitespace-nowrap ${compactNav ? 'lg:sr-only' : 'lg:flex-1 lg:whitespace-normal lg:min-w-0'}`}
-                    >
-                      {label}
-                    </span>
-                    {showBadge && (
-                      <span
-                        className={`inline-flex shrink-0 items-center justify-center min-w-[1.25rem] h-5 px-1.5 rounded-[var(--radius-sm)] text-[10px] font-bold text-[var(--on-accent)] bg-[var(--danger)] ${
-                          compactNav
-                            ? 'lg:absolute lg:-right-1 lg:-top-1 lg:min-w-4 lg:h-4 lg:px-1 lg:text-[9px]'
-                            : ''
-                        }`}
-                        title={`${label}: ${badge}`}
-                      >
-                        {badge > 99 ? '99+' : badge}
-                      </span>
-                    )}
-                    {compactNav && (
-                      <span
-                        role="tooltip"
-                        className="pointer-events-none absolute left-[calc(100%+0.6rem)] top-1/2 z-30 hidden -translate-y-1/2 whitespace-nowrap rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--foreground)] opacity-0 shadow-lg transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 lg:block"
-                      >
-                        {label}
-                      </span>
-                    )}
-                  </Link>
-                );
-              })}
-            </nav>
-            <div className="hidden lg:block mt-3 pt-3 border-t border-[var(--border)]">
-              <Link
-                href={getHomePath(user)}
-                className={`group relative flex items-center gap-2 rounded px-3 py-2.5 text-sm text-[var(--muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--accent)] ${
-                  compactNav ? 'justify-center px-2.5' : ''
-                }`}
-              >
-                <ArrowLeft className="w-4 h-4 shrink-0" />
-                <span className={compactNav ? 'sr-only' : ''}>
-                  К приложению
-                </span>
-                {compactNav && (
-                  <span
-                    role="tooltip"
-                    className="pointer-events-none absolute left-[calc(100%+0.6rem)] top-1/2 z-30 -translate-y-1/2 whitespace-nowrap rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--foreground)] opacity-0 shadow-lg transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
-                  >
-                    К приложению
-                  </span>
-                )}
-              </Link>
+          <div className="admin-menu card" data-compact={compactNav}>
+            <div className="flex items-center">
+              <AdminSearch compact={compactNav} />
               <button
                 type="button"
-                onClick={toggleCompactNav}
-                className={`mt-1 flex w-full items-center gap-2 rounded px-3 py-2.5 text-sm text-[var(--muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--accent)] ${
-                  compactNav ? 'justify-center px-2.5' : ''
-                }`}
-                title={compactNav ? 'Развернуть меню' : undefined}
-                aria-label={compactNav ? 'Развернуть меню' : 'Свернуть меню'}
-                aria-expanded={!compactNav}
+                className="lg:hidden flex items-center gap-3 w-full p-3 text-sm font-semibold"
+                aria-expanded={menuOpen}
+                aria-controls="admin-sections"
+                onClick={() => setMenuOpen(!menuOpen)}
               >
-                {compactNav ? (
-                  <PanelLeftOpen className="w-4 h-4" />
-                ) : (
-                  <PanelLeftClose className="w-4 h-4" />
-                )}
-                {!compactNav && <span>Свернуть меню</span>}
+                <Menu size={18} /> <span>Разделы</span>
+                <span className="ml-auto text-[var(--muted)]">
+                  {current?.label}
+                </span>
+                <ChevronDown
+                  size={16}
+                  className={menuOpen ? 'rotate-180' : ''}
+                />
               </button>
+            </div>
+            <div
+              id="admin-sections"
+              className={menuOpen ? '' : 'hidden lg:block'}
+            >
+              <nav aria-label="Разделы админки">
+                {links.map(({ href, label, icon: Icon, section }, index) => {
+                  const active = current?.href === href;
+                  const badge =
+                    href === '/admin/users'
+                      ? registrationPending
+                      : href === '/admin/booking-requests'
+                        ? counts?.bookings || 0
+                        : href === '/admin/service-requests'
+                          ? counts?.support || 0
+                          : 0;
+                  const showBadge = badge > 0;
+                  return (
+                    <div key={href}>
+                      {section !== links[index - 1]?.section && (
+                        <div className="admin-menu-section">{section}</div>
+                      )}
+                      <Link
+                        onClick={() => setMenuOpen(false)}
+                        title={compactNav ? label : undefined}
+                        href={
+                          showBadge && href === '/admin/users'
+                            ? '/admin/users?category=tenants&highlight=registration'
+                            : href
+                        }
+                        aria-current={active ? 'page' : undefined}
+                        className={`group relative flex shrink-0 items-center gap-2 rounded px-3 py-2.5 text-sm ${
+                          compactNav ? 'lg:justify-center lg:px-2.5' : ''
+                        } ${active ? 'nav-link-light-active' : 'nav-link-light'}`}
+                      >
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span
+                          className={`whitespace-nowrap ${compactNav ? 'lg:sr-only' : 'lg:flex-1 lg:whitespace-normal lg:min-w-0'}`}
+                        >
+                          {label}
+                        </span>
+                        {showBadge && (
+                          <span
+                            className={`inline-flex shrink-0 items-center justify-center min-w-[1.25rem] h-5 px-1.5 rounded-[var(--radius-sm)] text-[10px] font-bold text-[var(--on-accent)] bg-[var(--danger)] ${
+                              compactNav
+                                ? 'lg:absolute lg:-right-1 lg:-top-1 lg:min-w-4 lg:h-4 lg:px-1 lg:text-[9px]'
+                                : ''
+                            }`}
+                            title={`${label}: ${badge}`}
+                          >
+                            {badge > 99 ? '99+' : badge}
+                          </span>
+                        )}
+                      </Link>
+                    </div>
+                  );
+                })}
+              </nav>
+              <div className="mt-2 pt-2 border-t border-[var(--border)]">
+                <Link
+                  href={getHomePath(user)}
+                  title="К приложению"
+                  className={`group relative flex items-center gap-2 rounded px-3 py-2.5 text-sm text-[var(--muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--accent)] ${
+                    compactNav ? 'lg:justify-center lg:px-2.5' : ''
+                  }`}
+                >
+                  <ArrowLeft className="w-4 h-4 shrink-0" />
+                  <span className={compactNav ? 'lg:sr-only' : ''}>
+                    К приложению
+                  </span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={toggleCompactNav}
+                  className={`mt-1 hidden lg:flex w-full items-center gap-2 rounded px-3 py-2.5 text-sm text-[var(--muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--accent)] ${
+                    compactNav ? 'justify-center px-2.5' : ''
+                  }`}
+                  title={compactNav ? 'Развернуть меню' : undefined}
+                  aria-label={compactNav ? 'Развернуть меню' : 'Свернуть меню'}
+                  aria-expanded={!compactNav}
+                >
+                  {compactNav ? (
+                    <PanelLeftOpen className="w-4 h-4" />
+                  ) : (
+                    <PanelLeftClose className="w-4 h-4" />
+                  )}
+                  {!compactNav && <span>Свернуть меню</span>}
+                </button>
+              </div>
             </div>
           </div>
         </aside>
-        <div className="flex-1 min-w-0">
-          {description || compactHeader ? (
-            <header
-              className={`operations-heading ${compactHeader ? 'operations-heading--compact' : ''}`}
-            >
-              <div>
-                {!compactHeader && (
-                  <p className="operations-heading__eyebrow">
-                    Рабочее пространство
-                  </p>
-                )}
-                <h1 className="page-title">{title}</h1>
-                {!compactHeader && (
-                  <p className="operations-heading__description">
-                    {description}
-                  </p>
-                )}
-              </div>
-              {actions && (
-                <div className="operations-heading__actions">{actions}</div>
+        <div className="admin-content flex-1 min-w-0">
+          <header
+            className={`operations-heading ${compactHeader ? 'operations-heading--compact' : ''}`}
+          >
+            <div>
+              {!compactHeader && (
+                <p className="operations-heading__eyebrow">
+                  {current?.section ?? 'Администрирование'}
+                </p>
               )}
-            </header>
-          ) : (
-            <h1 className="page-title mb-6">{title}</h1>
-          )}
+              <h1 className="page-title">{title}</h1>
+              {!compactHeader && description && (
+                <p className="operations-heading__description">{description}</p>
+              )}
+            </div>
+            {actions && (
+              <div className="operations-heading__actions">{actions}</div>
+            )}
+          </header>
           {children}
         </div>
       </div>

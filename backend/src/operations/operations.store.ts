@@ -15,6 +15,27 @@ export class OperationsStore implements OnModuleInit {
     return this.connection.db!.collection<any>('mstyle_v2_' + name);
   }
   async onModuleInit() {
+    await this.collection('quality_tickets').createIndex(
+      { portalOrder: 1 },
+      { unique: true, sparse: true },
+    );
+    await this.collection('company_notes').createIndex({
+      ownerId: 1,
+      createdAt: -1,
+    });
+    await this.collection('access_reviews').createIndex({ date: 1 });
+    await this.collection('announcements').createIndex({
+      propertyId: 1,
+      endsAt: 1,
+    });
+    await this.collection('tickets').createIndex({
+      owner_subject: 1,
+      status: 1,
+      created_at: -1,
+    });
+    await this.connection
+      .db!.collection('passes')
+      .createIndex({ createdBy: 1, status: 1, createdAt: -1 });
     await this.collection('kiosk_devices').createIndex(
       { tokenHash: 1 },
       { unique: true },

@@ -185,13 +185,11 @@ export default function MysqlAdminPage() {
   }
 
   return (
-    <AdminLayout title="MySQL">
+    <AdminLayout
+      title="MySQL"
+      description="Настройте подключение к WordPress и сопоставьте поля офисов и заявок со структурой вашей базы."
+    >
       <SettingsNav />
-      <p className="text-[var(--muted)] -mt-2 mb-6">
-        Отдельная админка источника сайта. Дамп: база mstyle_wp, префикс wps_,
-        офисы wps_posts (tf_room), заявки wps_tf_service_requests. Поля ниже
-        можно менять, если схема WordPress другая.
-      </p>
 
       {loading ? (
         <div className="text-[var(--muted)]">Загрузка…</div>
@@ -405,6 +403,18 @@ export default function MysqlAdminPage() {
                 })}{' '}
                 · Москва
               </p>
+            )}
+            {!!form.history?.length && (
+              <details className="my-3">
+                <summary className="cursor-pointer">
+                  История проверок MySQL
+                </summary>
+                {form.history.map((item, i) => (
+                  <p key={i} className="py-1 text-sm">
+                    {new Date(item.at).toLocaleString('ru-RU')} · {item.status}
+                  </p>
+                ))}
+              </details>
             )}
             {form.lastSyncAt && (
               <p className="text-xs text-[var(--muted)]">

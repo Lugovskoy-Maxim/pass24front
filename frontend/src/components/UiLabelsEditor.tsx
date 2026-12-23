@@ -130,7 +130,6 @@ const SECTIONS: Section[] = [
       { path: 'buttons.backToPasses', label: 'К списку пропусков' },
       { path: 'buttons.backToTemplates', label: 'К шаблонам' },
       { path: 'buttons.save', label: 'Сохранить' },
-      { path: 'buttons.share', label: 'Поделиться' },
       { path: 'buttons.print', label: 'Печать' },
       { path: 'buttons.orderShort', label: 'Заказать (кратко)' },
       { path: 'buttons.checkInBuilding', label: 'Впустить в здание' },

@@ -1,3 +1,5 @@
+import { CompanyDossierController } from '../../operations/company-dossier.controller';
+import { ResidentPortalController } from '../../operations/resident-portal.controller';
 import { MstyleConsentService } from './mstyle-v2.consent.service';
 import { MstyleNativeConsoleProof } from './mstyle-v2.native-console';
 import { Module } from '@nestjs/common';
@@ -77,6 +79,8 @@ import { MstyleManualTestingService } from './mstyle-v2.manual-testing.service';
     MstyleManualTestingService,
   ],
   controllers: [
+    CompanyDossierController,
+    ResidentPortalController,
     QualityAdminController,
     QualityRatingController,
     MstyleOauthController,

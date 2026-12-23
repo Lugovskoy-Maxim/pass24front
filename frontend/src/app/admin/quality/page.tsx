@@ -40,6 +40,8 @@ interface Ticket {
 }
 
 interface QualityData {
+  previous?: { average: number | null; answered: number };
+  performers?: { name: string; average: number; count: number }[];
   smsAvailable?: boolean;
   emailAvailable?: boolean;
   pagination: { page: number; pageSize: number; pages: number; total: number };
@@ -80,6 +82,7 @@ export default function QualityPage() {
   const [officeId, setOfficeId] = useState('');
   const [search, setSearch] = useState('');
   const [importantOnly, setImportantOnly] = useState(false);
+  const [rating, setRating] = useState('all');
   const [hideOpen, setHideOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
@@ -102,6 +105,7 @@ export default function QualityPage() {
         q: search,
         importantOnly: String(importantOnly),
         hideOpen: String(hideOpen),
+        rating,
         page: String(page),
         pageSize: String(pageSize),
       });
@@ -111,7 +115,7 @@ export default function QualityPage() {
       if (!signal?.aborted && sequence === loadSequence.current)
         setData(result);
     },
-    [week, officeId, search, importantOnly, hideOpen, page, pageSize],
+    [week, officeId, search, importantOnly, hideOpen, rating, page, pageSize],
   );
 
   useAutoRefresh(() => load().catch(() => undefined), { enabled: !busy });
@@ -193,6 +197,7 @@ export default function QualityPage() {
         q: search,
         importantOnly: String(importantOnly),
         hideOpen: String(hideOpen),
+        rating,
       });
       const base =
         process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:4000/api';
@@ -211,10 +216,8 @@ export default function QualityPage() {
   return (
     <AdminLayout title="Контроль качества">
       <div className="quality-workspace">
-        <fieldset
-          disabled={busy}
-          className="my-4 flex flex-wrap items-end gap-4"
-        >
+        <fieldset disabled={busy} className="quality-filters">
+          <legend className="sr-only">Фильтры заявок</legend>
           <label className="grid gap-1">
             Неделя с понедельника
             <input
@@ -226,7 +229,7 @@ export default function QualityPage() {
             />
           </label>
           <form
-            className="flex items-end gap-2"
+            className="quality-field-action"
             onSubmit={(event) => {
               event.preventDefault();
               setPage(1);
@@ -241,21 +244,10 @@ export default function QualityPage() {
               Офис
               <input name="office" defaultValue={officeId} />
             </label>
-            <button className="btn-secondary">Применить</button>
+            <button className="btn btn-secondary">Применить</button>
           </form>
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={importantOnly}
-              onChange={(event) => {
-                setPage(1);
-                setImportantOnly(event.target.checked);
-              }}
-            />
-            Только важные
-          </label>
           <form
-            className="flex items-end gap-2"
+            className="quality-field-action"
             onSubmit={(event) => {
               event.preventDefault();
               setPage(1);
@@ -269,23 +261,53 @@ export default function QualityPage() {
               <input
                 type="search"
                 name="q"
-                placeholder="Офис или № заявки"
+                placeholder="Офис, номер или тема"
                 maxLength={100}
               />
             </label>
-            <button>Найти</button>
+            <button className="btn btn-secondary">Найти</button>
           </form>
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={hideOpen}
-              onChange={(event) => {
+          <label className="grid gap-1">
+            Оценки в таблице
+            <select
+              value={rating}
+              onChange={(e) => {
+                setRating(e.target.value);
                 setPage(1);
-                setHideOpen(event.target.checked);
               }}
-            />
-            Скрыть незакрытые
+            >
+              <option value="all">Все заявки</option>
+              <option value="pending">Без оценки</option>
+              <option value="answered">С оценкой</option>
+              <option value="low">Оценки 1–3</option>
+              <option value="pass">Пропуска из приложения</option>
+              <option value="service">Обращения из приложения</option>
+            </select>
           </label>
+          <div className="quality-filter-options">
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={importantOnly}
+                onChange={(event) => {
+                  setPage(1);
+                  setImportantOnly(event.target.checked);
+                }}
+              />
+              Только важные
+            </label>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={hideOpen}
+                onChange={(event) => {
+                  setPage(1);
+                  setHideOpen(event.target.checked);
+                }}
+              />
+              Скрыть незакрытые
+            </label>
+          </div>
         </fieldset>
         {error && <p role="alert">{error}</p>}
         {!data && !error && <p role="status">Загрузка…</p>}
@@ -322,16 +344,20 @@ export default function QualityPage() {
                 required
               />
             </label>
-            <button disabled={exporting}>
+            <button className="btn btn-secondary" disabled={exporting}>
               {exporting ? 'Подготовка…' : 'Скачать CSV для Excel'}
             </button>
           </form>
         </details>
-        {report && data?.lastSyncedAt && (
+        {report && data && (
           <section className="my-4" aria-labelledby="quality-weekly">
             <h2 id="quality-weekly" className="font-semibold">
               Недельный срез
             </h2>
+            <p className="text-sm text-[var(--muted)] mb-3">
+              Ответы учитываются по дате оценки, включая отзывы о прошлых
+              заказах. Поиск и фильтр оценок влияют на таблицу и выгрузку.
+            </p>
             <dl className="flex flex-wrap gap-4">
               {Object.entries({
                 Заявки: report.created,
@@ -349,6 +375,24 @@ export default function QualityPage() {
                 </div>
               ))}
             </dl>
+            {data.previous && (
+              <p className="my-3 text-sm">
+                Предыдущая неделя · ответов {data.previous.answered} · средняя
+                оценка {data.previous.average?.toFixed(2) ?? '—'}
+              </p>
+            )}
+            {!!data.performers?.length && (
+              <details>
+                <summary className="cursor-pointer">
+                  Рейтинг ответственных по оценённым заявкам
+                </summary>
+                {data.performers.map((p) => (
+                  <p key={p.name}>
+                    {p.name} · {p.average.toFixed(2)} из 5 · оценок {p.count}
+                  </p>
+                ))}
+              </details>
+            )}
             <ul
               aria-label="Распределение оценок"
               className="quality-distribution"
@@ -372,10 +416,10 @@ export default function QualityPage() {
           <p className="quality-sync" role="status">
             {data.lastSyncedAt
               ? `Последний успешный импорт: ${formatter.format(new Date(data.lastSyncedAt))}`
-              : 'Данные из Битрикс24 ещё не загружены. Недельный срез появится после первого успешного импорта.'}
+              : 'Данные из Битрикс24 ещё не загружены. Оценки из приложения учитываются независимо от импорта.'}
           </p>
         )}
-        {data?.tickets.length === 0 && data.lastSyncedAt && (
+        {data?.tickets.length === 0 && (
           <p className="quality-sync">Заявок по выбранным фильтрам нет.</p>
         )}
         {!!data?.tickets.length && (
@@ -427,8 +471,9 @@ export default function QualityPage() {
                             >
                               №{ticket._id}
                             </a>
-                          ) : (
-                            `№${ticket._id}`
+                          ) : ticket._id.startsWith('pass:') &&
+                            ticket.title ? null : (
+                            `№${ticket._id.replace(/^(pass|service):/, '')}`
                           )}{' '}
                           {ticket.title}
                           {(ticket.important || ticket.excluded) && (

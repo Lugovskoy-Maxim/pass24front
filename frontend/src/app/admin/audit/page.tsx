@@ -38,9 +38,15 @@ export default function AdminAuditPage() {
   const [loadError, setLoadError] = useState('');
   const [loadErrorCause, setLoadErrorCause] = useState<unknown>(null);
   const [exporting, setExporting] = useState(false);
-  const [filters, setFilters] = useState<AuditFilters>(EMPTY_FILTERS);
-  const [appliedFilters, setAppliedFilters] =
-    useState<AuditFilters>(EMPTY_FILTERS);
+  const initial = () => {
+    if (typeof window === 'undefined') return EMPTY_FILTERS;
+    const params = new URLSearchParams(location.search);
+    return Object.fromEntries(
+      Object.entries(EMPTY_FILTERS).map(([k, v]) => [k, params.get(k) || v]),
+    ) as AuditFilters;
+  };
+  const [filters, setFilters] = useState<AuditFilters>(initial);
+  const [appliedFilters, setAppliedFilters] = useState<AuditFilters>(initial);
 
   const fetchAudit = useCallback(
     (
@@ -75,6 +81,14 @@ export default function AdminAuditPage() {
   );
 
   useEffect(() => {
+    const q = new URLSearchParams();
+    for (const [key, value] of Object.entries(appliedFilters))
+      if (value) q.set(key, value);
+    history.replaceState(
+      history.state,
+      '',
+      location.pathname + (q.size ? '?' + q : ''),
+    );
     fetchAudit(0, appliedFilters);
   }, [appliedFilters, fetchAudit]);
 
@@ -114,11 +128,10 @@ export default function AdminAuditPage() {
   );
 
   return (
-    <AdminLayout title="Журнал действий">
-      <p className="text-[var(--muted)] -mt-4 mb-6">
-        Официальный аудит всех операций в системе
-      </p>
-
+    <AdminLayout
+      title="Журнал действий"
+      description="Поиск операций по дате, действию и типу объекта."
+    >
       {loadError && (
         <PageError
           className="mb-4"
@@ -133,8 +146,11 @@ export default function AdminAuditPage() {
         <div className="flex flex-col lg:flex-row lg:items-end gap-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 flex-1">
             <div>
-              <label className="label">Дата с</label>
+              <label className="label" htmlFor="audit-from">
+                Дата с
+              </label>
               <input
+                id="audit-from"
                 className="input"
                 type="date"
                 value={filters.dateFrom || ''}
@@ -144,8 +160,11 @@ export default function AdminAuditPage() {
               />
             </div>
             <div>
-              <label className="label">Дата по</label>
+              <label className="label" htmlFor="audit-to">
+                Дата по
+              </label>
               <input
+                id="audit-to"
                 className="input"
                 type="date"
                 value={filters.dateTo || ''}
@@ -155,9 +174,12 @@ export default function AdminAuditPage() {
               />
             </div>
             <div>
-              <label className="label">Действие</label>
+              <label className="label" htmlFor="audit-action">
+                Действие
+              </label>
               <div className="select-wrap">
                 <select
+                  id="audit-action"
                   className="input"
                   value={filters.action || ''}
                   onChange={(e) =>
@@ -174,9 +196,12 @@ export default function AdminAuditPage() {
               </div>
             </div>
             <div>
-              <label className="label">Тип объекта</label>
+              <label className="label" htmlFor="audit-entity">
+                Тип объекта
+              </label>
               <div className="select-wrap">
                 <select
+                  id="audit-entity"
                   className="input"
                   value={filters.entityType || ''}
                   onChange={(e) =>
@@ -203,6 +228,8 @@ export default function AdminAuditPage() {
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--muted)]" />
             <input
               className="input input--icon-left"
+              type="search"
+              aria-label="Поиск по журналу"
               placeholder={ph.auditSearch}
               value={filters.search || ''}
               onChange={(e) =>
@@ -285,6 +312,32 @@ export default function AdminAuditPage() {
                   </td>
                   <td className="p-3 font-medium">
                     {AUDIT_LABELS[e.action] || e.action}
+                    <p className="md:hidden font-normal text-xs">
+                      {e.userName || e.userEmail}
+                    </p>
+                    <p className="sm:hidden font-normal text-xs">
+                      {formatAuditEntity(e)}
+                    </p>
+                    {e.details &&
+                      ('before' in e.details || 'after' in e.details) && (
+                        <details className="font-normal text-xs">
+                          <summary className="cursor-pointer underline">
+                            Изменения
+                          </summary>
+                          {['before', 'after'].map((key, i) => (
+                            <div key={key}>
+                              {i ? 'Стало' : 'Было'}
+                              <pre className="whitespace-pre-wrap break-all">
+                                {JSON.stringify(
+                                  e.details?.[key] ?? '—',
+                                  null,
+                                  2,
+                                )}
+                              </pre>
+                            </div>
+                          ))}
+                        </details>
+                      )}
                   </td>
                   <td className="p-3 hidden md:table-cell">
                     {e.userName || e.userEmail || '—'}

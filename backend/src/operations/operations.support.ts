@@ -174,6 +174,12 @@ export class OperationsSupport {
           : { last_message_at: -1, id: -1 },
       )
       .toArray();
+    if (actor.kind === 'admin' && query.needs_action === 'overdue') {
+      const cutoff = sqlNow(new Date(Date.now() - 86400000));
+      items = items.filter(
+        (row) => supportNeedsAction(row) && row.last_message_at <= cutoff,
+      );
+    }
     if (query.needs_action === '1' || query.needs_action === true)
       items = items.filter(supportNeedsAction);
     if (query.search) {
@@ -208,6 +214,7 @@ export class OperationsSupport {
       presented = presented.filter((row) =>
         row.offices?.some((o: any) => o.propertyId === query.property_id),
       );
+    const cutoff = sqlNow(new Date(Date.now() - 86400000));
     const total = presented.length;
     const unread = items.filter(
       (row) => (row.last_support_seq || 0) > (row.customer_read_seq || 0),
@@ -215,6 +222,11 @@ export class OperationsSupport {
     return {
       items: presented.slice((page - 1) * perPage, page * perPage),
       total,
+      ...(actor.kind === 'admin' &&
+        query.needs_action === '1' && {
+          overdue: presented.filter((row) => row.last_message_at <= cutoff)
+            .length,
+        }),
       page,
       per_page: perPage,
       nav_unread_count: unread,

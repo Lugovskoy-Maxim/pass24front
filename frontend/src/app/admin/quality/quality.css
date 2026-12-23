@@ -14,12 +14,13 @@
   background: var(--surface);
 }
 
-.quality-workspace > fieldset {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 1rem;
-  padding: 1rem;
+.quality-workspace > .quality-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  align-items: end;
+  gap: 1rem 1.25rem;
+  min-width: 0;
+  padding: 1.1rem;
 }
 
 .quality-workspace label:has(input:not([type='checkbox'])) {
@@ -27,6 +28,7 @@
   gap: 0.35rem;
 }
 
+.quality-workspace fieldset select,
 .quality-workspace input:not([type='checkbox']) {
   min-height: 2.5rem;
   padding: 0.4rem 0.65rem;
@@ -124,6 +126,8 @@
 
 .quality-export summary {
   cursor: pointer;
+  font-size: 0.875rem;
+  font-weight: 600;
 }
 
 .quality-export form {
@@ -131,7 +135,7 @@
   flex-wrap: wrap;
   align-items: end;
   gap: 0.65rem;
-  margin-top: 0.6rem;
+  margin-top: 0.8rem;
 }
 
 .quality-workspace thead {
@@ -344,24 +348,56 @@
   gap: 1.1rem;
   padding-block: 1rem 2rem;
 }
-.quality-workspace > fieldset {
-  gap: 0.85rem 1rem;
-  padding: 1.1rem;
-  background: var(--surface-elevated);
-}
-.quality-workspace > fieldset > label,
-.quality-workspace > fieldset form label {
+
+.quality-filters label,
+.quality-export label {
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.875rem;
   font-weight: 600;
+  min-width: 0;
 }
-.quality-workspace > fieldset form {
+.quality-filters input:not([type='checkbox']),
+.quality-workspace .quality-filters select,
+.quality-export input[type='date'] {
+  min-width: 0;
+  width: 100%;
+  color: var(--text);
+  font: inherit;
+  font-weight: 400;
+}
+.quality-field-action {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.quality-filters .btn,
+.quality-export .btn,
+.quality-filters input:not([type='checkbox']),
+.quality-workspace .quality-filters select,
+.quality-export input[type='date'] {
+  min-height: 2.75rem;
+}
+.quality-filter-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--border);
+  padding-top: 0.4rem;
+}
+.quality-filter-options label {
+  min-height: 2.75rem;
+  color: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.quality-filter-options input {
+  width: 1.1rem;
+  height: 1.1rem;
   margin: 0;
-}
-.quality-workspace > fieldset input:not([type='checkbox']) {
-  min-width: 10rem;
-}
-.quality-workspace > fieldset input[type='checkbox'] {
+  flex-shrink: 0;
   accent-color: var(--accent);
 }
 .quality-workspace button {
@@ -506,23 +542,8 @@
     gap: 0.75rem;
     padding-top: 0.5rem;
   }
-  .quality-workspace > fieldset {
-    align-items: stretch;
+  .quality-workspace > .quality-filters {
     gap: 0.75rem;
-  }
-  .quality-workspace > fieldset form {
-    align-items: end;
-  }
-  .quality-workspace > fieldset > label,
-  .quality-workspace > fieldset form {
-    flex: 1 1 100%;
-  }
-  .quality-workspace > fieldset form label {
-    flex: 1;
-  }
-  .quality-workspace > fieldset input:not([type='checkbox']) {
-    width: 100%;
-    min-width: 0;
   }
   .quality-table-heading,
   .quality-pager {

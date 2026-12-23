@@ -174,6 +174,7 @@ export type SiteMysqlPublic = {
   lastSyncAt?: string;
   lastSyncResult?: { updated: number; skipped: number; total: number };
   lastSyncError?: string;
+  history?: { at: string; status: string }[];
   autoApply: boolean;
   lastCheckedAt?: string;
   lastChangedAt?: string;
@@ -271,6 +272,7 @@ export class SiteSourceService implements OnModuleInit, OnModuleDestroy {
       lastSyncAt: raw.lastSyncAt,
       lastSyncResult: raw.lastSyncResult,
       lastSyncError: raw.lastSyncError,
+      history: raw.history || [],
       autoApply: !!raw.autoApply,
       lastCheckedAt: raw.lastCheckedAt,
       lastChangedAt: raw.lastChangedAt,
@@ -923,9 +925,47 @@ export class SiteSourceService implements OnModuleInit, OnModuleDestroy {
 
   checkSource() {
     if (this.checking) return this.checking;
-    this.checking = this.performSourceCheck().finally(() => {
-      this.checking = undefined;
-    });
+    const record = async (status: string) => {
+      try {
+        await this.settings.updateOne(
+          { key: SETTINGS_KEY },
+          {
+            $push: {
+              'siteMysql.history': {
+                $each: [{ at: new Date().toISOString(), status }],
+                $position: 0,
+                $slice: 30,
+              },
+            },
+          },
+        );
+      } catch {
+        this.logger.warn('Failed to store MySQL check history');
+      }
+    };
+    this.checking = this.performSourceCheck()
+      .then(
+        async (result) => {
+          await record(
+            result.autoApplied
+              ? 'Обновлено ' +
+                  result.result?.updated +
+                  ' · без связи ' +
+                  result.result?.skipped
+              : result.pendingChanges
+                ? 'Ожидает сверки'
+                : 'Проверено',
+          );
+          return result;
+        },
+        async (error) => {
+          await record('Ошибка проверки');
+          throw error;
+        },
+      )
+      .finally(() => {
+        this.checking = undefined;
+      });
     return this.checking;
   }
 

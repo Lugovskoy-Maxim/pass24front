@@ -180,6 +180,11 @@ export type Page<T> = {
   statuses: Record<string, string>;
 };
 export type Counts = {
+  mstyle?: { enabled: boolean; ready: boolean; initializing: boolean };
+  overdue?: number;
+  starting?: number;
+  occupied?: number;
+  upcoming?: { id: number; title: string; start: number; end: number }[];
   bookings: number;
   support: number;
   total: number;

@@ -1,4 +1,6 @@
 'use client';
+import { useRegisterFilters } from '@/hooks/useRegisterFilters';
+import { useListPosition } from '@/hooks/useListPosition';
 import Link from 'next/link';
 import { OfficeServiceEditor } from '@/components/OfficeServiceEditor';
 import { OfficeEditor } from '@/components/OfficeEditor';
@@ -78,7 +80,9 @@ const OFFICE_VIEW_STORAGE_KEY = 'pass24-offices-view';
 
 function getInitialOfficeView(): OfficeViewMode {
   if (typeof window === 'undefined') return 'table';
-  return window.localStorage.getItem(OFFICE_VIEW_STORAGE_KEY) === 'cards'
+  const stored = window.localStorage.getItem(OFFICE_VIEW_STORAGE_KEY);
+  return stored === 'cards' ||
+    (!stored && window.matchMedia('(max-width: 767px)').matches)
     ? 'cards'
     : 'table';
 }
@@ -116,10 +120,12 @@ export default function AdminOfficesPage() {
   const [officeActive, setOfficeActive] = useState(true);
   const [externalId, setExternalId] = useState('');
   const [tenantSearch, setTenantSearch] = useState('');
-  const [officeFilters, setOfficeFilters] =
-    useState<OfficeFilters>(EMPTY_OFFICE_FILTERS);
-  const [appliedOfficeFilters, setAppliedOfficeFilters] =
-    useState<OfficeFilters>(EMPTY_OFFICE_FILTERS);
+  const [
+    officeFilters,
+    setOfficeFilters,
+    appliedOfficeFilters,
+    setAppliedOfficeFilters,
+  ] = useRegisterFilters('offices', EMPTY_OFFICE_FILTERS);
   const [officeView, setOfficeView] = useState<OfficeViewMode>('table');
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -321,7 +327,9 @@ export default function AdminOfficesPage() {
     }
   };
 
+  const rememberPosition = useListPosition(showForm || !!editingId, loading);
   const startEdit = (office: Office) => {
+    rememberPosition();
     setTenantSearch('');
     setEditingId(office.id);
     setBindingOfficeId(null);
@@ -479,6 +487,20 @@ export default function AdminOfficesPage() {
     }
   };
 
+  useEffect(() => {
+    const row = offices.find(
+      (o) => o.id === new URLSearchParams(location.search).get('office'),
+    );
+    if (!row) return;
+    const next = {
+      ...EMPTY_OFFICE_FILTERS,
+      propertyId: row.propertyId,
+      search: row.number,
+    };
+    setOfficeFilters(next);
+    setAppliedOfficeFilters(next);
+    history.replaceState(history.state, '', location.pathname);
+  }, [offices, setAppliedOfficeFilters, setOfficeFilters]);
   const activeOfficeFilters = useMemo(
     () => ({
       ...appliedOfficeFilters,
@@ -657,7 +679,7 @@ export default function AdminOfficesPage() {
       description={
         officeFormOpen
           ? 'Параметры помещения, назначения арендаторов и обслуживание'
-          : undefined
+          : 'Бизнес-центры, офисы и правила выдачи пропусков. Привязать арендатора к офису может только администратор.'
       }
       actions={
         officeFormOpen ? (
@@ -682,11 +704,6 @@ export default function AdminOfficesPage() {
       }
     >
       <div className={officeFormOpen ? 'hidden' : undefined}>
-        <p className="text-[var(--muted)] -mt-4 mb-6">
-          Бизнес-центры, офисы и параметры пропускного режима для каждого БЦ.
-          Привязка арендатора к офису — только администратором.
-        </p>
-
         {loadError && (
           <PageError
             className="mb-6"
@@ -1008,8 +1025,8 @@ export default function AdminOfficesPage() {
                       </div>
                     </div>
                   ) : (
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0 break-words">
                         <div className="flex flex-wrap items-center gap-2">
                           <div className="font-medium">{bc.name}</div>
                           {bc.code && (
@@ -1038,7 +1055,7 @@ export default function AdminOfficesPage() {
                           )}
                         </div>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
                           className="btn btn-secondary text-sm"
@@ -1211,26 +1228,28 @@ export default function AdminOfficesPage() {
             </div>
           </div>
 
-          <div className="grid lg:grid-cols-[minmax(0,1fr)_auto_auto_auto_auto] gap-2 items-end">
-            <div className="relative">
+          <div className="admin-form-controls grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(12rem,1fr)_repeat(4,minmax(0,auto))]">
+            <div className="relative min-w-0 sm:col-span-2 xl:col-span-1">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--muted)]" />
               <input
                 className="input input--icon-left"
+                aria-label="Поиск офиса"
                 placeholder={ph.officeSearch}
                 value={officeFilters.search}
                 onChange={(e) => {
                   const next = { ...officeFilters, search: e.target.value };
                   setOfficeFilters(next);
-                  setAppliedOfficeFilters((prev) => ({
-                    ...prev,
+                  setAppliedOfficeFilters({
+                    ...appliedOfficeFilters,
                     search: e.target.value,
-                  }));
+                  });
                 }}
               />
             </div>
             <div className="select-wrap">
               <select
                 className="input"
+                aria-label="Бизнес-центр"
                 value={officeFilters.propertyId}
                 onChange={(e) =>
                   setOfficeFilters({
@@ -1250,6 +1269,7 @@ export default function AdminOfficesPage() {
             <div className="select-wrap">
               <select
                 className="input"
+                aria-label="Этаж"
                 value={officeFilters.floor}
                 onChange={(e) =>
                   setOfficeFilters({ ...officeFilters, floor: e.target.value })
@@ -1266,6 +1286,7 @@ export default function AdminOfficesPage() {
             <div className="select-wrap">
               <select
                 className="input"
+                aria-label="Привязка арендатора"
                 value={officeFilters.binding}
                 onChange={(e) =>
                   setOfficeFilters({
@@ -1282,6 +1303,7 @@ export default function AdminOfficesPage() {
             <div className="select-wrap">
               <select
                 className="input"
+                aria-label="Статус офиса"
                 value={officeFilters.status}
                 onChange={(e) =>
                   setOfficeFilters({
@@ -1487,6 +1509,47 @@ export default function AdminOfficesPage() {
       )}
 
       <div className={officeFormOpen ? 'hidden' : undefined}>
+        {!!filteredOffices.length && (
+          <details className="card p-4 mb-4">
+            <summary className="cursor-pointer font-semibold">
+              Занятость по этажам
+            </summary>
+            {Object.entries(
+              filteredOffices.reduce<Record<string, Office[]>>((groups, o) => {
+                const label =
+                  (o.businessCenterName || 'БЦ') +
+                  ' · ' +
+                  (o.floor || '—') +
+                  ' этаж';
+                (groups[label] ??= []).push(o);
+                return groups;
+              }, {}),
+            )
+              .sort(([a], [b]) => a.localeCompare(b, 'ru', { numeric: true }))
+              .map(([floor, rows]) => (
+                <div key={floor} className="mt-4">
+                  <h3 className="text-sm mb-2">{floor}</h3>
+                  <div className="flex flex-wrap gap-2">
+                    {rows.map((o) => (
+                      <button
+                        key={o.id}
+                        type="button"
+                        onClick={() => startEdit(o)}
+                        className="btn btn-secondary text-sm"
+                      >
+                        {o.number} ·{' '}
+                        {!o.isActive
+                          ? 'Неактивен'
+                          : officeTenantIds(o).length
+                            ? 'Занят'
+                            : 'Свободен'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+          </details>
+        )}
         {loading ? (
           <div className="animate-pulse text-[var(--muted)]">Загрузка...</div>
         ) : offices.length === 0 ? (

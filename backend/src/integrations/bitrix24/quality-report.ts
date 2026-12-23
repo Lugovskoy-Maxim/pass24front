@@ -5,7 +5,7 @@ interface QualityRequest {
 
 interface QualityTicket {
   createdAt: Date;
-  officeId?: string;
+  officeId?: string | null;
   important?: boolean;
   excluded?: boolean;
   requests: QualityRequest[];

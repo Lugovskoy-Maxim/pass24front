@@ -203,12 +203,11 @@ export default function MysqlLinksPage() {
   }
 
   return (
-    <AdminLayout title="Связи">
+    <AdminLayout
+      title="Связи"
+      description="Одна запись сайта = один БЦ или офис в Pass. Сначала подтвердите пару, потом обновите данные."
+    >
       <SettingsNav />
-      <p className="text-[var(--muted)] -mt-2 mb-6">
-        Одна запись сайта = один БЦ или офис в Pass. Сначала подтвердите пару,
-        потом обновите данные.
-      </p>
 
       {loading || !data ? (
         <div className="text-[var(--muted)]">Загрузка…</div>
@@ -220,7 +219,7 @@ export default function MysqlLinksPage() {
             </p>
           )}
 
-          <div className="card p-4 mb-4 space-y-3">
+          <div className="card p-4 mb-4 space-y-3 max-sm:[&_button]:w-full">
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"

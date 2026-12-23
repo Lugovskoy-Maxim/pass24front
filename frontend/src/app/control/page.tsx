@@ -1,4 +1,5 @@
 'use client';
+import { PassScanner } from '@/components/PassScanner';
 
 import { Suspense, useEffect, useState, useCallback, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -499,6 +500,7 @@ function ControlPageContent() {
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <PassScanner onScan={setLookupQuery} />
             {canScopeByProperty && (
               <button
                 type="button"

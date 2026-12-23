@@ -229,7 +229,12 @@ export default function ServiceRequestsPage() {
     const q = new URLSearchParams(window.location.search);
     setFilters((f) => ({
       ...f,
-      needs_action: q.get('needs_action') === '1' ? '1' : '',
+      needs_action:
+        q.get('needs_action') === 'overdue'
+          ? 'overdue'
+          : q.get('needs_action') === '1'
+            ? '1'
+            : '',
       booking_id: q.get('booking_id') || '',
     }));
   }, []);
@@ -492,6 +497,7 @@ export default function ServiceRequestsPage() {
                       label: 'Требуют ответа',
                       count: counts?.support,
                     },
+                    { value: 'overdue', label: 'Более суток' },
                   ]}
                   onChange={(needs_action) =>
                     setFilters((f) => ({ ...f, needs_action, page: 1 }))
@@ -642,7 +648,9 @@ export default function ServiceRequestsPage() {
                     attention={
                       ticket.needs_action &&
                       !['completed', 'cancelled'].includes(ticket.status)
-                        ? 'Ждёт ответа'
+                        ? filters.needs_action === 'overdue'
+                          ? 'Более суток'
+                          : 'Ждёт ответа'
                         : undefined
                     }
                     selected={selection.current === ticket.id}

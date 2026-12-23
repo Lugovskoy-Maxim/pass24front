@@ -95,24 +95,28 @@ export class ServiceRequestsController {
           { projection: { id: 1, 'bitrix.deal_id': 1 } },
         )
         .toArray();
-      const pairs = links
-        .filter((row) => row.bitrix?.deal_id)
-        .map((row) => ({
-          _id: String(row.bitrix.deal_id),
-          passTicketId: String(row.id),
-        }));
+      const pairs = links.map((row) => ({
+        _id: {
+          $in: [
+            'service:' + row.id,
+            ...(row.bitrix?.deal_id ? [String(row.bitrix.deal_id)] : []),
+          ],
+        },
+        passTicketId: String(row.id),
+      }));
       if (pairs.length) {
         const quality = await this.support.store
           .collection('quality_tickets')
           .find(
             { $or: pairs },
-            { projection: { passTicketId: 1, requests: 1 } },
+            { projection: { passTicketId: 1, requests: 1, portalRated: 1 } },
           )
           .toArray();
         for (const row of quality) {
           const answered = (row.requests ?? []).filter(
             (entry) =>
-              entry.chat === true && typeof entry.answer?.score === 'number',
+              (entry.chat === true || row.portalRated === true) &&
+              typeof entry.answer?.score === 'number',
           );
           const score = answered.at(-1)?.answer?.score;
           if (typeof score === 'number')
@@ -163,23 +167,34 @@ export class ServiceRequestsController {
         { id: Number(result.ticket.id) },
         { projection: { 'bitrix.deal_id': 1 } },
       );
-    const quality = linked?.bitrix?.deal_id
+    const quality = linked
       ? await this.support.store.collection('quality_tickets').findOne(
           {
             passTicketId: String(result.ticket.id),
-            _id: String(linked.bitrix.deal_id),
+            _id: {
+              $in: [
+                'service:' + result.ticket.id,
+                ...(linked.bitrix?.deal_id
+                  ? [String(linked.bitrix.deal_id)]
+                  : []),
+              ],
+            },
           },
-          { projection: { requests: 1 } },
+          { projection: { requests: 1, portalRated: 1 } },
         )
       : null;
     return {
       stub: false,
       ticket: this.ticket(result.ticket),
       ratingRequests: (quality?.requests ?? [])
-        .filter((request) => request.chat === true)
+        .filter((request) =>
+          quality?.portalRated ? !!request.answer : request.chat === true,
+        )
         .map(({ token, createdAt, chatAt, answer }) => ({
-          token,
-          createdAt: chatAt ?? createdAt,
+          token: quality?.portalRated ? 'portal-' + id : token,
+          createdAt: quality?.portalRated
+            ? answer.receivedAt
+            : (chatAt ?? createdAt),
           ...(answer
             ? { answer: { score: answer.score, comment: answer.comment } }
             : {}),

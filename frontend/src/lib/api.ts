@@ -356,6 +356,8 @@ export async function request<T>(
     });
   } catch (error) {
     if (callerSignal?.aborted) throw error;
+    if (typeof window !== 'undefined' && path.startsWith('/admin/'))
+      window.dispatchEvent(new Event('admin-api-error'));
     throw new ApiError(
       getErrorMessage(
         error,
@@ -372,6 +374,12 @@ export async function request<T>(
 
   const contentType = res.headers.get('content-type') || '';
   if (!res.ok) {
+    if (
+      res.status >= 500 &&
+      typeof window !== 'undefined' &&
+      path.startsWith('/admin/')
+    )
+      window.dispatchEvent(new Event('admin-api-error'));
     if (res.status === 401 && !session && typeof window !== 'undefined') {
       localStorage.removeItem('pass24_token');
       const path = window.location.pathname;
@@ -1562,6 +1570,7 @@ export interface SiteMysqlSettings {
   lastSyncAt?: string;
   lastSyncResult?: { updated: number; skipped: number; total: number };
   lastSyncError?: string;
+  history?: { at: string; status: string }[];
   autoApply?: boolean;
   lastCheckedAt?: string;
   lastChangedAt?: string;
@@ -2171,6 +2180,7 @@ export function getRoleLabel(role: string): string {
 }
 
 export const AUDIT_LABELS: Record<string, string> = {
+  'office.price_saved': 'Изменение тарифов',
   'pass.create': 'Создание пропуска',
   'pass.approved': 'Одобрение',
   'pass.rejected': 'Отклонение',

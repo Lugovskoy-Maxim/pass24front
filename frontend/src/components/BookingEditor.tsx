@@ -582,6 +582,25 @@ export function BookingEditor({
               <Plus className="w-4 h-4" />
               Добавить интервал
             </button>
+            <button
+              type="button"
+              className="btn btn-secondary text-sm"
+              disabled={!segments.at(-1)?.date || segments.length >= 100}
+              onClick={() =>
+                setSegments((rows) => {
+                  const last = rows[rows.length - 1];
+                  const day = new Date(last.date + 'T00:00:00Z');
+                  if (!Number.isFinite(day.getTime())) return rows;
+                  day.setUTCDate(day.getUTCDate() + 7);
+                  return [
+                    ...rows,
+                    { ...last, date: day.toISOString().slice(0, 10) },
+                  ];
+                })
+              }
+            >
+              Повторить через неделю
+            </button>
           </fieldset>
         </fieldset>
       )}

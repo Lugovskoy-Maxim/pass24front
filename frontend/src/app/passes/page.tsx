@@ -1,4 +1,5 @@
 'use client';
+import { ReviewLink } from '@/components/ResidentUpdates';
 
 import { Suspense, useEffect, useState, useCallback, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -359,6 +360,7 @@ function PassesPageContent() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
               <h1 className="page-title">{labels.pages.passesTitle}</h1>
+              <ReviewLink kind="pass" />
               <p className="text-sm text-[var(--muted)] mt-1">
                 {canViewAll
                   ? labels.pages.passesSubtitleAll

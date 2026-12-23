@@ -150,6 +150,7 @@ export class AppSettings {
   /** Read-only MySQL сайта (офисы / заявки). Пароль — encrypted blob. */
   @Prop({ type: Object, default: {} })
   siteMysql?: {
+    history?: { at: string; status: string }[];
     enabled?: boolean;
     host?: string;
     port?: number;

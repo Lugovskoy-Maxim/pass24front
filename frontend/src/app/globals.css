@@ -4,6 +4,7 @@
 @import './app-header.css';
 @import './office-editor.css';
 @import './support-inbox.css';
+@import './admin-shell.css';
 
 :root {
   --m-accent: #eb711c;
@@ -483,6 +484,26 @@ input[type='checkbox']:not(.checkbox) {
   min-height: 1rem;
   accent-color: var(--accent);
   cursor: pointer;
+}
+
+.pending-review-star {
+  flex-shrink: 0;
+  color: var(--accent);
+  fill: currentColor;
+  animation: pending-review-star-pulse 1.6s ease-in-out 3;
+}
+
+@keyframes pending-review-star-pulse {
+  50% {
+    fill: transparent;
+    opacity: 0.55;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pending-review-star {
+    animation: none;
+  }
 }
 
 .text-link {

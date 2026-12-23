@@ -1,4 +1,7 @@
 'use client';
+import { useRegisterFilters } from '@/hooks/useRegisterFilters';
+import { useListPosition } from '@/hooks/useListPosition';
+import { CompanyDossier } from '@/components/CompanyDossier';
 
 import {
   Suspense,
@@ -221,13 +224,14 @@ function AdminUsersPageContent() {
     [],
   );
   const [moderatingId, setModeratingId] = useState<string | null>(null);
+  const [selectedIds, selectIds] = useState<string[]>([]);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [total, setTotal] = useState(0);
   const [counts, setCounts] = useState({ tenants: 0, staff: 0 });
   const [allOffices, setAllOffices] = useState<Office[]>([]);
   const [businessCenters, setBusinessCenters] = useState<BusinessCenter[]>([]);
-  const [filters, setFilters] = useState(EMPTY_FILTERS);
-  const [appliedFilters, setAppliedFilters] = useState(EMPTY_FILTERS);
+  const [filters, setFilters, appliedFilters, setAppliedFilters] =
+    useRegisterFilters('users.' + category, EMPTY_FILTERS);
   const [filtersExpanded, setFiltersExpanded] = useState(false);
   // Всегда string — иначе useDebounce(string | undefined) ломает production typecheck
   const debouncedSearch = useDebounce(filters.search ?? '');
@@ -451,16 +455,7 @@ function AdminUsersPageContent() {
 
   const switchCategory = (cat: UserCategory) => {
     setCategory(cat);
-    setFilters((prev) => ({
-      ...prev,
-      role: '',
-      officeId: cat === 'staff' ? '' : prev.officeId,
-    }));
-    setAppliedFilters((prev) => ({
-      ...prev,
-      role: '',
-      officeId: cat === 'staff' ? '' : prev.officeId,
-    }));
+    selectIds([]);
   };
 
   const hasActiveFilters = !!(
@@ -475,7 +470,9 @@ function AdminUsersPageContent() {
     ? allOffices.filter((o) => o.propertyId === filters.propertyId)
     : allOffices;
 
-  const openCreate = () => {
+  const rememberPosition = useListPosition(showForm, loading);
+  const openCreate = useCallback(() => {
+    rememberPosition();
     setEditId(null);
     setForm({ ...EMPTY, role: category === 'tenants' ? 'tenant' : 'security' });
     setNameParts(EMPTY_NAME);
@@ -495,78 +492,95 @@ function AdminUsersPageContent() {
     setMstyleProfileLoading(false);
     setShowForm(true);
     setError('');
-  };
+  }, [category, rememberPosition]);
 
-  const openEdit = (u: AdminUser) => {
-    setEditId(u.id);
-    // Сотрудник компании: роль не меняем на tenant/staff в форме — только профиль
-    const formRole = u.parentTenantId ? (u.role as UserRole) : u.role;
-    setForm({
-      email: u.email || '',
-      password: '',
-      username: u.username || '',
-      displayName: u.displayName || '',
-      emailVerified: u.emailVerified !== false,
-      privateDataComplete: !!u.privateDataComplete,
-      role: formRole,
-      phone: u.phone || '',
-      company: u.company || '',
-      companyLogo: u.companyLogo || '',
-      office: u.office || '',
-      floor: u.floor || '',
-      profileType:
-        (u.profileType as CreateUserData['profileType']) || 'individual',
-      legalForm: u.legalForm ?? null,
-      companyShortName: u.companyShortName || '',
-      employeeLimit: u.employeeLimit ?? null,
-      birthDate: u.birthDate || '',
-    });
-    setNameParts(
-      u.lastName || u.firstName
-        ? {
-            lastName: u.lastName || '',
-            firstName: u.firstName || '',
-            middleName: u.middleName || '',
-          }
-        : splitFullName(u.fullName),
-    );
-    setOfficeIds(u.offices?.map((o) => o.id) || []);
-    setPropertyIds(
-      u.propertyIds || u.businessCenters?.map((bc) => bc.id) || [],
-    );
-    setOfficePickerSearch('');
-    setOfficePickerScope('all');
-    setIsActive(u.isActive && !u.invitePending);
-    setIsBlocked(!!u.isBlocked);
-    setMstyleProfile(EMPTY_MSTYLE_PROFILE);
-    setMstyleTenantOptions([]);
-    setSecondaryProfileSearch('');
-    setSecondaryProfilesExpanded(false);
-    setResidentDataExpanded(false);
-    setResidentPrivateDirty(false);
-    setMstyleEditPolicyDirty(false);
-    setMstyleProfileLoading(false);
-    if (u.role === 'tenant' && !u.parentTenantId) {
-      setMstyleProfileLoading(true);
-      void Promise.all([
-        api.admin.getUserMstyleProfile(u.id),
-        api.admin.getUsers({ category: 'tenants' }),
-      ])
-        .then(([{ profile }, { users: tenantOptions }]) => {
-          setMstyleProfile(profile);
-          setMstyleTenantOptions(
-            tenantOptions.filter((item) => !item.parentTenantId),
-          );
-        })
-        .catch((err) =>
-          setError(getErrorMessage(err, 'Не удалось загрузить профиль Mstyle')),
-        )
-        .finally(() => setMstyleProfileLoading(false));
-    }
-    setShowForm(true);
-    setError('');
-  };
+  const openEdit = useCallback(
+    (u: AdminUser) => {
+      rememberPosition();
+      setEditId(u.id);
+      // Сотрудник компании: роль не меняем на tenant/staff в форме — только профиль
+      const formRole = u.parentTenantId ? (u.role as UserRole) : u.role;
+      setForm({
+        email: u.email || '',
+        password: '',
+        username: u.username || '',
+        displayName: u.displayName || '',
+        emailVerified: u.emailVerified !== false,
+        privateDataComplete: !!u.privateDataComplete,
+        role: formRole,
+        phone: u.phone || '',
+        company: u.company || '',
+        companyLogo: u.companyLogo || '',
+        office: u.office || '',
+        floor: u.floor || '',
+        profileType:
+          (u.profileType as CreateUserData['profileType']) || 'individual',
+        legalForm: u.legalForm ?? null,
+        companyShortName: u.companyShortName || '',
+        employeeLimit: u.employeeLimit ?? null,
+        birthDate: u.birthDate || '',
+      });
+      setNameParts(
+        u.lastName || u.firstName
+          ? {
+              lastName: u.lastName || '',
+              firstName: u.firstName || '',
+              middleName: u.middleName || '',
+            }
+          : splitFullName(u.fullName),
+      );
+      setOfficeIds(u.offices?.map((o) => o.id) || []);
+      setPropertyIds(
+        u.propertyIds || u.businessCenters?.map((bc) => bc.id) || [],
+      );
+      setOfficePickerSearch('');
+      setOfficePickerScope('all');
+      setIsActive(u.isActive && !u.invitePending);
+      setIsBlocked(!!u.isBlocked);
+      setMstyleProfile(EMPTY_MSTYLE_PROFILE);
+      setMstyleTenantOptions([]);
+      setSecondaryProfileSearch('');
+      setSecondaryProfilesExpanded(false);
+      setResidentDataExpanded(false);
+      setResidentPrivateDirty(false);
+      setMstyleEditPolicyDirty(false);
+      setMstyleProfileLoading(false);
+      if (u.role === 'tenant' && !u.parentTenantId) {
+        setMstyleProfileLoading(true);
+        void Promise.all([
+          api.admin.getUserMstyleProfile(u.id),
+          api.admin.getUsers({ category: 'tenants' }),
+        ])
+          .then(([{ profile }, { users: tenantOptions }]) => {
+            setMstyleProfile(profile);
+            setMstyleTenantOptions(
+              tenantOptions.filter((item) => !item.parentTenantId),
+            );
+          })
+          .catch((err) =>
+            setError(
+              getErrorMessage(err, 'Не удалось загрузить профиль Mstyle'),
+            ),
+          )
+          .finally(() => setMstyleProfileLoading(false));
+      }
+      setShowForm(true);
+      setError('');
+    },
+    [rememberPosition],
+  );
 
+  useEffect(() => {
+    if (loading || showForm) return;
+    const target = users.find((u) => u.id === searchParams.get('user'));
+    if (target) openEdit(target);
+    else if (searchParams.get('new') === '1') openCreate();
+    else return;
+    const url = new URL(location.href);
+    url.searchParams.delete('user');
+    url.searchParams.delete('new');
+    history.replaceState(history.state, '', url);
+  }, [loading, showForm, users, searchParams, openCreate, openEdit]);
   const toggleOffice = (id: string) => {
     setOfficeIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
@@ -884,6 +898,51 @@ function AdminUsersPageContent() {
         .flatMap((item) => item.employees || [])
         .find((item) => item.id === editId)
     : null;
+  const chosen = users.filter((u) => selectedIds.includes(u.id));
+  const contactCounts = new Map<string, number>();
+  const keys = (u: AdminUser) =>
+    [
+      u.email?.trim().toLowerCase(),
+      u.phone?.replace(/\D/g, '').slice(-10),
+    ].filter((k): k is string => !!k);
+  users.forEach((u) =>
+    keys(u).forEach((k) =>
+      contactCounts.set(k, (contactCounts.get(k) || 0) + 1),
+    ),
+  );
+  function exportSelected() {
+    const cell = (value?: string) => {
+      const text = value || '';
+      return (
+        '"' +
+        (/^[\s]*[=+@-]/.test(text) ? "'" : '') +
+        text.replaceAll('"', '""') +
+        '"'
+      );
+    };
+    const csv = [
+      'ФИО;Компания;Телефон;Почта;Офисы',
+      ...chosen.map((u) =>
+        [
+          u.fullName,
+          u.company,
+          u.phone,
+          u.email,
+          u.offices?.map((o) => o.number).join(', '),
+        ]
+          .map(cell)
+          .join(';'),
+      ),
+    ].join('\r\n');
+    const href = URL.createObjectURL(
+      new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }),
+    );
+    const a = document.createElement('a');
+    a.href = href;
+    a.download = 'users.csv';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(href), 1000);
+  }
   const originalOfficeIds =
     currentEditUser?.offices?.map((office) => office.id) || [];
   const addedOfficeCount = officeIds.filter(
@@ -1269,6 +1328,17 @@ function AdminUsersPageContent() {
             <ArrowLeft className="w-4 h-4" />
             Назад к пользователям
           </button>
+          {currentEditUser && (
+            <CompanyDossier
+              key={currentEditUser.id}
+              company={currentEditUser}
+              onOwnerChanged={() => {
+                toast('Владелец компании изменён', 'success');
+                setShowForm(false);
+                void load();
+              }}
+            />
+          )}
           <div className="admin-user-summary card">
             <span className="admin-user-summary__avatar" aria-hidden="true">
               {nameParts.firstName?.[0] || form.email?.[0]?.toUpperCase() || (
@@ -2455,6 +2525,42 @@ function AdminUsersPageContent() {
             </div>
             <span>{loading ? 'Обновляем…' : `${users.length} показано`}</span>
           </div>
+          <div className="flex flex-wrap gap-2 px-4 py-2 items-center">
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={!!users.length && chosen.length === users.length}
+                onChange={(e) =>
+                  selectIds(e.target.checked ? users.map((u) => u.id) : [])
+                }
+              />
+              Выбрать показанные
+            </label>
+            {!!chosen.length && (
+              <button
+                type="button"
+                onClick={exportSelected}
+                className="btn btn-secondary btn-sm"
+              >
+                Скачать CSV ({chosen.length})
+              </button>
+            )}
+            {category === 'tenants' && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() =>
+                  setExpandedOwners(
+                    users.every((u) => expandedOwners[u.id])
+                      ? {}
+                      : Object.fromEntries(users.map((u) => [u.id, true])),
+                  )
+                }
+              >
+                Развернуть или свернуть компании
+              </button>
+            )}
+          </div>
           <div className="overflow-x-auto">
             <table
               className="admin-users-table w-full text-sm min-w-[760px]"
@@ -2522,6 +2628,25 @@ function AdminUsersPageContent() {
                         <tr className="border-t border-[var(--border)] hover:bg-[var(--surface-muted)]">
                           <td className="p-3 align-middle">
                             <div className="flex items-center gap-2 min-w-0">
+                              <input
+                                type="checkbox"
+                                aria-label={'Выбрать ' + u.fullName}
+                                checked={selectedIds.includes(u.id)}
+                                onChange={(e) =>
+                                  selectIds((ids) =>
+                                    e.target.checked
+                                      ? [...ids, u.id]
+                                      : ids.filter((id) => id !== u.id),
+                                  )
+                                }
+                              />
+                              {keys(u).some(
+                                (k) => (contactCounts.get(k) || 0) > 1,
+                              ) && (
+                                <span className="text-xs text-[var(--warning)]">
+                                  Совпадают контакты
+                                </span>
+                              )}
                               {category === 'tenants' ? (
                                 <button
                                   type="button"

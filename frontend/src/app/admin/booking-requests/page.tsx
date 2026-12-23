@@ -120,6 +120,12 @@ export default function BookingRequestsPage() {
     }>;
   } | null>(null);
   const [editor, setEditor] = useState<'new' | 'edit' | 'block' | null>(null);
+  useEffect(() => {
+    if (writable && new URLSearchParams(location.search).get('new') === '1') {
+      setEditor('new');
+      history.replaceState(history.state, '', location.pathname);
+    }
+  }, [writable]);
   const [initialSlot, setInitialSlot] = useState<
     Segment & { room_id: number }
   >();
@@ -738,6 +744,42 @@ export default function BookingRequestsPage() {
                   Завтра
                 </button>
               </div>
+              {filters.date && (
+                <div
+                  className="grid grid-cols-4 sm:grid-cols-7 gap-1"
+                  aria-label="Дни недели"
+                >
+                  {Array.from({ length: 7 }, (_, i) =>
+                    shiftBookingDay(
+                      filters.date,
+                      i -
+                        ((new Date(filters.date + 'T12:00:00Z').getUTCDay() +
+                          6) %
+                          7),
+                    ),
+                  ).map((day) => (
+                    <button
+                      type="button"
+                      key={day}
+                      aria-pressed={day === filters.date}
+                      className={
+                        'btn text-sm ' +
+                        (day === filters.date ? 'btn-primary' : 'btn-secondary')
+                      }
+                      onClick={() => setCalendarDate(day)}
+                    >
+                      {new Date(day + 'T12:00:00Z').toLocaleDateString(
+                        'ru-RU',
+                        {
+                          weekday: 'short',
+                          day: 'numeric',
+                          timeZone: 'Europe/Moscow',
+                        },
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
               {calendarLoading && !visibleCalendar ? (
                 <p className="text-[var(--muted)]" role="status">
                   Загрузка занятости…
