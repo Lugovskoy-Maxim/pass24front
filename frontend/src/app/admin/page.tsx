@@ -133,28 +133,29 @@ export default function AdminDashboardPage() {
       }
     >
       <AdminOverview />
-      {hasPermission(user,'admin.users')&&(stats.registrationPending ?? 0) > 0 && (
-        <Link
-          href="/admin/users?category=tenants&highlight=registration"
-          className="card p-4 mb-6 flex flex-col sm:flex-row sm:items-center gap-3 border-2 border-[var(--status-pending-border)] bg-[var(--status-pending-soft)] hover:brightness-[0.98] transition"
-        >
-          <div className="flex items-center gap-3 min-w-0 flex-1">
-            <AlertCircle className="w-8 h-8 text-[var(--status-pending)] shrink-0" />
-            <div className="min-w-0">
-              <div className="font-semibold text-[var(--text)]">
-                Новые заявки на регистрацию: {stats.registrationPending}
+      {hasPermission(user, 'admin.users') &&
+        (stats.registrationPending ?? 0) > 0 && (
+          <Link
+            href="/admin/users?category=tenants&highlight=registration"
+            className="card p-4 mb-6 flex flex-col sm:flex-row sm:items-center gap-3 border-2 border-[var(--status-pending-border)] bg-[var(--status-pending-soft)] hover:brightness-[0.98] transition"
+          >
+            <div className="flex items-center gap-3 min-w-0 flex-1">
+              <AlertCircle className="w-8 h-8 text-[var(--status-pending)] shrink-0" />
+              <div className="min-w-0">
+                <div className="font-semibold text-[var(--text)]">
+                  Новые заявки на регистрацию: {stats.registrationPending}
+                </div>
+                <p className="text-sm text-[var(--muted)] mt-0.5">
+                  Подтвердите или отклоните арендаторов — доступ пока закрыт
+                </p>
               </div>
-              <p className="text-sm text-[var(--muted)] mt-0.5">
-                Подтвердите или отклоните арендаторов — доступ пока закрыт
-              </p>
             </div>
-          </div>
-          <span className="btn btn-primary text-sm shrink-0 self-start sm:self-center">
-            <Clock className="w-4 h-4" />
-            Открыть заявки
-          </span>
-        </Link>
-      )}
+            <span className="btn btn-primary text-sm shrink-0 self-start sm:self-center">
+              <Clock className="w-4 h-4" />
+              Открыть заявки
+            </span>
+          </Link>
+        )}
 
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
         <div className="card p-4 stat-card relative">

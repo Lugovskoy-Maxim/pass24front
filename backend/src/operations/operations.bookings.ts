@@ -63,7 +63,7 @@ export class OperationsBookings {
   private async notifyNewBooking(booking: any) {
     if (!this.siteSettings || !this.mail) return;
     let emails = new Set<string>();
-    let selectedStaffEmails = new Set<string>();
+    const selectedStaffEmails = new Set<string>();
     try {
       const settings = await this.siteSettings.get();
       emails = new Set<string>(
