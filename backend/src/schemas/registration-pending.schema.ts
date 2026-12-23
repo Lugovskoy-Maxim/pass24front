@@ -51,7 +51,7 @@ export class RegistrationPending {
   @Prop({ trim: true })
   birthDate?: string;
 
-  @Prop({ required: true, trim: true })
+  @Prop({ default: '', trim: true })
   company: string;
 }
 

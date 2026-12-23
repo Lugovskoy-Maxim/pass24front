@@ -675,7 +675,7 @@ export default function AdminOfficesPage() {
 
   return (
     <AdminLayout
-      title={officeFormOpen ? officeFormTitle : 'Реестр офисов'}
+      title={officeFormOpen ? officeFormTitle : 'Здание и помещения'}
       description={
         officeFormOpen
           ? 'Параметры помещения, назначения арендаторов и обслуживание'
@@ -697,7 +697,7 @@ export default function AdminOfficesPage() {
               href="/admin/office-services"
               className="btn btn-secondary text-sm"
             >
-              Прайс и категории офисов
+              Услуги и цены
             </Link>
           </>
         ) : undefined
@@ -715,7 +715,7 @@ export default function AdminOfficesPage() {
         )}
 
         <div className="card p-5 mb-6">
-          <div className="flex items-center justify-between gap-3 mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <h2 className="font-semibold">Бизнес-центры</h2>
             {!showBcForm && !editingBcId && (
               <button
@@ -1094,7 +1094,7 @@ export default function AdminOfficesPage() {
             <div>
               <h2 className="font-semibold flex items-center gap-2">
                 <Building2 className="w-4 h-4 text-[var(--primary)]" />
-                Реестр офисов
+                Здание и помещения
               </h2>
               <p className="text-sm text-[var(--muted)] mt-1">
                 {officeStats.shown} из {officeStats.total} · активных{' '}
@@ -1573,7 +1573,7 @@ export default function AdminOfficesPage() {
           </div>
         ) : officeView === 'table' ? (
           <div className="card overflow-x-auto">
-            <table className="w-full text-sm min-w-[920px]">
+            <table className="office-register w-full text-sm xl:min-w-[920px]">
               <thead className="surface-muted text-[var(--muted)]">
                 <tr>
                   {showBcColumn && (
@@ -1603,13 +1603,16 @@ export default function AdminOfficesPage() {
                     }`}
                   >
                     {showBcColumn && (
-                      <td className="p-3 text-[var(--muted)] max-w-[10rem]">
+                      <td
+                        data-label="БЦ"
+                        className="p-3 text-[var(--muted)] max-w-[10rem]"
+                      >
                         <span className="line-clamp-2">
                           {office.businessCenterName || '—'}
                         </span>
                       </td>
                     )}
-                    <td className="p-3">
+                    <td data-label="Офис" className="p-3">
                       <div className="font-semibold">
                         {officeDisplayName(office)}
                       </div>
@@ -1624,18 +1627,27 @@ export default function AdminOfficesPage() {
                         {office.company ? ` · ${office.company}` : ''}
                       </div>
                     </td>
-                    <td className="p-3 hidden sm:table-cell text-[var(--muted)]">
+                    <td
+                      data-label="Этаж"
+                      className="p-3 hidden sm:table-cell text-[var(--muted)]"
+                    >
                       {office.floor ? `${office.floor} эт.` : '—'}
                     </td>
-                    <td className="p-3 hidden md:table-cell max-w-[12rem]">
+                    <td
+                      data-label="Тип"
+                      className="p-3 hidden md:table-cell max-w-[12rem]"
+                    >
                       <span className="line-clamp-2">
                         {office.company || '—'}
                       </span>
                     </td>
-                    <td className="p-3 hidden lg:table-cell text-[var(--muted)] whitespace-nowrap">
+                    <td
+                      data-label="Площадь"
+                      className="p-3 hidden lg:table-cell text-[var(--muted)] whitespace-nowrap"
+                    >
                       {office.areaSqm ? `${office.areaSqm} м²` : '—'}
                     </td>
-                    <td className="p-3 min-w-[10rem]">
+                    <td data-label="Арендатор" className="p-3 min-w-[10rem]">
                       <div>
                         {bindingOfficeId === office.id ? (
                           <span className="text-xs font-medium text-[var(--primary)]">
@@ -1676,7 +1688,7 @@ export default function AdminOfficesPage() {
                         )}
                       </div>
                     </td>
-                    <td className="p-3 whitespace-nowrap">
+                    <td data-label="Статус" className="p-3 whitespace-nowrap">
                       <span
                         className={`text-xs px-2 py-0.5 rounded-full ${
                           office.externalId
@@ -1692,7 +1704,7 @@ export default function AdminOfficesPage() {
                         </div>
                       )}
                     </td>
-                    <td className="p-3">
+                    <td data-label="Действия" className="p-3">
                       <div className="flex items-center justify-end gap-1">
                         <button
                           type="button"

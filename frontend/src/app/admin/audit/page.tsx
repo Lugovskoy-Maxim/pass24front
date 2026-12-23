@@ -129,7 +129,7 @@ export default function AdminAuditPage() {
 
   return (
     <AdminLayout
-      title="Журнал действий"
+      title="История действий"
       description="Поиск операций по дате, действию и типу объекта."
     >
       {loadError && (

@@ -1,5 +1,6 @@
 'use client';
 
+import { useAuth } from '@/lib/auth';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -26,10 +27,15 @@ const ITEMS = [
 ];
 
 export function SettingsNav() {
+  const { user } = useAuth();
   const pathname = usePathname();
   return (
     <nav aria-label="Настройки" className="admin-settings-nav">
-      {ITEMS.map(({ href, label, exact, icon: Icon }) => {
+      {ITEMS.filter(
+        (item) =>
+          user?.role === 'admin' ||
+          ['/admin/settings', '/admin/site'].includes(item.href),
+      ).map(({ href, label, exact, icon: Icon }) => {
         const active = exact ? pathname === href : pathname.startsWith(href);
         return (
           <Link

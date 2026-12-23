@@ -8,6 +8,7 @@ interface PersonNameFieldsProps {
   value: PersonNameParts;
   labels: PersonNameLabels;
   onChange: (value: PersonNameParts) => void;
+  compact?: boolean;
   required?: boolean;
   className?: string;
   errors?: FieldErrors;
@@ -18,6 +19,7 @@ export function PersonNameFields({
   value,
   labels,
   onChange,
+  compact = false,
   required = true,
   className = '',
   errors,
@@ -35,7 +37,13 @@ export function PersonNameFields({
           {labels.sectionTitle}
         </p>
       )}
-      <div className="person-name-fields__grid form-grid-3">
+      <div
+        className={
+          compact
+            ? 'grid grid-cols-2 gap-3'
+            : 'person-name-fields__grid form-grid-3'
+        }
+      >
         <FormField
           id="person-lastName"
           label={labels.lastName}
@@ -64,14 +72,16 @@ export function PersonNameFields({
             autoComplete="given-name"
           />
         </FormField>
-        <FormField id="person-middleName" label={labels.middleName}>
-          <FormInput
-            id="person-middleName"
-            value={value.middleName}
-            onChange={(e) => set('middleName', e.target.value)}
-            autoComplete="additional-name"
-          />
-        </FormField>
+        {!compact && (
+          <FormField id="person-middleName" label={labels.middleName}>
+            <FormInput
+              id="person-middleName"
+              value={value.middleName}
+              onChange={(e) => set('middleName', e.target.value)}
+              autoComplete="additional-name"
+            />
+          </FormField>
+        )}
       </div>
     </div>
   );

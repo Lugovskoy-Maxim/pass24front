@@ -28,7 +28,7 @@ interface AuthContextType {
     lastName?: string;
     firstName?: string;
     middleName?: string;
-    company: string;
+    company?: string;
   }) => Promise<{
     message: string;
     verificationChannel: 'email' | 'phone';
@@ -86,7 +86,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     lastName?: string;
     firstName?: string;
     middleName?: string;
-    company: string;
+    company?: string;
   }) => {
     const result = await api.registerRequestCode(data);
     return {
@@ -114,6 +114,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = () => {
     localStorage.removeItem('pass24_token');
+    try {
+      sessionStorage.removeItem('pass-draft:' + user?.id);
+      sessionStorage.removeItem('pass-filters:' + user?.id);
+      for (const key of Object.keys(sessionStorage))
+        if (key.startsWith('created:')) sessionStorage.removeItem(key);
+    } catch {}
     setUser(null);
   };
 

@@ -2,6 +2,7 @@
 
 import { formatVisitDateChip } from '@/lib/bookable-visit-dates';
 
+import { getLocalDateString, addDays } from '@/lib/local-date';
 interface VisitDatePickerProps {
   value: string;
   bookableDates: string[];
@@ -60,7 +61,11 @@ export function VisitDatePicker({
               {chip.day}
             </div>
             <div className="text-xs sm:text-sm text-[var(--muted)] mt-1.5 uppercase truncate">
-              {chip.weekday}
+              {date === getLocalDateString()
+                ? 'Сегодня'
+                : date === addDays(getLocalDateString(), 1)
+                  ? 'Завтра'
+                  : chip.weekday}
             </div>
           </button>
         );

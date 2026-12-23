@@ -100,7 +100,6 @@ export function validateLoginRegister(data: {
       errors.passwordConfirm = 'Пароли не совпадают';
     if (!data.nameParts?.lastName?.trim()) errors.lastName = 'Укажите фамилию';
     if (!data.nameParts?.firstName?.trim()) errors.firstName = 'Укажите имя';
-    if (isBlank(data.company)) errors.company = 'Укажите название компании';
   }
 
   return errors;

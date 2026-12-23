@@ -77,7 +77,7 @@ async function bootstrap() {
   SwaggerModule.setup('api/docs', app, document);
 
   const port = process.env.PORT ?? 4000;
-  await app.listen(port);
+  await app.listen(port, process.env.HOST_BIND || '0.0.0.0');
   console.log(`Backend running on http://localhost:${port}/api`);
   console.log(`Swagger: http://localhost:${port}/api/docs`);
 }

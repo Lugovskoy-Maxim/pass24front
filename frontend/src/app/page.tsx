@@ -1,4 +1,5 @@
 'use client';
+import { TenantStart } from '@/components/TenantStart';
 import { ResidentUpdates } from '@/components/ResidentUpdates';
 
 import Link from 'next/link';
@@ -33,7 +34,7 @@ export default function Home() {
   const actions = [
     {
       href: '/passes/new',
-      title: 'Заявка на пропуск',
+      title: 'Заказать пропуск',
       description: 'Для гостей, доставки и подрядчиков',
       icon: IdCard,
       featured: true,
@@ -79,11 +80,7 @@ export default function Home() {
         <h1 id="home-title" className="sr-only">
           Главная
         </h1>
-        {user && user.is_active !== false && (
-          <div className="mb-4">
-            <ResidentUpdates />
-          </div>
-        )}
+
         <nav className={styles.actions} aria-labelledby="home-title">
           {actions.map(
             ({
@@ -145,6 +142,14 @@ export default function Home() {
             },
           )}
         </nav>
+        {user && isTenantCompanyUser(user) && (
+          <TenantStart key={user.id} user={user} />
+        )}
+        {user && user.is_active !== false && (
+          <div className="mt-4">
+            <ResidentUpdates />
+          </div>
+        )}
       </div>
     </ProtectedLayout>
   );

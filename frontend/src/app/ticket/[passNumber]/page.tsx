@@ -28,6 +28,12 @@ export default function PassTicketPage() {
   const config = useConfig();
   const labels = getUiLabels(config);
   const { theme } = useTheme();
+  const [result, setResult] = useState('');
+  useEffect(() => {
+    try {
+      setResult(sessionStorage.getItem('created:' + passNumber) || '');
+    } catch {}
+  }, [passNumber]);
   const [ticket, setTicket] = useState<PublicPassTicket | null>(null);
   const [error, setError] = useState('');
   const [errorCause, setErrorCause] = useState<unknown>(null);
@@ -89,6 +95,18 @@ export default function PassTicketPage() {
       </header>
 
       <main className="pass-ticket-page__main">
+        {user && result && (
+          <div role="status" className="card p-4 mb-4">
+            <h1 className="font-semibold">{result}</h1>
+            <Link className="underline" href="/passes/new">
+              Создать ещё один
+            </Link>{' '}
+            ·{' '}
+            <Link className="underline" href="/passes">
+              Все пропуска
+            </Link>
+          </div>
+        )}
         {loading ? (
           <div className="text-center text-[var(--muted)] animate-pulse text-sm py-8">
             {labels.ticketPage.loading}

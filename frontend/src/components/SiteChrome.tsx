@@ -11,10 +11,10 @@ export function SiteChrome() {
   if (pathname === '/kiosk' || pathname.startsWith('/kiosk/')) return null;
   return (
     <>
-      <SiteFooter />
-      <PwaInstallPrompt />
       <PushNotificationPrompt />
       <HelpFaq />
+      <SiteFooter />
+      <PwaInstallPrompt />
     </>
   );
 }

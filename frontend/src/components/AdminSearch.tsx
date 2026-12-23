@@ -37,6 +37,38 @@ export function AdminSearch({ compact }: { compact: boolean }) {
     let alive = true;
     const timer = setTimeout(async () => {
       const jobs: Promise<Match[]>[] = [];
+      const actions = [
+        ['Добавить арендатора', '/admin/users?new=1', 'admin.users'],
+        [
+          'Подтвердить регистрацию',
+          '/admin/users?highlight=registration',
+          'admin.users',
+        ],
+        ['Назначить офис арендатору', '/admin/users', 'admin.users'],
+        ['Добавить помещение', '/admin/offices', 'admin.offices'],
+        [
+          'Настроить правила доступа',
+          '/admin/permissions',
+          'admin.permissions',
+        ],
+        ['Опубликовать объявление', '/admin/announcements', 'admin.settings'],
+        [
+          'Согласовать бронирование',
+          '/admin/booking-requests?tab=pending',
+          'bookings.manage',
+        ],
+      ] as const;
+      jobs.push(
+        Promise.resolve(
+          actions
+            .filter(
+              ([label, , permission]) =>
+                hasPermission(user, permission) &&
+                label.toLowerCase().includes(query.toLowerCase()),
+            )
+            .map(([label, href]) => ({ label, href, group: 'Действие' })),
+        ),
+      );
       const search = encodeURIComponent(query);
       if (hasPermission(user, 'admin.users'))
         for (const category of ['tenants', 'staff'] as const)
@@ -148,7 +180,7 @@ export function AdminSearch({ compact }: { compact: boolean }) {
           <input
             type="search"
             className="input"
-            placeholder="ФИО, компания, телефон, номер"
+            placeholder="Действие, ФИО, компания или номер"
             aria-label="Поиск"
             maxLength={100}
             value={value}

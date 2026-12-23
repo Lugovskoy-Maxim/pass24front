@@ -421,7 +421,7 @@ export default function PassesReportPage() {
 
       <div className="card overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-sm min-w-[720px]">
+          <table className="pass-report-table w-full text-sm lg:min-w-[720px]">
             <thead>
               <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)]">
                 <th className="text-left p-3 font-medium">Номер</th>
@@ -461,17 +461,25 @@ export default function PassesReportPage() {
                     key={pass.id}
                     className="border-b border-[var(--border)] last:border-0 hover:bg-[var(--surface-muted)]"
                   >
-                    <td className="p-3 font-mono text-xs whitespace-nowrap tracking-wide">
+                    <td
+                      data-label="Номер"
+                      className="p-3 font-mono text-xs whitespace-nowrap tracking-wide"
+                    >
                       {pass.passNumber}
                     </td>
-                    <td className="p-3 whitespace-nowrap">
+                    <td data-label="Дата" className="p-3 whitespace-nowrap">
                       {formatVisitDate(pass.visitDate)}
                     </td>
-                    <td className="p-3">{pass.visitorName}</td>
-                    <td className="p-3 text-[var(--muted)]">
+                    <td data-label="Посетитель" className="p-3">
+                      {pass.visitorName}
+                    </td>
+                    <td
+                      data-label="Компания"
+                      className="p-3 text-[var(--muted)]"
+                    >
                       {pass.companyName || '—'}
                     </td>
-                    <td className="p-3">
+                    <td data-label="БЦ / офис" className="p-3">
                       <div className="font-semibold tabular-nums">
                         оф. {pass.office}
                         {pass.floor ? ` · ${pass.floor} эт.` : ''}
@@ -480,14 +488,14 @@ export default function PassesReportPage() {
                         {pass.businessCenterName || '—'}
                       </div>
                     </td>
-                    <td className="p-3 whitespace-nowrap">
+                    <td data-label="Тип" className="p-3 whitespace-nowrap">
                       {TYPE_LABELS[pass.passType]}
                     </td>
-                    <td className="p-3 whitespace-nowrap">
+                    <td data-label="Статус" className="p-3 whitespace-nowrap">
                       {getStatusLabel(pass.status, labels)}
                     </td>
                     {showCreator && (
-                      <td className="p-3">
+                      <td data-label="Заказчик" className="p-3">
                         <div>{pass.creatorName || '—'}</div>
                         {pass.creatorCompany && (
                           <div className="text-xs text-[var(--muted)]">

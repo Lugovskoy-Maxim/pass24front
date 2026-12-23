@@ -8,6 +8,7 @@ import {
   FormEvent,
   Suspense,
 } from 'react';
+import { formatRuMobilePhone, normalizeRuMobilePhone } from '@/lib/phone';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
@@ -17,13 +18,7 @@ import { VisitDatePicker } from '@/components/VisitDatePicker';
 import { useAuth } from '@/lib/auth';
 import { useConfig } from '@/hooks/useConfig';
 import { useToast } from '@/components/Toast';
-import {
-  api,
-  PassTemplate,
-  PassType,
-  TYPE_LABELS,
-  getErrorMessage,
-} from '@/lib/api';
+import { api, PassTemplate, PassType, getErrorMessage } from '@/lib/api';
 import {
   FormErrorBanner,
   FormField,
@@ -43,6 +38,7 @@ import { getLocalDateString } from '@/lib/local-date';
 import { getVisitorNameLabel } from '@/lib/person-name';
 import {
   canOrderPasses,
+  canViewPasses,
   hasPermission,
   isTenantCompanyUser,
 } from '@/lib/permissions';
@@ -64,20 +60,7 @@ function NewPassForm() {
   const [visitorName, setVisitorName] = useState('');
   const [visitorPhone, setVisitorPhone] = useState('');
   const [propertyId, setPropertyId] = useState('');
-  const enabledTypes = useMemo(
-    () =>
-      (Object.keys(TYPE_LABELS) as PassType[]).filter(
-        (key) =>
-          !user?.enabledPassTypes?.length ||
-          user.enabledPassTypes.includes(key),
-      ),
-    [user?.enabledPassTypes],
-  );
-  const [passType, setPassType] = useState<PassType>(
-    enabledTypes[0] || 'visitor',
-  );
-  const [vehiclePlate, setVehiclePlate] = useState('');
-  const [vehicleModel, setVehicleModel] = useState('');
+  const passType: PassType = 'visitor';
   const todayLocal = getLocalDateString();
   const [visitDate, setVisitDate] = useState(todayLocal);
   const [officeId, setOfficeId] = useState('');
@@ -153,12 +136,6 @@ function NewPassForm() {
   );
 
   useEffect(() => {
-    if (enabledTypes.length && !enabledTypes.includes(passType)) {
-      setPassType(enabledTypes[0]);
-    }
-  }, [enabledTypes, passType]);
-
-  useEffect(() => {
     if (!user) return;
     if (tenantOffices.length === 1 && !officeId) {
       const o = tenantOffices[0];
@@ -198,11 +175,8 @@ function NewPassForm() {
       setSelectedTemplateId(template.id);
       setVisitorName(template.visitorName);
       setVisitorPhone(template.visitorPhone || '');
-      if (enabledTypes.includes(template.passType))
-        setPassType(template.passType);
-      setVehiclePlate(template.vehiclePlate || '');
-      setVehicleModel(template.vehicleModel || '');
       setComment(template.comment || '');
+      setExtras(!!template.comment || !!template.visitorPhone);
       if (template.officeId) {
         handleOfficeSelect(template.officeId);
         if (!tenantOffices.some((o) => o.id === template.officeId)) {
@@ -215,7 +189,7 @@ function NewPassForm() {
         setFloor(template.floor || '');
       }
     },
-    [enabledTypes, handleOfficeSelect, tenantOffices],
+    [handleOfficeSelect, tenantOffices],
   );
 
   useEffect(() => {
@@ -235,6 +209,117 @@ function NewPassForm() {
     });
   };
 
+  const repeat = templateId ? null : searchParams.get('repeat');
+  const draftKey = user ? 'pass-draft:' + user.id : '';
+  const [restored, setRestored] = useState('');
+  const [message, setMessage] = useState('');
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  useEffect(() => {
+    if (!tenantCompanyUser || !canViewPasses(user)) return;
+    let live = true;
+    api
+      .getPasses({ limit: 20 })
+      .then(({ passes }) => {
+        if (live)
+          setSuggestions(
+            Array.from(
+              new Set(
+                passes.filter((p) => p.isOwner).map((p) => p.visitorName),
+              ),
+            ),
+          );
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [user, tenantCompanyUser]);
+  const [extras, setExtras] = useState(false);
+  useEffect(() => {
+    if (!draftKey || restored === draftKey || templateId) return;
+    let live = true;
+    if (repeat) {
+      api
+        .getPass(repeat)
+        .then(({ pass }) => {
+          if (!live) return;
+          setVisitorName(pass.visitorName);
+          setVisitorPhone(pass.visitorPhone || '');
+          if (
+            pass.officeId &&
+            tenantOffices.some((o) => o.id === pass.officeId)
+          )
+            handleOfficeSelect(pass.officeId);
+          setExtras(!!pass.visitorPhone);
+          setMessage(
+            'Данные посетителя перенесены. Проверьте дату и помещение.',
+          );
+        })
+        .catch(() => {
+          if (live)
+            setMessage(
+              'Не удалось загрузить прошлый визит. Заполните форму вручную.',
+            );
+        })
+        .finally(() => {
+          if (live) setRestored(draftKey);
+        });
+      return () => {
+        live = false;
+      };
+    }
+    try {
+      const data = JSON.parse(sessionStorage.getItem(draftKey) || 'null');
+      if (data && data.until > Date.now()) {
+        setVisitorName(data.visitorName);
+        setVisitorPhone(data.visitorPhone);
+        if (data.officeId && tenantOffices.some((o) => o.id === data.officeId))
+          handleOfficeSelect(data.officeId);
+        if (bookableDates.includes(data.visitDate))
+          setVisitDate(data.visitDate);
+        setComment(data.comment);
+        setExtras(!!data.comment || !!data.visitorPhone);
+        setMessage('Восстановлен черновик. Проверьте данные перед отправкой.');
+      }
+    } catch {}
+    setRestored(draftKey);
+  }, [
+    draftKey,
+    restored,
+    repeat,
+    templateId,
+    tenantOffices,
+    handleOfficeSelect,
+    bookableDates,
+  ]);
+  useEffect(() => {
+    if (!draftKey || restored !== draftKey) return;
+    try {
+      if (!visitorName && !visitorPhone && !comment)
+        sessionStorage.removeItem(draftKey);
+      else
+        sessionStorage.setItem(
+          draftKey,
+          JSON.stringify({
+            visitorName,
+            visitorPhone,
+            officeId,
+            visitDate,
+            comment,
+            until: Date.now() + 1800000,
+          }),
+        );
+    } catch {}
+  }, [
+    draftKey,
+    restored,
+    visitorName,
+    visitorPhone,
+    officeId,
+    visitDate,
+    comment,
+  ]);
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setFormError('');
@@ -244,7 +329,7 @@ function NewPassForm() {
       visitDate,
       bookableDates,
       passType,
-      vehiclePlate,
+      vehiclePlate: '',
       propertyId,
       officeId,
       office,
@@ -255,21 +340,30 @@ function NewPassForm() {
       tenantMultiBc: false,
     });
     setFieldErrors(errors);
-    if (hasFieldErrors(errors)) return;
+    if (hasFieldErrors(errors)) {
+      requestAnimationFrame(() => {
+        const key = Object.keys(errors)[0];
+        const el =
+          key === 'officeId'
+            ? document.querySelector<HTMLElement>('[aria-label="Офис"] button')
+            : document.getElementById(key) ||
+              document.querySelector<HTMLElement>('[aria-invalid=true]');
+        el?.focus();
+        el?.scrollIntoView({ block: 'center' });
+      });
+      return;
+    }
 
     setLoading(true);
     try {
       const { pass, emailSent } = await api.createPass({
         visitorName: visitorName.trim(),
-        visitorPhone: visitorPhone.trim() || undefined,
+        visitorPhone:
+          normalizeRuMobilePhone(visitorPhone) ||
+          visitorPhone.trim() ||
+          undefined,
         companyName: user?.company || undefined,
         passType,
-        vehiclePlate:
-          passType === 'parking'
-            ? vehiclePlate.trim().toUpperCase()
-            : undefined,
-        vehicleModel:
-          passType === 'parking' ? vehicleModel.trim() || undefined : undefined,
         visitDate,
         officeId: officeId || undefined,
         office: office.trim() || undefined,
@@ -284,6 +378,17 @@ function NewPassForm() {
           : 'Заявка отправлена',
         'success',
       );
+      try {
+        sessionStorage.removeItem(draftKey);
+        sessionStorage.setItem(
+          'created:' + pass.passNumber,
+          sendEmail
+            ? emailSent
+              ? 'Пропуск создан и отправлен на почту'
+              : 'Пропуск создан. Письмо не отправлено. Повторите отправку из карточки.'
+            : 'Пропуск создан',
+        );
+      } catch {}
       window.location.assign(`/ticket/${encodeURIComponent(pass.passNumber)}`);
       return;
     } catch (err) {
@@ -320,56 +425,35 @@ function NewPassForm() {
 
   return (
     <ProtectedLayout permissions={['passes.create']}>
-      <div className="w-full max-w-6xl mx-auto">
+      <div className="pass-order w-full max-w-6xl mx-auto">
         <Link href="/" className="btn btn-secondary mb-3">
           <ArrowLeft size={16} aria-hidden="true" />
           На главную
         </Link>
-        <h1 className="page-title mb-2">
-          {selectedTemplateId || templateId
-            ? 'Заказ по шаблону'
-            : 'Заказ пропуска'}
-        </h1>
-        {canUseTemplates && (
-          <PassTemplatesPicker
-            enabledTypes={enabledTypes}
-            selectedId={selectedTemplateId || templateId}
-            onSelect={applyTemplate}
-          />
+        <div className="order-heading">
+          <h1 className="page-title mb-2">
+            {selectedTemplateId || templateId
+              ? 'Заказ по шаблону'
+              : 'Заказ пропуска'}
+          </h1>
+          {canUseTemplates && (
+            <PassTemplatesPicker
+              enabledTypes={[passType]}
+              selectedId={selectedTemplateId || templateId}
+              onSelect={applyTemplate}
+            />
+          )}
+        </div>
+        {message && (
+          <p role="status" className="card p-3 mb-3">
+            {message}
+          </p>
         )}
         <form
           onSubmit={handleSubmit}
-          className="card grid grid-cols-1 lg:grid-cols-2 gap-x-6 gap-y-5 p-6 w-full"
+          className="card grid grid-cols-1 lg:grid-cols-2 gap-x-6 gap-y-3 sm:gap-y-5 p-4 sm:p-6 w-full"
           noValidate
         >
-          {enabledTypes.length > 1 && (
-            <div className="lg:col-span-2">
-              <label className="label">Тип пропуска</label>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {(Object.entries(TYPE_LABELS) as [PassType, string][])
-                  .filter(
-                    ([key]) =>
-                      !user?.enabledPassTypes?.length ||
-                      user.enabledPassTypes.includes(key),
-                  )
-                  .map(([key, label]) => (
-                    <button
-                      key={key}
-                      type="button"
-                      className={`py-2 px-3 text-sm rounded-lg border transition-colors ${
-                        passType === key
-                          ? 'border-[var(--status-approved-border)] bg-[var(--status-approved-soft)] text-[var(--status-approved)] font-medium'
-                          : 'border-[var(--border)] hover:bg-[var(--surface-muted)]'
-                      }`}
-                      onClick={() => setPassType(key)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-              </div>
-            </div>
-          )}
-
           <FormField
             id="visitorName"
             label={getVisitorNameLabel(passType)}
@@ -378,6 +462,7 @@ function NewPassForm() {
           >
             <FormInput
               id="visitorName"
+              list="recent-guests"
               value={visitorName}
               onChange={(e) => {
                 setVisitorName(e.target.value);
@@ -385,47 +470,12 @@ function NewPassForm() {
               }}
               invalid={!!fieldErrors.visitorName}
             />
+            <datalist id="recent-guests">
+              {suggestions.map((name) => (
+                <option key={name} value={name} />
+              ))}
+            </datalist>
           </FormField>
-
-          <FormField id="visitorPhone" label="Телефон">
-            <FormInput
-              id="visitorPhone"
-              type="tel"
-              value={visitorPhone}
-              onChange={(e) => setVisitorPhone(e.target.value)}
-              placeholder={ph.phone}
-            />
-          </FormField>
-
-          {passType === 'parking' && (
-            <div className="form-grid-2 lg:col-span-2">
-              <FormField
-                id="vehiclePlate"
-                label="Гос. номер"
-                required
-                error={fieldErrors.vehiclePlate}
-              >
-                <FormInput
-                  id="vehiclePlate"
-                  mono
-                  value={vehiclePlate}
-                  onChange={(e) => {
-                    setVehiclePlate(e.target.value);
-                    clearFieldError('vehiclePlate');
-                  }}
-                  invalid={!!fieldErrors.vehiclePlate}
-                  placeholder={ph.vehiclePlate}
-                />
-              </FormField>
-              <FormField id="vehicleModel" label="Марка / модель">
-                <FormInput
-                  id="vehicleModel"
-                  value={vehicleModel}
-                  onChange={(e) => setVehicleModel(e.target.value)}
-                />
-              </FormField>
-            </div>
-          )}
 
           <FormField
             id="visitDate"
@@ -489,7 +539,7 @@ function NewPassForm() {
                       <div className="text-2xl font-semibold leading-tight tabular-nums truncate">
                         {item.number}
                       </div>
-                      <div className="text-xs text-[var(--muted)] truncate">
+                      <div className="text-xs text-[var(--muted)] break-words">
                         {item.floor ? `${item.floor} эт. · ` : ''}
                         {centerName}
                       </div>
@@ -524,19 +574,39 @@ function NewPassForm() {
             </FormField>
           )}
 
-          <FormField
-            id="comment"
-            label="Комментарий для ресепшн"
-            className="lg:col-span-2"
+          <details
+            className="lg:col-span-2 space-y-3"
+            open={extras}
+            onToggle={(e) => setExtras(e.currentTarget.open)}
           >
-            <FormTextarea
+            <summary className="cursor-pointer py-3">
+              Телефон и комментарий для ресепшн
+            </summary>
+            <FormField id="visitorPhone" label="Телефон">
+              <FormInput
+                id="visitorPhone"
+                type="tel"
+                value={visitorPhone}
+                onChange={(e) => setVisitorPhone(e.target.value)}
+                onBlur={() =>
+                  setVisitorPhone(formatRuMobilePhone(visitorPhone))
+                }
+                placeholder={ph.phone}
+              />
+            </FormField>
+            <FormField
               id="comment"
-              value={comment}
-              onChange={(e) => setComment(e.target.value)}
-              placeholder={ph.passComment}
-            />
-          </FormField>
-
+              label="Комментарий для ресепшн"
+              className="lg:col-span-2"
+            >
+              <FormTextarea
+                id="comment"
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+                placeholder={ph.passComment}
+              />
+            </FormField>
+          </details>
           <div className="lg:col-span-2 border border-[var(--border)] rounded-lg p-4 bg-[var(--surface-muted)] space-y-3">
             <label className="flex items-center gap-2 cursor-pointer">
               <input
@@ -576,18 +646,31 @@ function NewPassForm() {
             <FormErrorBanner message={formError} />
           </div>
 
-          <div className="lg:col-span-2 flex gap-3">
+          <div
+            className="pass-submit lg:col-span-2 flex gap-3"
+            data-ready={!!visitorName.trim() && !!(officeId || office)}
+          >
             <button
               type="submit"
               className="btn btn-primary"
-              disabled={loading}
+              disabled={loading || (!!repeat && restored !== draftKey)}
             >
               {loading ? 'Отправка...' : 'Отправить заявку'}
             </button>
             <button
               type="button"
               className="btn btn-secondary"
-              onClick={() => router.back()}
+              onClick={() => {
+                if (
+                  (visitorName || comment || visitorPhone) &&
+                  !confirm('Удалить черновик и выйти?')
+                )
+                  return;
+                try {
+                  sessionStorage.removeItem(draftKey);
+                } catch {}
+                router.back();
+              }}
             >
               Отмена
             </button>

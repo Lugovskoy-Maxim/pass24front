@@ -133,3 +133,26 @@
     min-height: 7rem;
   }
 }
+
+@media (max-width: 639px) {
+  .home {
+    padding-block: 0;
+  }
+  .actions {
+    gap: 0.625rem;
+  }
+  .action {
+    min-height: 5.25rem;
+  }
+  .action:disabled:has(.status) {
+    min-height: 4.5rem;
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .action:disabled .content:has(.status) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: nowrap;
+  }
+}

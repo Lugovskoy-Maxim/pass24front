@@ -38,6 +38,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <Toaster
         theme={theme}
         position="bottom-right"
+        mobileOffset={{ bottom: 'calc(5rem + env(safe-area-inset-bottom))' }}
         closeButton
         richColors
         toastOptions={{

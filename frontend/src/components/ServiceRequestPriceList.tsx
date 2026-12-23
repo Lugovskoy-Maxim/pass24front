@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useId, useRef, useState } from 'react';
-import { List, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import type { ServiceRequestTopic } from '@/lib/service-request-topics';
 import { getErrorMessage } from '@/lib/api';
 import { decemberServicePrices } from '@/lib/december-service-prices';
 import {
@@ -12,73 +12,34 @@ import {
   SERVICE_UNITS,
 } from '@/lib/office-services';
 
-function DecemberPriceList() {
-  const noticeId = useId();
-  return (
-    <div className="request-price-list__catalog">
-      <h2 className="text-base font-semibold">
-        Прайс-лист на услуги · декабрь 2026
-      </h2>
-      <p id={noticeId}>* Цены могут быть изменены.</p>
-      {decemberServicePrices.map(({ title, rows }) => (
-        <details key={title}>
-          <summary>{title}</summary>
-          <div className="request-price-list__cards">
-            {rows.map(([name, price, priceWithVat, note]) => (
-              <article key={name}>
-                <h3>{name}</h3>
-                <dl>
-                  <div>
-                    <dt>Без НДС</dt>
-                    <dd>{price}</dd>
-                  </div>
-                  <div>
-                    <dt>С НДС 5%</dt>
-                    <dd>{priceWithVat || '—'}</dd>
-                  </div>
-                </dl>
-                {note && <p>{note}</p>}
-              </article>
-            ))}
-          </div>
-          <div
-            className="request-price-list__table-scroll"
-            tabIndex={0}
-            role="region"
-            aria-label={title}
-          >
-            <table aria-describedby={noticeId}>
-              <caption className="sr-only">{title} · декабрь 2026</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Наименование услуги</th>
-                  <th scope="col">Цена без НДС*</th>
-                  <th scope="col">Цена с НДС 5%*</th>
-                  <th scope="col">Примечание</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map(([name, price, priceWithVat, note]) => (
-                  <tr key={name}>
-                    <th scope="row">{name}</th>
-                    <td>{price}</td>
-                    <td>{priceWithVat || '—'}</td>
-                    <td>{note}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </details>
-      ))}
-    </div>
-  );
+// Office tariffs have an office category, but no request topic.
+function officeTopic(service: OfficeService): ServiceRequestTopic {
+  const name = service.name;
+  if (
+    /пропуск|прокси-карт|карт[аы] доступа|скуд|уч[её]т рабочего времени/i.test(
+      name,
+    )
+  )
+    return 'passes';
+  if (
+    /интернет|телефон|роутер|wi-?fi|принтер|компьютер|сервер|\b(?:it|ip)\b/i.test(
+      name,
+    )
+  )
+    return 'it';
+  if (/уборк|техник|ремонт|сантех|электри|такелаж|лифт/i.test(name))
+    return 'service';
+  if (/бухгалтер|юридич|плат[её]ж|сч[её]т на оплату/i.test(name))
+    return 'other';
+  return 'services';
 }
-
-export function ServiceRequestPriceList({ officeId }: { officeId?: string }) {
-  const id = useId();
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [expanded, setExpanded] = useState(false);
+export function ServiceRequestPriceList({
+  officeId,
+  topic,
+}: {
+  officeId: string;
+  topic: ServiceRequestTopic;
+}) {
   const [services, setServices] = useState<OfficeService[] | null>(null);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
@@ -86,7 +47,7 @@ export function ServiceRequestPriceList({ officeId }: { officeId?: string }) {
     let active = true;
     setServices(null);
     setError('');
-    if (expanded && officeId) {
+    if (officeId) {
       void officeServices
         .tenantOffice(officeId)
         .then(({ office }) => {
@@ -100,78 +61,67 @@ export function ServiceRequestPriceList({ officeId }: { officeId?: string }) {
     return () => {
       active = false;
     };
-  }, [expanded, officeId, retry]);
+  }, [officeId, retry]);
+  const topics: ServiceRequestTopic[] =
+    topic === 'service' ? ['service', 'passes', 'services'] : [topic];
+  const local = (services ?? []).filter((s) => topics.includes(officeTopic(s)));
+  const prices = topics
+    .flatMap((key) => decemberServicePrices[key])
+    .filter(([name]) => !services?.some((s) => s.name === name));
   return (
-    <div className="request-price-list">
-      <button
-        type="button"
-        className="btn btn-secondary"
-        aria-haspopup="dialog"
-        onClick={() => {
-          dialog.current?.showModal();
-          setExpanded(true);
-        }}
-      >
-        <List size={16} aria-hidden="true" /> Прайс на услуги
-      </button>
-      <dialog
-        ref={dialog}
-        className="request-price-dialog"
-        aria-labelledby={id}
-        onClose={() => setExpanded(false)}
-      >
-        <div className="request-price-dialog__heading">
-          <h2 id={id}>Прайс на услуги</h2>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            aria-label="Закрыть прайс"
-            onClick={() => dialog.current?.close()}
-          >
-            <X size={18} aria-hidden="true" />
-          </button>
-        </div>
-        {expanded && (
-          <div className="request-price-list__content">
-            <DecemberPriceList />
-            {officeId && (
-              <h2 className="mt-5 text-base font-semibold">
-                Услуги выбранного офиса
-              </h2>
-            )}
-            {!officeId ? (
-              <p>Выберите офис, чтобы посмотреть его прайс.</p>
-            ) : error ? (
-              <div role="alert">
-                <p>{error}</p>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm mt-2"
-                  onClick={() => setRetry((value) => value + 1)}
-                >
-                  Повторить загрузку
-                </button>
-              </div>
-            ) : services == null ? (
-              <p role="status">Загрузка прайса…</p>
-            ) : services.length ? (
-              <ul>
-                {services.map((service) => (
-                  <li key={service.id}>
-                    <strong>{service.name}</strong>
-                    <span>
-                      {officeMoney(service.priceMinor!)} /{' '}
-                      {SERVICE_UNITS[service.unit]}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p>Для выбранного офиса отдельные цены пока не опубликованы.</p>
-            )}
+    <details className="rounded-lg border border-[var(--border)] text-sm">
+      <summary className="cursor-pointer p-3 font-medium">
+        Услуги и цены · {prices.length + local.length}
+      </summary>
+      <div className="px-3 pb-3 [overflow-wrap:anywhere]">
+        {error ? (
+          <div role="alert">
+            {error}
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setRetry((x) => x + 1)}
+            >
+              Повторить загрузку
+            </button>
           </div>
+        ) : !services ? (
+          <p role="status">Загрузка цен офиса…</p>
+        ) : null}
+        {local.length > 0 && (
+          <>
+            <h3 className="font-semibold">Цены вашего офиса</h3>
+            {local.map((s) => (
+              <p className="py-2" key={s.id}>
+                {s.name} · {officeMoney(s.priceMinor!)} /{' '}
+                {SERVICE_UNITS[s.unit]}
+              </p>
+            ))}
+          </>
         )}
-      </dialog>
-    </div>
+        {prices.length > 0 && (
+          <>
+            <p className="text-xs text-[var(--muted)]">
+              Декабрь 2026 · Цены могут измениться
+            </p>
+            <ul>
+              {prices.map(([name, price, vat, note]) => (
+                <li
+                  className="py-2 border-b border-[var(--border)] last:border-0"
+                  key={name}
+                >
+                  <p className="font-medium">{name}</p>
+                  {vat && <p>{vat} с НДС 5%</p>}
+                  <p className="text-[var(--muted)]">{price} без НДС</p>
+                  {note && (
+                    <p className="text-xs text-[var(--muted)]">{note}</p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+    </details>
   );
 }

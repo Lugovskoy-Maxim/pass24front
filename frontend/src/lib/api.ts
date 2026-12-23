@@ -443,7 +443,7 @@ export const api = {
     firstName?: string;
     middleName?: string;
     birthDate?: string;
-    company: string;
+    company?: string;
   }) =>
     request<{
       verificationRequired: true;
@@ -1036,8 +1036,9 @@ export const api = {
         '/admin/registration-requests',
       ),
 
-    approveRegistration: (id: string) =>
+    approveRegistration: (id: string, officeId?: string) =>
       request<{ user: AdminUser }>(`/admin/users/${id}/registration/approve`, {
+        body: JSON.stringify({ officeId }),
         method: 'POST',
       }),
 
@@ -2140,7 +2141,9 @@ export interface AdminDashboard {
       byStatus: Record<string, number>;
     };
     businessCenters: number;
+    profilePending?: number;
     registrationPending?: number;
+    unassigned?: { id: string; name: string }[];
   };
   recentActivity: AuditEntry[];
   businessCenterNames: string[];
@@ -2191,6 +2194,9 @@ export const AUDIT_LABELS: Record<string, string> = {
   'user.create': 'Создание пользователя',
   'user.update': 'Изменение пользователя',
   'user.registration_request': 'Заявка на регистрацию',
+  'profile.change_request': 'Заявка на изменение профиля',
+  'profile.change_approved': 'Изменения профиля подтверждены',
+  'profile.change_rejected': 'Изменения профиля отклонены',
   'user.registration_approved': 'Подтверждение регистрации',
   'user.registration_rejected': 'Отклонение регистрации',
   'settings.update': 'Изменение настроек',

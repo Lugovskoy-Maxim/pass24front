@@ -77,7 +77,7 @@ export default function AdminDashboardPage() {
 
   if (error) {
     return (
-      <AdminLayout title="Обзор БЦ">
+      <AdminLayout title="Главная БЦ">
         <PageError
           message={error}
           error={errorCause}
@@ -89,7 +89,7 @@ export default function AdminDashboardPage() {
   }
   if (!data) {
     return (
-      <AdminLayout title="Обзор БЦ">
+      <AdminLayout title="Главная БЦ">
         <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
           <CardSkeleton lines={2} />
           <CardSkeleton lines={2} />
@@ -103,10 +103,10 @@ export default function AdminDashboardPage() {
 
   return (
     <AdminLayout
-      title="Обзор БЦ"
+      title="Главная БЦ"
       description={
         businessCenterNames.length === 0
-          ? 'Бизнес-центры создаются в разделе «Офисы»'
+          ? 'Бизнес-центры создаются в разделе «Здание и помещения»'
           : businessCenterNames.join(' · ')
       }
       actions={
@@ -117,9 +117,9 @@ export default function AdminDashboardPage() {
           </Link>
           <Link href="/admin/audit" className="btn btn-secondary text-sm">
             <ScrollText className="w-4 h-4" />
-            {labels.buttons.auditLog}
+            История действий
           </Link>
-          {config?.devMode ? (
+          {config?.devMode && user?.role === 'admin' ? (
             <button
               className="btn btn-secondary text-sm"
               onClick={handleSeed}
@@ -132,7 +132,7 @@ export default function AdminDashboardPage() {
         </>
       }
     >
-      <AdminOverview />
+      <h2 className="text-lg font-semibold mb-3">Требует внимания</h2>
       {hasPermission(user, 'admin.users') &&
         (stats.registrationPending ?? 0) > 0 && (
           <Link
@@ -146,7 +146,7 @@ export default function AdminDashboardPage() {
                   Новые заявки на регистрацию: {stats.registrationPending}
                 </div>
                 <p className="text-sm text-[var(--muted)] mt-0.5">
-                  Подтвердите или отклоните арендаторов — доступ пока закрыт
+                  Проверьте контакты и выберите помещение для каждого арендатора
                 </p>
               </div>
             </div>
@@ -157,6 +157,44 @@ export default function AdminDashboardPage() {
           </Link>
         )}
 
+      {!!stats.unassigned?.length && (
+        <details className="card p-4 mb-3">
+          <summary className="cursor-pointer font-semibold">
+            Нет помещения · {stats.unassigned.length}
+          </summary>
+          <p className="text-sm text-[var(--muted)]">
+            Эти арендаторы не могут оформить пропуск. Выберите арендатора и
+            назначьте помещение.
+          </p>
+          {stats.unassigned.map((u) => (
+            <Link
+              className="block py-3 underline"
+              key={u.id}
+              href={'/admin/users?user=' + u.id}
+            >
+              {u.name} →
+            </Link>
+          ))}
+        </details>
+      )}
+      {!!stats.profilePending && hasPermission(user, 'admin.users') && (
+        <Link
+          className="card block mb-3 p-4"
+          href="/admin/users?highlight=profile"
+        >
+          <strong>Изменения профиля · {stats.profilePending}</strong>
+          <p className="text-sm text-[var(--muted)]">
+            Проверить обновлённые данные арендаторов →
+          </p>
+        </Link>
+      )}
+      <AdminOverview
+        pending={
+          (stats.profilePending || 0) +
+          (stats.registrationPending || 0) +
+          (stats.unassigned?.length || 0)
+        }
+      />
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
         <div className="card p-4 stat-card relative">
           <Users className="w-5 h-5 text-[var(--primary)] mb-2" />
@@ -175,9 +213,12 @@ export default function AdminDashboardPage() {
         <div className="card p-4 stat-card relative">
           <FileText className="w-5 h-5 text-[var(--accent)] mb-2" />
           <div className="text-2xl font-bold tabular-nums">
-            {stats.passes.total}
+            {stats.passes.today}
           </div>
-          <div className="text-sm text-[var(--muted)]">Всего пропусков</div>
+          <div className="text-sm text-[var(--muted)]">Пропусков сегодня</div>
+          <p className="text-xs text-[var(--muted)]">
+            В здании · {stats.passes.byStatus.active || 0}
+          </p>
           <Link
             className="absolute inset-0 rounded-xl hover:ring-2 hover:ring-[var(--accent)]"
             aria-label="Открыть пропуска"

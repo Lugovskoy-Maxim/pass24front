@@ -88,6 +88,7 @@ export default function AdminPermissionsPage() {
   const { user, refreshUser } = useAuth();
   const [config, setConfig] = useState<AccessConfig | null>(null);
   const ph = getUiLabels(useConfig()).placeholders;
+  const [mobileRole, setMobileRole] = useState('');
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [loadErrorCause, setLoadErrorCause] = useState<unknown>(null);
@@ -202,7 +203,7 @@ export default function AdminPermissionsPage() {
       });
       setConfig(updated);
       await refreshUser();
-      toast('Права и типы пропусков сохранены', 'success');
+      toast('Правила доступа сохранены', 'success');
     } catch (err) {
       toast(getErrorMessage(err, 'Не удалось выполнить действие'), 'error');
     } finally {
@@ -212,7 +213,7 @@ export default function AdminPermissionsPage() {
 
   if (!hasPermission(user, 'admin.permissions')) {
     return (
-      <AdminLayout title="Права и типы пропусков">
+      <AdminLayout title="Правила доступа">
         <div className="text-[var(--muted)]">
           Нет доступа. Только супер-администратор может менять права.
         </div>
@@ -222,7 +223,7 @@ export default function AdminPermissionsPage() {
 
   if (loadError) {
     return (
-      <AdminLayout title="Права и типы пропусков">
+      <AdminLayout title="Правила доступа">
         <PageError
           message={loadError}
           error={loadErrorCause}
@@ -235,17 +236,20 @@ export default function AdminPermissionsPage() {
 
   if (!config) {
     return (
-      <AdminLayout title="Права и типы пропусков">
+      <AdminLayout title="Правила доступа">
         <div className="animate-pulse text-[var(--muted)]">Загрузка...</div>
       </AdminLayout>
     );
   }
 
+  const chosenRole = config.roles.includes(mobileRole)
+    ? mobileRole
+    : config.roles[0];
   const groups = [...new Set(config.permissions.map((p) => p.group))];
 
   return (
     <AdminLayout
-      title="Права и типы пропусков"
+      title="Правила доступа"
       description="Настройте, какие типы пропусков доступны для заказа и какие действия разрешены каждой роли. Дополнительные типы пользователей можно назначать сотрудникам компаний-арендаторов."
     >
       <form onSubmit={handleSubmit} className="space-y-8">
@@ -276,7 +280,7 @@ export default function AdminPermissionsPage() {
           </div>
         </section>
 
-        <section className="card p-6 overflow-x-auto">
+        <section className="card p-4 sm:p-6">
           <h2 className="font-semibold mb-2">Права по ролям</h2>
           <p className="text-sm text-[var(--muted)] mb-4">
             Отметьте, что может делать каждая роль. Кастомные типы доступны для
@@ -376,72 +380,125 @@ export default function AdminPermissionsPage() {
             </div>
           </div>
 
-          <table className="w-full text-sm min-w-[640px]">
-            <thead>
-              <tr className="border-b border-[var(--border)]">
-                <th className="text-left p-3 font-medium">Право</th>
-                {config.roles.map((role) => (
-                  <th
-                    key={role}
-                    className="text-center p-3 font-medium whitespace-nowrap"
-                  >
-                    <div className="flex flex-col items-center gap-1">
-                      <span>{roleLabel(config, role)}</span>
-                      {!isProtectedRole(config, role) && (
-                        <button
-                          type="button"
-                          className="text-[var(--muted)] hover:text-red-600 p-0.5"
-                          title="Удалить тип"
-                          onClick={() => handleRemoveRole(role)}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {groups.map((group) => (
-                <Fragment key={group}>
-                  <tr className="surface-muted">
-                    <td
-                      colSpan={config.roles.length + 1}
-                      className="p-2 px-3 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]"
-                    >
-                      {group}
-                    </td>
-                  </tr>
-                  {config.permissions
-                    .filter((p) => p.group === group)
-                    .map((perm) => (
-                      <tr
-                        key={perm.key}
-                        className="border-b border-[var(--border)] last:border-0"
-                      >
-                        <td className="p-3">{perm.label}</td>
-                        {config.roles.map((role) => (
-                          <td
-                            key={`${role}-${perm.key}`}
-                            className="p-3 text-center"
-                          >
-                            <input
-                              type="checkbox"
-                              checked={(
-                                config.rolePermissions[role] || []
-                              ).includes(perm.key)}
-                              onChange={() => togglePermission(role, perm.key)}
-                              aria-label={`${perm.label} для ${role}`}
-                            />
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                </Fragment>
+          <div className="lg:hidden">
+            <label className="label" htmlFor="access-role">
+              Права для роли
+            </label>
+            <select
+              id="access-role"
+              className="input mb-3"
+              value={chosenRole}
+              onChange={(event) => setMobileRole(event.target.value)}
+            >
+              {config.roles.map((role) => (
+                <option key={role} value={role}>
+                  {roleLabel(config, role)}
+                </option>
               ))}
-            </tbody>
-          </table>
+            </select>
+            {chosenRole && !isProtectedRole(config, chosenRole) && (
+              <button
+                type="button"
+                className="btn btn-secondary mb-3"
+                onClick={() => handleRemoveRole(chosenRole)}
+              >
+                Удалить тип
+              </button>
+            )}
+            {groups.map((group) => (
+              <fieldset key={group} className="min-w-0 mb-4">
+                <legend className="font-semibold mb-2">{group}</legend>
+                {config.permissions
+                  .filter((p) => p.group === group)
+                  .map((p) => (
+                    <label
+                      key={p.key}
+                      className="flex w-full items-center justify-between gap-3 text-sm py-3 border-b border-[var(--border)]"
+                    >
+                      <span>{p.label}</span>
+                      <input
+                        type="checkbox"
+                        className="h-5 w-5 shrink-0"
+                        checked={(
+                          config.rolePermissions[chosenRole] || []
+                        ).includes(p.key)}
+                        onChange={() => togglePermission(chosenRole, p.key)}
+                      />
+                    </label>
+                  ))}
+              </fieldset>
+            ))}
+          </div>
+          <div className="hidden lg:block overflow-x-auto">
+            <table className="w-full text-sm min-w-[640px]">
+              <thead>
+                <tr className="border-b border-[var(--border)]">
+                  <th className="text-left p-3 font-medium">Право</th>
+                  {config.roles.map((role) => (
+                    <th
+                      key={role}
+                      className="text-center p-3 font-medium whitespace-nowrap"
+                    >
+                      <div className="flex flex-col items-center gap-1">
+                        <span>{roleLabel(config, role)}</span>
+                        {!isProtectedRole(config, role) && (
+                          <button
+                            type="button"
+                            className="text-[var(--muted)] hover:text-red-600 p-0.5"
+                            title="Удалить тип"
+                            onClick={() => handleRemoveRole(role)}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {groups.map((group) => (
+                  <Fragment key={group}>
+                    <tr className="surface-muted">
+                      <td
+                        colSpan={config.roles.length + 1}
+                        className="p-2 px-3 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]"
+                      >
+                        {group}
+                      </td>
+                    </tr>
+                    {config.permissions
+                      .filter((p) => p.group === group)
+                      .map((perm) => (
+                        <tr
+                          key={perm.key}
+                          className="border-b border-[var(--border)] last:border-0"
+                        >
+                          <td className="p-3">{perm.label}</td>
+                          {config.roles.map((role) => (
+                            <td
+                              key={`${role}-${perm.key}`}
+                              className="p-3 text-center"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={(
+                                  config.rolePermissions[role] || []
+                                ).includes(perm.key)}
+                                onChange={() =>
+                                  togglePermission(role, perm.key)
+                                }
+                                aria-label={`${perm.label} для ${role}`}
+                              />
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </section>
 
         <div className="admin-save-bar">

@@ -434,7 +434,7 @@ export default function ServiceRequestsPage() {
   };
   return (
     <AdminLayout
-      title="Сервисные заявки"
+      title="Заявки арендаторов"
       compactHeader
       actions={
         <button

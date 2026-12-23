@@ -205,7 +205,7 @@ export class AuthService {
       firstName: personName.firstName,
       middleName: personName.middleName,
       birthDate: dto.birthDate?.trim() || undefined,
-      company: dto.company.trim(),
+      company: dto.company?.trim() || '',
     };
     if (email) pendingData.email = email;
     if (phone) pendingData.phone = phone;

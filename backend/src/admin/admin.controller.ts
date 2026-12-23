@@ -81,8 +81,10 @@ export class AdminController {
   ) {}
 
   @Get('dashboard')
-  dashboard() {
-    return this.adminService.dashboard();
+  dashboard(@Req() req: any) {
+    return this.adminService.dashboard(
+      req.user.permissions?.includes('admin.users'),
+    );
   }
 
   @Post('seed-test-data')
@@ -223,8 +225,12 @@ export class AdminController {
 
   @Post('users/:id/registration/approve')
   @RequireAllPermissions('admin.users')
-  approveRegistration(@Param('id') id: string, @Req() req: any) {
-    return this.adminService.approveRegistration(id, req.user);
+  approveRegistration(
+    @Param('id') id: string,
+    @Req() req: any,
+    @Body('officeId') officeId?: string,
+  ) {
+    return this.adminService.approveRegistration(id, req.user, officeId);
   }
 
   @Post('users/:id/registration/reject')
