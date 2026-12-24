@@ -49,7 +49,7 @@ export function NoticeCard({ item }: { item: Notice }) {
     </article>
   );
 }
-export function ReviewLink({ kind }: { kind: 'pass' | 'service' }) {
+export function ReviewLink({ kind }: { kind?: 'pass' | 'service' }) {
   const { user } = useAuth();
   const [count, setCount] = useState('');
   const load = useCallback(async () => {
@@ -58,31 +58,34 @@ export function ReviewLink({ kind }: { kind: 'pass' | 'service' }) {
       !user?.permissions?.some((p) =>
         ['passes.view_own', 'requests.view_own', 'requests.create'].includes(p),
       )
-    )
-      return;
-    try {
-      const data = await request<Pending>('/portal/reviews?kind=' + kind);
-      setCount(
-        data.items.length
-          ? String(data.items.length) + (data.more ? '+' : '')
-          : '',
-      );
-    } catch {
+    ) {
       setCount('');
+      return;
     }
-  }, [kind, user]);
+    const results = await Promise.allSettled(
+      (kind ? [kind] : ['pass', 'service']).map((reviewKind) =>
+        request<Pending>('/portal/reviews?kind=' + reviewKind),
+      ),
+    );
+    let total = 0;
+    let more = false;
+    for (const result of results) {
+      if (result.status === 'fulfilled') {
+        total += result.value.items.length;
+        more ||= result.value.more;
+      }
+    }
+    setCount(total ? String(total) + (more ? '+' : '') : '');
+  }, [user, kind]);
   useEffect(() => {
     void load();
   }, [load]);
   useAutoRefresh(load, { intervalMs: 120000 });
   if (!count) return null;
   return (
-    <Link
-      className="btn btn-secondary pending-review-link"
-      href={'/reviews?kind=' + kind}
-    >
+    <Link className="btn btn-secondary pending-review-link" href={kind ? '/reviews?kind=' + kind : '/reviews'}>
       <Star size={16} className="pending-review-star" aria-hidden="true" />
-      <span>{kind === 'pass' ? 'Оценить пропуска' : 'Оценить обращения'}</span>
+      <span>{kind === 'pass' ? 'Оценить пропуска' : kind === 'service' ? 'Оценить обращения' : 'Оценить обслуживание'}</span>
       <span className="pending-review-count">{count}</span>
     </Link>
   );
@@ -106,8 +109,7 @@ export function ResidentUpdates() {
   return (
     <section className="grid gap-3 min-w-0" aria-label="Обновления">
       <div className="pending-review-links grid gap-2 empty:hidden sm:flex sm:flex-wrap">
-        <ReviewLink kind="pass" />
-        <ReviewLink kind="service" />
+        <ReviewLink />
       </div>
       {failed && (
         <button type="button" className="text-sm underline" onClick={load}>
