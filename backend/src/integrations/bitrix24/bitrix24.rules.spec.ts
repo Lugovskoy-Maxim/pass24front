@@ -50,11 +50,6 @@ describe('CRM service status', () => {
     const stages = [
       { id: 'READY', name: 'Можно закрывать', semantic: 'process', sort: 1 },
     ];
-    expect(crmTicketStatus({ STAGE_ID: 'READY' }, stages, true)).toBe(
-      'completed',
-    );
-    expect(crmTicketStatus({ STAGE_ID: 'READY' }, stages, false)).toBe(
-      'completed',
-    );
+    expect(crmTicketStatus({ STAGE_ID: 'READY' }, stages)).toBe('completed');
   });
 });

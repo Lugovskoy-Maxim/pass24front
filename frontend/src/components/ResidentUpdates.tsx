@@ -83,9 +83,18 @@ export function ReviewLink({ kind }: { kind?: 'pass' | 'service' }) {
   useAutoRefresh(load, { intervalMs: 120000 });
   if (!count) return null;
   return (
-    <Link className="btn btn-secondary pending-review-link" href={kind ? '/reviews?kind=' + kind : '/reviews'}>
+    <Link
+      className="btn btn-secondary pending-review-link"
+      href={kind ? '/reviews?kind=' + kind : '/reviews'}
+    >
       <Star size={16} className="pending-review-star" aria-hidden="true" />
-      <span>{kind === 'pass' ? 'Оценить пропуска' : kind === 'service' ? 'Оценить обращения' : 'Оценить обслуживание'}</span>
+      <span>
+        {kind === 'pass'
+          ? 'Оценить пропуска'
+          : kind === 'service'
+            ? 'Оценить обращения'
+            : 'Оценить обслуживание'}
+      </span>
       <span className="pending-review-count">{count}</span>
     </Link>
   );

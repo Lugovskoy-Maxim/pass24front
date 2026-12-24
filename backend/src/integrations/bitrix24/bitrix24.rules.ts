@@ -1,10 +1,6 @@
 import type { CrmStage } from './bitrix24.client';
 
-export function crmTicketStatus(
-  deal: any,
-  stages: CrmStage[],
-  _hasUnreadMessages: boolean,
-) {
+export function crmTicketStatus(deal: any, stages: CrmStage[]) {
   const stage = stages.find((item) => item.id === String(deal.STAGE_ID));
   if (stage?.name.trim().toLowerCase() === 'можно закрывать')
     return 'completed';

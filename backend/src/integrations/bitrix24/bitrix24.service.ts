@@ -1003,10 +1003,7 @@ export class Bitrix24Service implements OnModuleInit, OnModuleDestroy {
         .collection('tickets')
         .findOne({ id: ticket.id }, { session });
       if (!row) return;
-      const hasUnreadMessages =
-        (row.last_customer_seq || 0) > (row.support_read_seq || 0) ||
-        (row.last_support_seq || 0) > (row.customer_read_seq || 0);
-      const status = crmTicketStatus(deal, funnel.stages, hasUnreadMessages);
+      const status = crmTicketStatus(deal, funnel.stages);
       await this.store.collection('tickets').updateOne(
         { id: ticket.id },
         {
