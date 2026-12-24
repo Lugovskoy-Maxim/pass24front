@@ -1,5 +1,4 @@
 name: Развёртывание на продакшене
-
 on:
   push:
     branches: [main]
@@ -9,51 +8,74 @@ on:
         description: Пересобрать образы Docker без кеша
         type: boolean
         default: false
-
 concurrency:
   group: deploy-production
   cancel-in-progress: false
-
 permissions:
   contents: read
-
 jobs:
   deploy:
     name: Обновление сервера по SSH
     runs-on: ubuntu-latest
     environment: production
-    timeout-minutes: 45
+    timeout-minutes: 55
     steps:
-      - name: Развернуть приложение в /opt/pass24front
-        uses: appleboy/ssh-action@v1.2.2
-        with:
-          host: ${{ secrets.PROD_SSH_HOST || '188.64.164.202' }}
-          username: ${{ secrets.PROD_SSH_USER }}
-          key: ${{ secrets.PROD_SSH_KEY }}
-          port: ${{ secrets.PROD_SSH_PORT || 22 }}
-          command_timeout: 40m
-          script: |
-            set -euo pipefail
-            cd /opt/pass24front
-            COMPOSE=(docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env)
-            if [ "$(docker inspect --format '{{.State.Running}}' pass24-mongo)" = "false" ]; then
-              "${COMPOSE[@]}" start --wait --wait-timeout 120 mongo
-              "${COMPOSE[@]}" start backend frontend
-            fi
-            if sudo -n true 2>/dev/null; then
-              sudo -n bash ./scripts/mongo-backup.sh
+      - name: Запустить обновление и проверить результат
+        env:
+          SSH_HOST: ${{ secrets.PROD_SSH_HOST || '188.64.164.202' }}
+          SSH_USER: ${{ secrets.PROD_SSH_USER }}
+          SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          SSH_PORT: ${{ secrets.PROD_SSH_PORT || 22 }}
+          DEPLOY_SHA: ${{ github.sha }}
+          NO_CACHE: ${{ github.event.inputs.no_cache == 'true' && '1' || '0' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]]
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          chmod 600 "$key"
+          printf '%s\n' "$SSH_KEY" > "$key"
+          unset SSH_KEY
+          ssh_opts=(-i "$key" -p "$SSH_PORT" -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=20 -o ServerAliveCountMax=3 -o StrictHostKeyChecking=accept-new)
+          target="$SSH_USER@$SSH_HOST"
+          # The remote process is independent of the SSH session.
+          ssh "${ssh_opts[@]}" "$target" "bash -s -- '$DEPLOY_SHA' '$NO_CACHE'" <<'REMOTE'
+          set -euo pipefail
+          sha="$1"
+          cache="$2"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ && "$cache" =~ ^[01]$ ]]
+          cd /opt/pass24front
+          git fetch origin main
+          base="/tmp/pass24-deploy-$sha"
+          if [ -f "$base.exit" ] && [ "$(cat "$base.exit")" = 0 ]; then
+            echo "This commit already deployed."
+            exit 0
+          fi
+          if [ -f "$base.pid" ] && kill -0 "$(cat "$base.pid")" 2>/dev/null && [ ! -f "$base.exit" ]; then
+            echo "Deployment already running."
+            exit 0
+          fi
+          rm -f "$base.exit" "$base.exit.tmp"
+          git show "$sha:scripts/deploy-production.sh" > "$base.sh"
+          chmod 700 "$base.sh"
+          nohup setsid bash "$base.sh" "$sha" "$cache" > "$base.log" 2>&1 < /dev/null &
+          echo "$!" > "$base.pid"
+          echo "Deployment started."
+          REMOTE
+          base="/tmp/pass24-deploy-$DEPLOY_SHA"
+          for attempt in $(seq 1 120); do
+            if result=$(ssh "${ssh_opts[@]}" "$target" "if [ -f '$base.exit' ]; then cat '$base.exit'; elif [ -f '$base.pid' ] && ! kill -0 \$(cat '$base.pid') 2>/dev/null; then echo interrupted; else echo running; fi"); then
+              if [ "$result" != running ]; then
+                ssh "${ssh_opts[@]}" "$target" "tail -n 60 '$base.log'" || true
+                [ "$result" = 0 ] && exit 0
+                echo "Deployment failed with exit $result"
+                exit 1
+              fi
             else
-              bash ./scripts/mongo-backup.sh
+              echo "SSH unavailable; deployment continues on the server."
             fi
-            git fetch origin main
-            UPDATE_SCRIPT=$(mktemp /tmp/pass24-update.XXXXXX)
-            trap 'rm -f "$UPDATE_SCRIPT"' EXIT
-            git show origin/main:scripts/update.sh > "$UPDATE_SCRIPT"
-            chmod +x "$UPDATE_SCRIPT"
-            export COMPOSE_PARALLEL_LIMIT=1
-            if [ "${{ github.event.inputs.no_cache }}" = "true" ]; then
-              APP_DIR="$PWD" BRANCH=main NO_CACHE=1 "$UPDATE_SCRIPT"
-            else
-              APP_DIR="$PWD" BRANCH=main "$UPDATE_SCRIPT"
-            fi
-            "${COMPOSE[@]}" exec -T backend node scripts/check-integrations.cjs
+            sleep 20
+          done
+          echo "Timed out waiting for deployment; inspect the server log before retrying."
+          exit 1
