@@ -746,7 +746,7 @@ export default function BookingRequestsPage() {
               </div>
               {filters.date && (
                 <div
-                  className="grid grid-cols-4 sm:grid-cols-7 gap-1"
+                  className="booking-week grid grid-cols-7 gap-1"
                   aria-label="Дни недели"
                 >
                   {Array.from({ length: 7 }, (_, i) =>
@@ -768,14 +768,13 @@ export default function BookingRequestsPage() {
                       }
                       onClick={() => setCalendarDate(day)}
                     >
-                      {new Date(day + 'T12:00:00Z').toLocaleDateString(
-                        'ru-RU',
-                        {
-                          weekday: 'short',
-                          day: 'numeric',
-                          timeZone: 'Europe/Moscow',
-                        },
-                      )}
+                      <span>
+                        {new Date(day + 'T12:00:00Z').toLocaleDateString(
+                          'ru-RU',
+                          { weekday: 'short', timeZone: 'Europe/Moscow' },
+                        )}
+                      </span>
+                      <strong>{Number(day.slice(-2))}</strong>
                     </button>
                   ))}
                 </div>

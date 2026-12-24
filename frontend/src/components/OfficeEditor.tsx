@@ -208,8 +208,10 @@ export function OfficeEditor({
             {tenantPicker}
           </section>
         </fieldset>
+        <p className="office-editor__hint mt-4">
+          Параметры офиса и назначения арендаторов сохраняются вместе.
+        </p>
         <div className="office-editor__actions">
-          <p>Параметры офиса и назначения арендаторов сохраняются вместе.</p>
           <button type="submit" className="btn btn-primary" disabled={saving}>
             <Check size={16} aria-hidden="true" />
             {saving ? 'Сохранение…' : editing ? 'Сохранить' : 'Добавить офис'}

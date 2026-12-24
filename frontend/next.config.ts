@@ -13,6 +13,7 @@ function buildAppVersion(): string {
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  devIndicators: false,
   outputFileTracingRoot: __dirname,
   env: {
     NEXT_PUBLIC_APP_VERSION: buildAppVersion(),

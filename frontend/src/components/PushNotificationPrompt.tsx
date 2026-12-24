@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {usePathname} from 'next/navigation';
 import { Bell, X } from 'lucide-react';
 import { api, getPushRenewalUrl } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -59,6 +60,7 @@ async function getRegistration(): Promise<ServiceWorkerRegistration> {
 }
 
 export function PushNotificationPrompt() {
+  const pathname = usePathname();
   const { user } = useAuth();
   const [publicKey, setPublicKey] = useState<string | null>(null);
   const [visible, setVisible] = useState(false);
@@ -263,11 +265,11 @@ export function PushNotificationPrompt() {
     }
   };
 
-  if (!visible || installPromptVisible) return null;
+  if (!visible || installPromptVisible || pathname !== '/passes') return null;
   return (
     <div
-      className="pwa-install"
-      role="dialog"
+      className="max-w-xl mx-auto px-4 my-4"
+      role="region"
       aria-label="Уведомления о гостях"
     >
       <div className="pwa-install__card card">

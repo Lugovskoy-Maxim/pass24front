@@ -52,6 +52,7 @@ export class RegisterDto {
   @Matches(/^\d{4}-\d{2}-\d{2}$/)
   birthDate?: string;
 
-  @IsNotEmpty({ message: 'Укажите название компании' })
-  company: string;
+  @IsOptional()
+  @IsString()
+  company?: string;
 }

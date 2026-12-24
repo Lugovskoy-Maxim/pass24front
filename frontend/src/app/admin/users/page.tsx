@@ -7,6 +7,7 @@ import {
   Suspense,
   useEffect,
   useState,
+  useMemo,
   useCallback,
   FormEvent,
   Fragment,
@@ -369,25 +370,55 @@ function AdminUsersPageContent() {
 
   // из письма / меню: ?highlight=registration
   useEffect(() => {
-    if (searchParams.get('highlight') !== 'registration') return;
+    const highlight = searchParams.get('highlight');
+    if (highlight !== 'registration' && highlight !== 'profile') return;
     setCategory('tenants');
-    if (!registrationRequests.length) return;
+    if (
+      !(highlight === 'profile'
+        ? profileRequests.length
+        : registrationRequests.length)
+    )
+      return;
     const t = window.setTimeout(() => {
       document
-        .getElementById('registration-requests')
+        .getElementById(highlight + '-requests')
         ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 200);
     return () => window.clearTimeout(t);
-  }, [searchParams, registrationRequests.length]);
+  }, [searchParams, registrationRequests.length, profileRequests.length]);
 
+  const registrationOffices = useMemo(
+    () =>
+      allOffices.map((o) => ({
+        value: o.id,
+        label: [
+          o.number,
+          o.businessCenterName,
+          o.floor && o.floor + ' эт.',
+          officeTenantIds(o).length ? 'занято' : '',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        searchText: [
+          o.number,
+          o.title,
+          o.businessCenterName,
+          o.floor && 'этаж ' + o.floor,
+          o.company,
+          o.tenantName,
+          formatOfficeTenants(o),
+        ]
+          .filter(Boolean)
+          .join(' '),
+      })),
+    [allOffices],
+  );
+  const [officeChoices, chooseOffice] = useState<Record<string, string>>({});
   const handleApproveRegistration = async (id: string) => {
     setModeratingId(id);
     try {
-      await api.admin.approveRegistration(id);
-      toast(
-        'Регистрация подтверждена. Назначьте офис в карточке пользователя.',
-        'success',
-      );
+      await api.admin.approveRegistration(id, officeChoices[id]);
+      toast('Арендатор подключён. Помещение назначено.', 'success');
       load();
       loadRegistrationRequests();
     } catch (err) {
@@ -744,6 +775,20 @@ function AdminUsersPageContent() {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
+    if (
+      form.role === 'tenant' &&
+      isActive &&
+      !officeIds.length &&
+      !currentEditUser?.parentTenantId &&
+      (!currentEditUser || !currentEditUser.isActive)
+    ) {
+      setError('Для включения доступа выберите помещение арендатора.');
+      document
+        .getElementById('tenant-rooms')
+        ?.scrollIntoView({ block: 'center' });
+      toast('Выберите помещение арендатора', 'error');
+      return;
+    }
     if (!isPersonNameValid(nameParts)) {
       setError('Укажите фамилию и имя');
       return;
@@ -954,7 +999,7 @@ function AdminUsersPageContent() {
 
   return (
     <AdminLayout
-      title={showForm ? formTitle : 'Пользователи'}
+      title={showForm ? formTitle : 'Арендаторы и сотрудники'}
       description={
         showForm
           ? undefined
@@ -1186,16 +1231,16 @@ function AdminUsersPageContent() {
             id="registration-requests"
             className="card p-5 mb-6 border-2 border-[var(--status-pending-border)] theme-alert-subtle space-y-3 scroll-mt-24 shadow-[0_0_0_3px_var(--status-pending-soft)]"
           >
-            <div className="flex items-center gap-2 font-semibold text-amber-900 dark:text-amber-200">
+            <div className="flex items-center gap-2 font-semibold text-[var(--text)]">
               <Clock className="w-4 h-4" />
               Заявки на регистрацию ({registrationRequests.length})
               <span className="text-[10px] uppercase tracking-wide font-bold px-1.5 py-0.5 rounded-[var(--radius-sm)] bg-[var(--status-pending)] text-[var(--status-badge-on)]">
                 нужно действие
               </span>
             </div>
-            <p className="text-sm text-amber-900/80 dark:text-amber-100/80">
-              После подтверждения назначьте офис арендатору в карточке
-              пользователя.
+            <p className="text-sm text-[var(--text)]">
+              Проверьте контакты и выберите помещение. Доступ откроется после
+              подключения.
             </p>
             {registrationRequests.map((u) => (
               <div
@@ -1208,7 +1253,7 @@ function AdminUsersPageContent() {
                     {u.email || '—'}
                     {u.email && (
                       <span
-                        className={`ml-2 text-[10px] px-1.5 py-0.5 rounded-full ${u.emailVerified ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}
+                        className={`inline-block text-[11px] px-1.5 py-0.5 rounded-full ${u.emailVerified ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}
                       >
                         {u.emailVerified
                           ? 'email подтверждён'
@@ -1224,15 +1269,58 @@ function AdminUsersPageContent() {
                       : ''}
                   </div>
                 </div>
-                <div className="flex flex-wrap gap-2 shrink-0">
+                <div className="grid grid-cols-1 gap-2 min-w-0 w-full lg:max-w-sm">
+                  <div className="min-w-0">
+                    <label
+                      className="label"
+                      htmlFor={'registration-office-' + u.id}
+                    >
+                      Куда разрешить визиты?
+                    </label>
+                    <SearchableSelect
+                      id={'registration-office-' + u.id}
+                      label={'Помещение для ' + u.fullName}
+                      value={officeChoices[u.id] || ''}
+                      onChange={(id) =>
+                        chooseOffice((prev) => ({ ...prev, [u.id]: id }))
+                      }
+                      placeholder="Найти помещение"
+                      searchPlaceholder="Номер, БЦ, этаж или компания"
+                      officeWords
+                      clearOnSearch
+                      required
+                      disabled={!!moderatingId || !allOffices.length}
+                      options={registrationOffices}
+                    />
+                  </div>
+                  {allOffices
+                    .filter((o) => o.id === officeChoices[u.id])
+                    .map((o) => (
+                      <p key={o.id} className="text-sm">
+                        {o.businessCenterName}, офис {o.number}
+                        {officeTenantIds(o).length > 0 &&
+                          !officeTenantIds(o).includes(u.id) && (
+                            <strong className="block">
+                              Помещением уже пользуются {formatOfficeTenants(o)}
+                              . Проверьте право на совместный доступ.
+                            </strong>
+                          )}
+                      </p>
+                    ))}
+                  {!allOffices.length && (
+                    <a href="/admin/offices">Добавить помещение</a>
+                  )}
                   <button
                     type="button"
                     className="btn btn-success text-sm"
-                    disabled={moderatingId === u.id}
+                    disabled={
+                      !!moderatingId ||
+                      !allOffices.some((o) => o.id === officeChoices[u.id])
+                    }
                     onClick={() => handleApproveRegistration(u.id)}
                   >
                     <Check className="w-4 h-4" />
-                    Подтвердить
+                    Подключить арендатора
                   </button>
                   <button
                     type="button"
@@ -1241,7 +1329,7 @@ function AdminUsersPageContent() {
                     onClick={() => openEdit(u)}
                   >
                     <Pencil className="w-4 h-4" />
-                    Назначить офис
+                    Данные и права
                   </button>
                   <button
                     type="button"
@@ -1259,8 +1347,11 @@ function AdminUsersPageContent() {
         )}
 
         {category === 'tenants' && profileRequests.length > 0 && (
-          <div className="card p-5 mb-6 border theme-alert-subtle space-y-3">
-            <div className="flex items-center gap-2 font-semibold text-amber-900">
+          <div
+            id="profile-requests"
+            className="card scroll-mt-24 p-5 mb-6 border theme-alert-subtle space-y-3"
+          >
+            <div className="flex items-center gap-2 font-semibold text-[var(--text)]">
               <Clock className="w-4 h-4" />
               Заявки на изменение профиля ({profileRequests.length})
             </div>
@@ -1291,7 +1382,7 @@ function AdminUsersPageContent() {
                     {new Date(request.requested_at).toLocaleString('ru-RU')}
                   </div>
                 </div>
-                <div className="flex gap-2 shrink-0">
+                <div className="flex flex-col sm:flex-row gap-2 shrink-0">
                   <button
                     type="button"
                     className="btn btn-success text-sm"
@@ -1328,6 +1419,59 @@ function AdminUsersPageContent() {
             <ArrowLeft className="w-4 h-4" />
             Назад к пользователям
           </button>
+          {currentEditUser?.role === 'tenant' &&
+            !currentEditUser.parentTenantId && (
+              <section className="card p-4 space-y-2">
+                <h2 className="font-semibold">
+                  {currentEditUser.company || currentEditUser.fullName}
+                </h2>
+                <p className="text-sm">
+                  {[currentEditUser.email, currentEditUser.phone]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+                <p>
+                  Пропусков · {currentEditUser.passesCount ?? 0}　Сотрудников ·{' '}
+                  {currentEditUser.employeesCount ??
+                    currentEditUser.employees?.length ??
+                    0}
+                </p>
+                {!!currentEditUser.employees?.length && (
+                  <details>
+                    <summary className="cursor-pointer">Сотрудники</summary>
+                    {currentEditUser.employees.map((e) => (
+                      <p key={e.id} className="py-2">
+                        {e.fullName} ·{' '}
+                        {e.isActive && !e.isBlocked
+                          ? 'Активен'
+                          : 'Доступ ограничен'}
+                      </p>
+                    ))}
+                  </details>
+                )}
+                <h3 className="font-semibold">Доступ арендатора</h3>
+                {currentEditUser.isBlocked && (
+                  <p>Учётная запись заблокирована.</p>
+                )}
+                <p>
+                  {currentEditUser.isActive
+                    ? 'Учётная запись активна'
+                    : 'Вход ограничен. Проверьте регистрацию и статус учётной записи.'}
+                </p>
+                {currentEditUser.offices?.length ? (
+                  <p>
+                    Помещения · {formatTenantOffices(currentEditUser.offices)}
+                  </p>
+                ) : (
+                  <p>Заказ пропусков недоступен без помещения.</p>
+                )}
+                <a className="btn btn-secondary" href="#tenant-rooms">
+                  {currentEditUser.offices?.length
+                    ? 'Изменить помещения'
+                    : 'Назначить помещение'}
+                </a>
+              </section>
+            )}
           {currentEditUser && (
             <CompanyDossier
               key={currentEditUser.id}
@@ -2067,7 +2211,12 @@ function AdminUsersPageContent() {
                       <div className="flex items-center gap-2">
                         <Link2 className="w-4 h-4 text-[var(--primary)]" />
                         <div>
-                          <h2 className="font-semibold">Офисы арендатора</h2>
+                          <h2
+                            id="tenant-rooms"
+                            className="font-semibold scroll-mt-24"
+                          >
+                            Офисы арендатора
+                          </h2>
                           <p className="text-xs text-[var(--muted)]">
                             Выбрано: {officeIds.length} из {allOffices.length}
                           </p>
@@ -2923,7 +3072,7 @@ export default function AdminUsersPage() {
   return (
     <Suspense
       fallback={
-        <AdminLayout title="Пользователи">
+        <AdminLayout title="Арендаторы и сотрудники">
           <div className="animate-pulse text-[var(--muted)]">Загрузка...</div>
         </AdminLayout>
       }

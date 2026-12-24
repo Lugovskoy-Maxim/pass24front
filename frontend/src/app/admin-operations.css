@@ -741,7 +741,7 @@ button.booking-number:hover {
 @media (min-width: 1200px) {
   .operations-filters--bookings {
     grid-template-columns:
-      minmax(170px, 1.3fr) minmax(180px, 1.4fr) minmax(135px, 0.85fr)
+      minmax(170px, 1.3fr) minmax(180px, 1.4fr) minmax(152px, 0.85fr)
       minmax(135px, 1fr) minmax(145px, 1fr);
   }
   .operations-filters--support {

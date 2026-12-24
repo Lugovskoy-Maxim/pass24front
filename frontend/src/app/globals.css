@@ -1335,81 +1335,6 @@ input[type='checkbox']:not(.checkbox) {
   padding-top: 16px;
   margin-top: 20px;
 }
-.request-price-list__content {
-  margin-top: 10px;
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface-muted);
-  font-size: 13px;
-}
-.request-price-list__content p {
-  color: var(--muted);
-}
-.request-price-list__content li {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 5px 16px;
-  padding-block: 10px;
-}
-.request-price-list__content li + li {
-  border-top: 1px solid var(--border);
-}
-.request-price-list__content li strong {
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-.request-price-list__content li span {
-  font-weight: 650;
-  white-space: nowrap;
-}
-.request-price-list__catalog {
-  display: grid;
-  gap: 8px;
-  min-width: 0;
-}
-.request-price-list__catalog details {
-  min-width: 0;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-}
-.request-price-list__catalog summary {
-  padding: 10px 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.request-price-list__table-scroll {
-  overflow-x: auto;
-}
-.request-price-list__catalog table {
-  width: 100%;
-  min-width: 45rem;
-  text-align: left;
-}
-.request-price-list__catalog th,
-.request-price-list__catalog td {
-  padding: 8px 12px;
-  border-top: 1px solid var(--border);
-  vertical-align: top;
-}
-.request-price-list__catalog thead th {
-  background: var(--surface-muted);
-}
-.request-price-list__catalog tbody th {
-  width: 34%;
-  font-weight: 500;
-}
-.request-price-list__catalog tbody td:nth-child(2),
-.request-price-list__catalog tbody td:nth-child(3) {
-  width: 19%;
-  font-variant-numeric: tabular-nums;
-}
-.request-price-list__catalog tbody td:nth-child(3) {
-  font-weight: 600;
-}
 @media (max-width: 639px) {
   .admin-users-toolbar > .grid {
     grid-template-columns: minmax(0, 1fr) auto;
@@ -1451,6 +1376,9 @@ input[type='checkbox']:not(.checkbox) {
   .admin-users-register__heading > span {
     display: none;
   }
+}
+
+@media (max-width: 1279px) {
   .admin-users-table {
     display: block;
     min-width: 0 !important;
@@ -1511,6 +1439,19 @@ input[type='checkbox']:not(.checkbox) {
     min-height: 40px;
     padding-inline: 14px;
   }
+  .admin-users-table td:first-child div[title] {
+    display: block;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .admin-users-table tbody {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  }
+  .admin-users-table tr:has([colspan]) {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 639px) {
   .admin-user-summary {
     flex-wrap: wrap;
     gap: 10px;
@@ -4197,6 +4138,287 @@ a.pass-detail__chip:hover,
   .theme-toggle,
   .mobile-nav__item {
     min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+.mobile-tools {
+  margin: auto auto 0;
+  width: 100%;
+  max-width: 36rem;
+  max-height: 85dvh;
+  border-radius: 20px 20px 0 0;
+  background: var(--surface);
+  color: var(--text);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.mobile-tools::backdrop {
+  background: rgb(10 20 40 / 0.44);
+}
+body:has(.mobile-tools[open]) {
+  overflow: hidden;
+}
+@media (max-width: 639px) {
+  .mobile-nav__item,
+  .btn,
+  select.input {
+    min-height: 44px;
+  }
+  input:not([type='checkbox'], [type='radio']),
+  select,
+  textarea {
+    font-size: 16px !important;
+    min-width: 0;
+    max-width: 100%;
+    scroll-margin-block: 6rem 10rem;
+  }
+  .pass-submit[data-ready='true'] {
+    position: sticky;
+    bottom: calc(4.3rem + env(safe-area-inset-bottom));
+    background: var(--surface);
+    padding-block: 0.65rem;
+    z-index: 5;
+    flex-wrap: wrap;
+  }
+  .pass-submit .btn-primary {
+    flex: 1;
+  }
+  body:has(.pass-submit) .pwa-install {
+    display: none;
+  }
+  .admin-shell :is(.card, form, section) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+#registration-requests .search-select__trigger.input {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+}
+#registration-requests .search-select__trigger > span {
+  min-width: 0;
+}
+#registration-requests .search-select__option {
+  min-height: 44px;
+}
+
+/* Keep the fixed navigation clear of the last action and the legal links. */
+body:has(.mobile-nav) footer {
+  overflow-wrap: anywhere;
+}
+.reception-tools {
+  max-width: 100%;
+}
+.reception-tools > .btn {
+  flex: 1 0 auto;
+  min-height: 44px;
+}
+.reception-tools > input.input {
+  min-width: 0;
+  flex: 1 1 9rem;
+  min-height: 44px;
+}
+.booking-week .btn {
+  min-width: 0;
+  min-height: 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0;
+  line-height: 1.2;
+}
+.booking-week .btn span {
+  font-size: 11px;
+}
+@media (max-width: 1279px) {
+  :is(.pass-report-table, .office-register),
+  :is(.pass-report-table, .office-register) :is(tbody, tr) {
+    display: block;
+    min-width: 0;
+    width: 100%;
+  }
+  :is(.pass-report-table, .office-register) thead {
+    display: none;
+  }
+  :is(.pass-report-table, .office-register) tr {
+    padding: 12px 16px;
+  }
+  :is(.pass-report-table, .office-register) td[data-label] {
+    display: block;
+    max-width: none;
+    min-width: 0;
+    padding: 5px 0 5px 37%;
+    position: relative;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  :is(.pass-report-table, .office-register) td[data-label]::before {
+    content: attr(data-label);
+    position: absolute;
+    left: 0;
+    width: 34%;
+    font-weight: 500;
+    line-height: 1.5;
+    font-family: inherit;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .office-register td:last-child[data-label] {
+    padding-left: 0;
+  }
+  .office-register td:last-child[data-label]::before {
+    content: none;
+  }
+  .office-register td:last-child > div {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+  .office-register td:last-child button {
+    min-width: 44px;
+    min-height: 44px;
+    display: grid;
+    place-items: center;
+  }
+  .office-register tbody {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+    gap: 8px;
+  }
+  .admin-users-table .admin-users-table__open {
+    min-height: 44px;
+  }
+}
+@media (max-width: 767px) {
+  .app-main .card.p-6 {
+    padding: 1rem;
+  }
+  .app-main .btn {
+    max-width: 100%;
+    white-space: normal;
+    line-height: 1.35;
+    min-height: 44px;
+    padding-inline: 0.875rem;
+  }
+  .app-main .btn > svg {
+    flex-shrink: 0;
+  }
+  .app-main .booking-week .btn {
+    padding-inline: 0;
+  }
+  .app-main :is(form, fieldset, .grid > *, .flex > .flex-1) {
+    min-width: 0;
+  }
+  .app-main :is(.input, textarea, select) {
+    max-width: 100%;
+  }
+  .app-main .operations-heading__actions {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .app-main .operations-heading__actions .btn {
+    flex: 1 1 8rem;
+  }
+  .app-main .admin-save-bar {
+    flex-wrap: wrap;
+  }
+  .app-main .admin-save-bar .btn {
+    flex: 1 0 auto;
+  }
+}
+@media (max-width: 639px) {
+  body:has(.mobile-nav) footer {
+    padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
+  }
+  .reception-tools {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+    width: 100%;
+  }
+  .reception-tools > .btn:not(:first-child) {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+  .reception-tools input.input {
+    width: 100%;
+    padding-inline: 0.5rem;
+  }
+  .help-faq:not(:has(.help-faq__trigger--active)) {
+    position: relative;
+    inset: auto !important;
+    z-index: 0;
+    align-items: center;
+    padding: 0 1rem 1rem;
+  }
+  .help-faq:not(:has(.help-faq__trigger--active)) .help-faq__trigger {
+    align-self: center;
+    gap: 0.45rem;
+    width: auto;
+    padding-inline: 1rem;
+  }
+  .help-faq__trigger-label {
+    display: inline;
+  }
+}
+
+:is(.tenant-requests, .pass-tools, .tenant-profile, .pass-order) select.input {
+  appearance: auto;
+  padding-right: 0.5rem;
+  color: var(--text);
+}
+
+@media (max-width: 639px) {
+  body:has(.mobile-nav) :is(.pass-order, .tenant-requests) > a[href='/'] {
+    display: none;
+  }
+  .order-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.25rem;
+  }
+  .order-heading .page-title {
+    font-size: clamp(1.125rem, 5vw, 1.375rem);
+  }
+  .order-heading > div {
+    flex-shrink: 0;
+  }
+  .order-heading > div > button {
+    min-height: 44px;
+    padding-inline: 0.5rem;
+  }
+  .tenant-profile {
+    overflow-wrap: anywhere;
+  }
+  .tenant-profile .card {
+    padding: 1rem;
+  }
+  .tenant-profile .card.mb-6 {
+    margin-bottom: 1rem;
+  }
+  .tenant-profile .card.space-y-4 > * + * {
+    margin-top: 0.75rem;
+  }
+  .pass-tools {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  }
+  .pass-tools > :is(div, input) {
+    grid-column: 1/-1;
+  }
+  .pass-tools :is(.select-wrap, .input) {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .pass-tools .btn {
+    padding-inline: 0.375rem;
+  }
+  :is(.pass-tools, .pass-order, .tenant-profile, .tenant-requests) .input {
+    font-size: 1rem;
     min-height: 44px;
   }
 }

@@ -83,6 +83,29 @@ function PassesPageContent() {
   const debouncedSearch = useDebounce(search, 1000);
   const [statusFilter, setStatusFilter] = useState('');
   const [dateFilter, setDateFilter] = useState('');
+  const filterKey = user ? 'pass-filters:' + user.id : '';
+  const [initialized, setInitialized] = useState('');
+  const listPosition = useRef<number | null>(null);
+  useEffect(() => {
+    if (!filterKey || initialized === filterKey) return;
+    try {
+      const data = JSON.parse(sessionStorage.getItem(filterKey) || '{}');
+      if (typeof data.search === 'string') setSearch(data.search);
+      if (typeof data.statusFilter === 'string')
+        setStatusFilter(data.statusFilter);
+      if (typeof data.dateFilter === 'string') setDateFilter(data.dateFilter);
+    } catch {}
+    setInitialized(filterKey);
+  }, [filterKey, initialized]);
+  useEffect(() => {
+    if (!filterKey || filterKey !== initialized) return;
+    try {
+      sessionStorage.setItem(
+        filterKey,
+        JSON.stringify({ search, statusFilter, dateFilter }),
+      );
+    } catch {}
+  }, [filterKey, initialized, search, statusFilter, dateFilter]);
   const [selected, setSelected] = useState<Pass | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -189,6 +212,7 @@ function PassesPageContent() {
   }, [router, searchParams]);
 
   const openPass = (pass: Pass) => {
+    listPosition.current = window.scrollY;
     setSelected(pass);
     const params = new URLSearchParams(searchParams.toString());
     params.set('id', pass.id);
@@ -213,6 +237,14 @@ function PassesPageContent() {
   }, [passes, loading, searchParams]);
 
   const requestedPass = searchParams.get('id');
+  useEffect(() => {
+    if (requestedPass || selected || listPosition.current === null) return;
+    const frame = requestAnimationFrame(() => {
+      window.scrollTo(0, listPosition.current || 0);
+      listPosition.current = null;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [requestedPass, selected]);
   const needsRequestedPass =
     !!requestedPass && !passes.some((pass) => pass.id === requestedPass);
   useEffect(() => {
@@ -361,7 +393,7 @@ function PassesPageContent() {
             <div className="min-w-0">
               <h1 className="page-title">{labels.pages.passesTitle}</h1>
               <ReviewLink kind="pass" />
-              <p className="text-sm text-[var(--muted)] mt-1">
+              <p className="hidden sm:block text-sm text-[var(--muted)] mt-1">
                 {canViewAll
                   ? labels.pages.passesSubtitleAll
                   : labels.pages.passesSubtitleOwn}
@@ -370,15 +402,17 @@ function PassesPageContent() {
             {canCreate && (
               <Link href="/passes/new" className="btn btn-primary shrink-0">
                 <Plus className="w-4 h-4" />
-                {labels.buttons.order}
+                <span className="sm:hidden">Заказать</span>
+                <span className="hidden sm:inline">{labels.buttons.order}</span>
               </Link>
             )}
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-[minmax(16rem,1fr)_auto_auto_auto_auto] gap-2">
+          <div className="pass-tools grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-[minmax(16rem,1fr)_auto_auto_auto_auto] gap-2">
             <div className="relative min-w-0">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--muted)]" />
               <input
                 className="input input--icon-left w-full"
+                aria-label="Поиск пропусков"
                 placeholder={labels.passes.searchPlaceholder}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -387,12 +421,14 @@ function PassesPageContent() {
             <input
               className="input input--auto"
               type="date"
+              aria-label="Дата визита"
               value={dateFilter}
               onChange={(e) => setDateFilter(e.target.value)}
             />
             <div className="select-wrap select-wrap--auto">
               <select
                 className="input input--auto"
+                aria-label="Статус пропуска"
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
               >
@@ -539,6 +575,14 @@ function PassesPageContent() {
                 hidePrintButton
               />
             </div>
+          )}
+          {canCreate && (
+            <Link
+              className="btn btn-secondary"
+              href={'/passes/new?repeat=' + selected.id}
+            >
+              Повторить визит
+            </Link>
           )}
           <PassDetailPanel
             pass={selected}

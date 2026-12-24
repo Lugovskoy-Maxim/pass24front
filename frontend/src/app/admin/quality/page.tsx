@@ -214,7 +214,7 @@ export default function QualityPage() {
   }
   const largestRatingGroup = Math.max(1, ...(report?.distribution ?? []));
   return (
-    <AdminLayout title="Контроль качества">
+    <AdminLayout title="Отзывы и оценки">
       <div className="quality-workspace">
         <fieldset disabled={busy} className="quality-filters">
           <legend className="sr-only">Фильтры заявок</legend>

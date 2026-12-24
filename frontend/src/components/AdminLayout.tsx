@@ -9,6 +9,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   LayoutDashboard,
+  IdCard,
   CalendarDays,
   MessagesSquare,
   ClipboardCheck,
@@ -32,18 +33,40 @@ import { AdminReminders } from './AdminReminders';
 import { AdminSearch } from './AdminSearch';
 import { ProtectedLayout } from './ProtectedLayout';
 import { useAuth } from '@/lib/auth';
-import { getHomePath, hasPermission } from '@/lib/permissions';
+import { getHomePath, hasPermission, canViewPasses } from '@/lib/permissions';
 import { api } from '@/lib/api';
 import { useWorkQueue } from '@/hooks/useWorkQueue';
 import { useAutoRefresh } from '@/hooks/useAutoRefresh';
 
+const guides: Record<string, string> = {
+  '/admin/users':
+    'Найдите компанию по названию или телефону. Для новой регистрации выберите помещение и нажмите «Подключить арендатора». Для смены офиса откройте карточку арендатора и выберите «Изменить помещения».',
+  '/admin/offices':
+    'Сначала выберите бизнес-центр. Добавьте помещение, укажите номер и этаж. Затем назначьте его арендатору в разделе «Арендаторы и сотрудники».',
+  '/admin/permissions':
+    'Выберите роль и проверьте, какие действия разрешены её пользователям. Перед сохранением проверьте, кому вы предоставляете доступ.',
+  '/admin/booking-requests':
+    'Откройте ожидающую бронь и проверьте помещение, дату и время. После согласования проверьте её статус.',
+  '/admin/service-requests':
+    'Начните с обращений без ответа. Откройте заявку, проверьте ответственного и историю переписки перед ответом.',
+  '/admin/announcements':
+    'Проверьте получателей и срок публикации перед отправкой объявления арендаторам.',
+  '/admin/audit':
+    'Выберите период и найдите действие по пользователю или объекту. Откройте запись, чтобы посмотреть подробности.',
+};
 const NAV = [
   {
     href: '/admin',
     section: 'Работа',
-    label: 'Обзор',
+    label: 'Главная',
     icon: LayoutDashboard,
     exact: true,
+  },
+  {
+    href: '/passes',
+    section: 'Работа',
+    label: 'Пропуска',
+    icon: IdCard,
   },
   {
     href: '/admin/booking-requests',
@@ -55,21 +78,21 @@ const NAV = [
   {
     href: '/admin/service-requests',
     section: 'Работа',
-    label: 'Сервисные заявки',
+    label: 'Заявки арендаторов',
     icon: MessagesSquare,
     permission: 'support.manage',
   },
   {
     href: '/admin/quality',
-    section: 'Работа',
-    label: 'Контроль качества',
+    section: 'Аналитика',
+    label: 'Отзывы и оценки',
     icon: ClipboardCheck,
     permission: 'support.manage',
   },
   {
     href: '/admin/audit',
-    section: 'Работа',
-    label: 'Журнал действий',
+    section: 'Аналитика',
+    label: 'История действий',
     icon: ScrollText,
   },
   {
@@ -82,28 +105,28 @@ const NAV = [
   {
     href: '/admin/users',
     section: 'Управление',
-    label: 'Пользователи',
+    label: 'Арендаторы и сотрудники',
     icon: Users,
     permission: 'admin.users',
   },
   {
     href: '/admin/offices',
     section: 'Управление',
-    label: 'Офисы',
+    label: 'Здание и помещения',
     icon: DoorOpen,
     permission: 'admin.offices',
   },
   {
     href: '/admin/office-services',
     section: 'Управление',
-    label: 'Прайс и категории',
+    label: 'Услуги и цены',
     icon: Tags,
     permission: 'admin.offices',
   },
   {
     href: '/admin/permissions',
     section: 'Управление',
-    label: 'Права и пропуска',
+    label: 'Правила доступа',
     icon: KeyRound,
     permission: 'admin.permissions',
   },
@@ -202,7 +225,13 @@ export function AdminLayout({
   });
 
   const links = NAV.filter(
-    (item) => !item.permission || hasPermission(user, item.permission),
+    (item) =>
+      (item.href !== '/passes' || canViewPasses(user)) &&
+      (!item.permission || hasPermission(user, item.permission)) &&
+      (!['/admin/api-console', '/admin/integration', '/admin/mysql'].includes(
+        item.href,
+      ) ||
+        user?.role === 'admin'),
   );
 
   const current = links.find((item) =>
@@ -242,8 +271,9 @@ export function AdminLayout({
                 aria-controls="admin-sections"
                 onClick={() => setMenuOpen(!menuOpen)}
               >
-                <Menu size={18} /> <span>Разделы</span>
-                <span className="ml-auto text-[var(--muted)]">
+                <Menu size={18} />{' '}
+                <span className="whitespace-nowrap">Разделы</span>
+                <span className="ml-auto text-[var(--muted)] max-[380px]:hidden">
                   {current?.label}
                 </span>
                 <ChevronDown
@@ -362,6 +392,14 @@ export function AdminLayout({
               <div className="operations-heading__actions">{actions}</div>
             )}
           </header>
+          {guides[pathname] && !compactHeader && (
+            <details className="mb-4 text-sm">
+              <summary className="cursor-pointer font-medium py-2">
+                Как это работает?
+              </summary>
+              <p className="max-w-2xl pb-3">{guides[pathname]}</p>
+            </details>
+          )}
           {children}
         </div>
       </div>

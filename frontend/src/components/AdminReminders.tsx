@@ -75,6 +75,7 @@ export function ReminderSettings() {
   );
 }
 export function AdminReminders({ registrations }: { registrations: number }) {
+  const { user } = useAuth();
   const { key, muted } = useRules(),
     { counts, stale } = useWorkQueue(),
     { toast } = useToast();
@@ -100,19 +101,21 @@ export function AdminReminders({ registrations }: { registrations: number }) {
         rule === 'support' || rule === 'sync' ? 'warning' : 'info',
       );
     }
-    notify('registrations', registrations);
+    if (!['/admin', '/admin/users'].includes(window.location.pathname))
+      notify('registrations', registrations);
     notify('bookings', counts?.starting);
     notify('support', counts?.overdue);
     const error = () => notify('sync', 1);
     if (
       stale ||
-      (counts?.mstyle?.enabled &&
+      (user?.role === 'admin' &&
+        counts?.mstyle?.enabled &&
         !counts.mstyle.initializing &&
         !counts.mstyle.ready)
     )
       error();
     window.addEventListener('admin-api-error', error);
     return () => window.removeEventListener('admin-api-error', error);
-  }, [key, muted, counts, stale, registrations, toast]);
+  }, [key, muted, counts, stale, registrations, toast, user?.role]);
   return null;
 }

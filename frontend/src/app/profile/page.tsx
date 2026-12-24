@@ -162,6 +162,8 @@ export default function ProfilePage() {
   const { user, refreshUser } = useAuth();
   const profileReady = !!user;
   useEffect(() => {
+    if (profileReady && window.location.hash === '#company')
+      document.getElementById('company')?.focus();
     if (profileReady && window.location.hash === '#booking-contact') {
       document.getElementById('booking-contact')?.scrollIntoView();
     }
@@ -624,9 +626,9 @@ export default function ProfilePage() {
 
   return (
     <ProtectedLayout>
-      <div className="max-w-2xl mx-auto">
+      <div className="tenant-profile max-w-2xl mx-auto">
         <h1 className="page-title mb-2">Мой профиль</h1>
-        <p className="text-sm text-[var(--muted)] mb-6">
+        <p className="text-sm text-[var(--muted)] mb-4 sm:mb-6">
           {tenantEmployee
             ? 'Вы вошли как сотрудник компании и можете заказывать пропуска от её имени'
             : tenantOwner
@@ -670,7 +672,7 @@ export default function ProfilePage() {
           {tenantCompanyUser && (
             <div className="flex items-center gap-4 pb-4 border-b border-[var(--border)]">
               <div
-                className={`w-20 h-20 overflow-hidden flex items-center justify-center shrink-0 ${user.company_logo ? '' : 'rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface-muted)]'}`}
+                className={`w-14 h-14 sm:w-20 sm:h-20 overflow-hidden flex items-center justify-center shrink-0 ${user.company_logo ? '' : 'rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface-muted)]'}`}
               >
                 {user.company_logo ? (
                   // eslint-disable-next-line @next/next/no-img-element
@@ -687,7 +689,7 @@ export default function ProfilePage() {
                 <div className="text-xs text-[var(--muted)]">
                   Логотип компании
                 </div>
-                <div className="font-medium truncate">
+                <div className="font-medium break-words">
                   {user.company || 'Без названия'}
                 </div>
                 {tenantOwner && (

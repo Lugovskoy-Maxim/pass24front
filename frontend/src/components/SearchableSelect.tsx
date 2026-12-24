@@ -23,6 +23,7 @@ export function SearchableSelect({
   disabled,
   required,
   describedBy,
+  clearOnSearch = false,
   officeWords = false,
   emptyMessage = 'Офисы не найдены. Измените запрос.',
 }: {
@@ -37,6 +38,7 @@ export function SearchableSelect({
   disabled?: boolean;
   required?: boolean;
   describedBy?: string;
+  clearOnSearch?: boolean;
   officeWords?: boolean;
   emptyMessage?: string;
 }) {
@@ -155,6 +157,8 @@ export function SearchableSelect({
               placeholder={searchPlaceholder}
               autoComplete="off"
               onChange={(event) => {
+                if (clearOnSearch && value && event.target.value.trim())
+                  onChange('');
                 setQuery(event.target.value);
                 setFocusedIndex(0);
               }}

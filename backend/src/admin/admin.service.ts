@@ -284,7 +284,7 @@ export class AdminService {
     }
   }
 
-  async dashboard() {
+  async dashboard(actorCanManageUsers = false) {
     await this.passesService.expirePastPasses();
     const [users, passes, properties, offices] = await Promise.all([
       this.userModel.find().lean(),
@@ -295,7 +295,9 @@ export class AdminService {
       this.officeModel.find({ isActive: true }).lean(),
     ]);
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'Europe/Moscow',
+    }).format(new Date());
     const weekAgo = new Date(Date.now() - 7 * 86400000)
       .toISOString()
       .slice(0, 10);
@@ -304,6 +306,18 @@ export class AdminService {
 
     const recentActivity = await this.auditService.getRecent(10);
 
+    const assigned = new Set(offices.flatMap((o) => collectOfficeTenantIds(o)));
+    const unassigned = actorCanManageUsers
+      ? users
+          .filter(
+            (u) =>
+              u.isActive &&
+              u.role === 'tenant' &&
+              !u.parentTenantId &&
+              !assigned.has(String(u._id)),
+          )
+          .map((u) => ({ id: String(u._id), name: u.company || u.fullName }))
+      : [];
     const registrationPending = users.filter(
       (u) =>
         u.role === 'tenant' &&
@@ -325,7 +339,13 @@ export class AdminService {
           byStatus: this.countBy(passes, 'status'),
         },
         businessCenters: properties.length,
+        profilePending: actorCanManageUsers
+          ? users.filter(
+              (u) => u.role === 'tenant' && u.profileChangeRequest?.requestedAt,
+            ).length
+          : 0,
         registrationPending,
+        unassigned,
       },
       recentActivity,
       businessCenterNames: properties.map((p) => p.name),
@@ -696,7 +716,7 @@ export class AdminService {
     };
   }
 
-  async approveRegistration(id: string, actor?: AuditActor) {
+  async approveRegistration(id: string, actor?: AuditActor, officeId?: string) {
     const user = await this.userModel.findById(id);
     if (!user) throw new NotFoundException('Пользователь не найден');
     if (user.role !== 'tenant') {
@@ -708,6 +728,33 @@ export class AdminService {
       throw new BadRequestException('Учётная запись уже активирована');
     }
 
+    if (user.parentTenantId || user.invitePending)
+      throw new BadRequestException('Это не заявка арендатора');
+
+    if (officeId !== undefined) {
+      if (
+        typeof officeId !== 'string' ||
+        !/^[a-f0-9]{24}$/i.test(officeId) ||
+        !(await this.officeModel.exists({ _id: officeId, isActive: true }))
+      )
+        throw new BadRequestException('Выберите действующее помещение');
+      const current = await this.officeModel
+        .find(officeAssignedToQuery(user._id))
+        .select('_id')
+        .lean();
+      await this.assignOfficesToTenant(
+        id,
+        Array.from(new Set([...current.map((o) => String(o._id)), officeId])),
+      );
+    }
+    if (
+      !(await this.officeModel.exists({
+        ...officeAssignedToQuery(user._id),
+        isActive: true,
+        ...(officeId ? { _id: officeId } : {}),
+      }))
+    )
+      throw new BadRequestException('Сначала назначьте помещение');
     user.isActive = true;
     user.identityStatus = deriveIdentityStatus(user);
     if (!user.passSubject)

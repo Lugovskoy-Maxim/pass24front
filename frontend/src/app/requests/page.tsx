@@ -277,32 +277,38 @@ function Requests() {
         'passes.view_own',
       ]}
     >
-      <div className="space-y-4">
+      <div className="tenant-requests space-y-4">
         <Link href="/" className="btn btn-secondary min-h-11">
           <ArrowLeft size={16} aria-hidden="true" />
           На главную
         </Link>
         <div className="flex flex-wrap justify-between items-center gap-3">
           <div>
-            <h1 className="text-2xl font-semibold">Мои обращения</h1>
+            <h1 className="page-title">
+              {creator ? (
+                <>
+                  <span className="sm:hidden">Новое обращение</span>
+                  <span className="hidden sm:inline">Мои обращения</span>
+                </>
+              ) : (
+                'Мои обращения'
+              )}
+            </h1>
             <ReviewLink kind="service" />
-            <p className="mt-1 text-xs text-[var(--muted)]">
+            <p className="hidden sm:block mt-1 text-xs text-[var(--muted)]">
               Переписка с сервисной службой по вашим офисам
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <ServiceRequestPriceList officeId={selectedOfficeId} />
-            {!creator && (
-              <button
-                className="btn btn-primary"
-                disabled={!canCreate}
-                onClick={() => setCreator(!creator)}
-              >
-                <Plus size={16} />
-                Новое обращение
-              </button>
-            )}
-          </div>
+          {!creator && (
+            <button
+              className="btn btn-primary w-full sm:w-auto"
+              disabled={!canCreate}
+              onClick={() => setCreator(true)}
+            >
+              <Plus size={16} />
+              Новое обращение
+            </button>
+          )}
         </div>
         {!selectedOfficeId && (
           <p role="status" className="text-sm text-[var(--muted)]">
@@ -317,47 +323,59 @@ function Requests() {
         )}
         {creator && canCreate && selectedOfficeId && (
           <form
-            className="card space-y-4 p-3.5 sm:p-5"
+            className="card space-y-3 sm:space-y-4 p-3.5 sm:p-5"
             onSubmit={create}
             aria-labelledby="new-request-heading"
           >
-            <h2 id="new-request-heading" className="text-lg font-semibold">
+            <h2
+              id="new-request-heading"
+              className="sr-only sm:not-sr-only sm:text-lg sm:font-semibold"
+            >
               Новое обращение
             </h2>
-            <fieldset disabled={busy} className="min-w-0">
-              <legend>Категория</legend>
-              <div className="request-form-categories mt-2">
-                {Object.entries(SERVICE_REQUEST_TOPICS).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    aria-pressed={topic === key}
-                    className="btn btn-secondary request-form-choice"
-                    onClick={() => setTopic(key as ServiceRequestTopic)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </fieldset>
-            <fieldset disabled={busy} className="min-w-0">
-              <legend>Офис</legend>
-              <div className="mt-2 grid gap-2 sm:flex sm:flex-wrap">
-                {user?.offices?.map((o) => (
-                  <button
-                    key={o.id}
-                    type="button"
-                    aria-pressed={selectedOfficeId === o.id}
-                    className="btn btn-secondary request-form-choice"
-                    onClick={() => setOfficeId(o.id)}
-                  >
-                    {[o.number, o.businessCenterName]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </button>
-                ))}
-              </div>
-            </fieldset>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <fieldset className="min-w-0" disabled={busy}>
+                <legend>Категория</legend>
+                <div className="mt-1 grid grid-cols-3 gap-1.5">
+                  {(['service', 'it', 'other'] as const).map((key) => (
+                    <button
+                      type="button"
+                      className={
+                        topic === key ? 'btn btn-primary' : 'btn btn-secondary'
+                      }
+                      style={{ paddingInline: 4, minWidth: 0, minHeight: 44 }}
+                      key={key}
+                      aria-pressed={topic === key}
+                      onClick={() => setTopic(key)}
+                    >
+                      {SERVICE_REQUEST_TOPICS[key]}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+              <label className="min-w-0">
+                Офис
+                <select
+                  className="input w-full mt-1"
+                  disabled={busy}
+                  value={selectedOfficeId}
+                  onChange={(e) => setOfficeId(e.target.value)}
+                >
+                  {user?.offices?.map((o) => (
+                    <option value={o.id} key={o.id}>
+                      {[o.number, o.businessCenterName]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <ServiceRequestPriceList
+              key={selectedOfficeId}
+              officeId={selectedOfficeId}
+              topic={topic}
+            />
             <label className="block">
               Тема
               <input

@@ -10,7 +10,7 @@ import { useState, useEffect, useCallback, FormEvent, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Mail, Phone } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
-import { getHomePath } from '@/lib/permissions';
+import { getHomePath, hasPermission, canUseReception } from '@/lib/permissions';
 import { api, getErrorMessage, User, UserRole } from '@/lib/api';
 import { useConfig } from '@/hooks/useConfig';
 import { getUiLabels } from '@/lib/ui-labels';
@@ -74,7 +74,15 @@ function LoginPageInner() {
   const nextPath = safeNextPath(searchParams.get('next'));
 
   useEffect(() => {
-    if (!authLoading && user) router.replace(nextPath || getHomePath(user));
+    if (!authLoading && user)
+      router.replace(
+        nextPath ||
+          (hasPermission(user, 'admin.panel')
+            ? '/admin'
+            : canUseReception(user)
+              ? '/control'
+              : getHomePath(user)),
+      );
   }, [user, authLoading, router, nextPath]);
 
   const [mode, setMode] = useState<PageMode>(() => {
@@ -98,8 +106,7 @@ function LoginPageInner() {
     firstName: '',
     middleName: '',
   });
-  const [company, setCompany] = useState('');
-  const [birthDate, setBirthDate] = useState('');
+
   const [phone, setPhone] = useState('');
   const [verifiedPhone, setVerifiedPhone] = useState('');
   const [resetPhone, setResetPhone] = useState('');
@@ -357,7 +364,6 @@ function LoginPageInner() {
       middleName?: string;
       birthDate?: string;
       fullName: string;
-      company: string;
     } = {
       verificationChannel: channel,
       password,
@@ -365,11 +371,8 @@ function LoginPageInner() {
       lastName: nameParts.lastName.trim(),
       firstName: nameParts.firstName.trim(),
       middleName: nameParts.middleName.trim() || undefined,
-      birthDate: birthDate
-        ? birthDate.split('.').reverse().join('-')
-        : undefined,
+
       fullName: buildFullName(nameParts),
-      company: company.trim(),
     };
 
     if (channel === 'phone') {
@@ -399,7 +402,7 @@ function LoginPageInner() {
       password,
       passwordConfirm: mode === 'register' ? passwordConfirm : undefined,
       nameParts: mode === 'register' ? nameParts : undefined,
-      company: mode === 'register' ? company : undefined,
+
       phone: mode === 'register' ? phone : undefined,
       verificationChannel: effectiveChannel,
       blockedEmailDomains: config?.blockedEmailDomains,
@@ -683,17 +686,17 @@ function LoginPageInner() {
         <ThemeToggle />
       </div>
       <div className="w-full max-w-md">
-        <div className="text-center mb-8">
+        <div className="text-center mb-4">
           <div className="flex justify-center mb-4">
             <SiteBrand
               config={config}
               size="lg"
-              showTagline
+              showTagline={mode !== 'register'}
               layout="column"
               variant={theme === 'dark' ? 'dark' : 'light'}
             />
           </div>
-          {(config?.sitePhone || config?.siteEmail) && (
+          {mode !== 'register' && (config?.sitePhone || config?.siteEmail) && (
             <div
               className="flex flex-wrap items-center justify-center gap-4 text-sm"
               style={{ color: 'var(--header-muted)' }}
@@ -758,93 +761,53 @@ function LoginPageInner() {
             {mode === 'register' && registerStep === 'form' && (
               <>
                 <PersonNameFields
+                  compact
                   value={nameParts}
                   labels={getUserNameLabels('tenant')}
                   onChange={setNameParts}
                   errors={fieldErrors}
                   onClearError={clearFieldError}
                 />
-                <FormField id="birthDate" label="Дата рождения">
-                  <FormInput
-                    id="birthDate"
-                    type="text"
-                    inputMode="numeric"
-                    placeholder="ДД.ММ.ГГГГ"
-                    pattern="[0-9]{2}\.[0-9]{2}\.[0-9]{4}"
-                    maxLength={10}
-                    value={birthDate}
-                    onChange={(e) => {
-                      const value = e.target.value;
-                      const date = /^\d{4}-\d{2}-\d{2}$/.test(value)
-                        ? value.split('-').reverse().join('.')
-                        : value;
-                      const digits = date.replace(/\D/g, '').slice(0, 8);
-                      setBirthDate(
-                        [
-                          digits.slice(0, 2),
-                          digits.slice(2, 4),
-                          digits.slice(4),
+                <p className="text-sm text-[var(--muted)]">
+                  Название и реквизиты компании можно добавить позже в профиле.
+                </p>
+                {smsRegistrationEnabled && (
+                  <div className="space-y-2">
+                    <p className="text-sm font-medium text-[var(--text)]">
+                      Подтверждение регистрации
+                    </p>
+                    <div className="channel-tabs">
+                      <button
+                        type="button"
+                        className={`channel-tabs__btn ${verificationChannel === 'email' ? 'channel-tabs__btn--active' : ''}`}
+                        onClick={() => {
+                          setVerificationChannel('email');
+                          clearFieldError('phone');
+                        }}
+                      >
+                        По email
+                      </button>
+                      <button
+                        type="button"
+                        className={[
+                          'channel-tabs__btn',
+                          verificationChannel === 'phone'
+                            ? 'channel-tabs__btn--active'
+                            : '',
+                          !smsRegistrationEnabled
+                            ? 'channel-tabs__btn--disabled'
+                            : '',
                         ]
                           .filter(Boolean)
-                          .join('.'),
-                      );
-                    }}
-                  />
-                </FormField>
-                <FormField
-                  id="company"
-                  label="Компания (арендатор)"
-                  required
-                  error={fieldErrors.company}
-                >
-                  <FormInput
-                    id="company"
-                    value={company}
-                    onChange={(e) => {
-                      setCompany(e.target.value);
-                      clearFieldError('company');
-                    }}
-                    invalid={!!fieldErrors.company}
-                    placeholder={ph.company}
-                  />
-                </FormField>
-
-                <div className="space-y-2">
-                  <p className="text-sm font-medium text-[var(--text)]">
-                    Подтверждение регистрации
-                  </p>
-                  <div className="channel-tabs">
-                    <button
-                      type="button"
-                      className={`channel-tabs__btn ${verificationChannel === 'email' ? 'channel-tabs__btn--active' : ''}`}
-                      onClick={() => {
-                        setVerificationChannel('email');
-                        clearFieldError('phone');
-                      }}
-                    >
-                      По email
-                    </button>
-                    <button
-                      type="button"
-                      className={[
-                        'channel-tabs__btn',
-                        verificationChannel === 'phone'
-                          ? 'channel-tabs__btn--active'
-                          : '',
-                        !smsRegistrationEnabled
-                          ? 'channel-tabs__btn--disabled'
-                          : '',
-                      ]
-                        .filter(Boolean)
-                        .join(' ')}
-                      onClick={handleSmsChannelClick}
-                      aria-disabled={!smsRegistrationEnabled}
-                    >
-                      По SMS
-                    </button>
+                          .join(' ')}
+                        onClick={handleSmsChannelClick}
+                        aria-disabled={!smsRegistrationEnabled}
+                      >
+                        По SMS
+                      </button>
+                    </div>
                   </div>
-                </div>
-
+                )}{' '}
                 {verificationChannel === 'email' ? (
                   <>
                     <FormField
@@ -867,24 +830,29 @@ function LoginPageInner() {
                         placeholder={ph.email}
                       />
                     </FormField>
-                    <FormField
-                      id="phone"
-                      label="Телефон"
-                      error={fieldErrors.phone}
-                    >
-                      <FormInput
+                    <details>
+                      <summary className="cursor-pointer text-sm py-2">
+                        Добавить телефон (необязательно)
+                      </summary>{' '}
+                      <FormField
                         id="phone"
-                        type="tel"
-                        value={phone}
-                        onChange={(e) => {
-                          setPhone(e.target.value);
-                          clearFieldError('phone');
-                        }}
-                        onBlur={handlePhoneBlur}
-                        invalid={!!fieldErrors.phone}
-                        placeholder={ph.phone}
-                      />
-                    </FormField>
+                        label="Телефон"
+                        error={fieldErrors.phone}
+                      >
+                        <FormInput
+                          id="phone"
+                          type="tel"
+                          value={phone}
+                          onChange={(e) => {
+                            setPhone(e.target.value);
+                            clearFieldError('phone');
+                          }}
+                          onBlur={handlePhoneBlur}
+                          invalid={!!fieldErrors.phone}
+                          placeholder={ph.phone}
+                        />
+                      </FormField>
+                    </details>
                   </>
                 ) : (
                   <>

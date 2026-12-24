@@ -83,7 +83,8 @@ export function PassScanner({ onScan }: { onScan: (number: string) => void }) {
         }}
       >
         <ScanLine size={18} />
-        Сканировать QR
+        <span className="hidden sm:inline">Сканировать QR</span>
+        <span className="sm:hidden">QR-код</span>
       </button>
       <dialog
         ref={modal}

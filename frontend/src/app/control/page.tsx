@@ -54,7 +54,9 @@ function ControlPageContent() {
   const overdueIds = new Set(overduePasses.map((pass) => pass.id));
   const receptionSections = getReceptionSections(labels);
   const searchParams = useSearchParams();
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() =>
+    new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Moscow' }),
+  );
   const [journalSearch, setJournalSearch] = useState('');
   const journalSearchRef = useRef('');
   const [passes, setPasses] = useState<Pass[]>([]);
@@ -499,7 +501,7 @@ function ControlPageContent() {
               </p>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="reception-tools flex flex-wrap items-center gap-2">
             <PassScanner onScan={setLookupQuery} />
             {canScopeByProperty && (
               <button
@@ -530,17 +532,18 @@ function ControlPageContent() {
       )}
 
       {!(selected && isMobile) && (
-        <div className="card p-3 sm:p-4 mb-5 flex flex-col sm:flex-row gap-2.5 sm:gap-3 sm:items-center">
+        <div className="card p-3 sm:p-4 mb-4 flex gap-2.5 items-center">
           <div className="relative flex-1 min-w-0">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--muted)] pointer-events-none" />
             <input
               className="input input--icon-left font-mono"
-              placeholder={labels.reception.lookupPlaceholder}
+              aria-label={labels.reception.lookupPlaceholder}
+              placeholder="ФИО, пропуск, авто"
               value={lookupQuery}
               onChange={(e) => setLookupQuery(e.target.value)}
             />
           </div>
-          <div className="flex gap-2 shrink-0">
+          <div className="flex gap-2 shrink-0 empty:hidden">
             {lookupQuery.trim() && (
               <button
                 type="button"
@@ -638,7 +641,14 @@ function ControlPageContent() {
         />
       )}
 
-      <div className="grid lg:grid-cols-[minmax(0,1fr)_minmax(300px,380px)] gap-4 lg:gap-5 items-start">
+      <div
+        className={
+          'grid grid-cols-1 gap-4 lg:gap-5 items-start ' +
+          (selected && !isMobile
+            ? 'lg:grid-cols-[minmax(0,1fr)_minmax(300px,380px)]'
+            : '')
+        }
+      >
         {!(selected && isMobile) && (
           <div className="min-w-0">
             {loading ? (

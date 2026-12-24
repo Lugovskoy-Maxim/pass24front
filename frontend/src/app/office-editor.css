@@ -450,13 +450,13 @@
   .office-editor__actions {
     bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
     padding: 0.625rem;
-    padding-right: 3.75rem;
+    padding-right: 0.625rem;
   }
   .office-editor__actions p {
     flex-basis: 100%;
   }
   .office-editor__actions .btn {
-    flex: 1;
+    flex: 1 0 auto;
     min-height: 2.75rem;
   }
   .tenant-picker__selection li button,

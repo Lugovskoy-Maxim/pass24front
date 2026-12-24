@@ -13,7 +13,7 @@ const minutes = (n: number) =>
   String(Math.floor(n / 60)).padStart(2, '0') +
   ':' +
   String(n % 60).padStart(2, '0');
-export function AdminOverview() {
+export function AdminOverview({ pending = 0 }: { pending?: number }) {
   const { user } = useAuth(),
     { counts, stale } = useWorkQueue();
   const [guests, setGuests] = useState<Pass[]>([]),
@@ -28,7 +28,8 @@ export function AdminOverview() {
   const companies =
     user?.role === 'admin' && hasPermission(user, 'admin.users');
   const bookings = counts?.upcoming || [];
-  const settings = hasPermission(user, 'admin.settings');
+  const settings =
+    user?.role === 'admin' && hasPermission(user, 'admin.settings');
   const rooms = hasPermission(user, 'bookings.manage'),
     support = hasPermission(user, 'support.manage');
   const load = useCallback(async () => {
@@ -39,6 +40,7 @@ export function AdminOverview() {
           .then(setDue)
           .catch(() => failed.push('сроки доступа')),
       support &&
+        settings &&
         operations
           .supportIntegration()
           .then((c) => {
@@ -95,6 +97,108 @@ export function AdminOverview() {
           В ближайшие 15 минут начнётся бронирование.
         </p>
       )}
+      {(stale || !!errors.length) && (
+        <button className="text-sm underline" onClick={load}>
+          Не все данные обновлены {errors.join(', ')} · Повторить
+        </button>
+      )}
+      <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3 empty:hidden">
+        {support && (!!counts?.support || !!overdueCount) && (
+          <div className="card p-4 space-y-2">
+            <Link
+              className="font-semibold hover:underline"
+              href="/admin/service-requests?needs_action=1"
+            >
+              Ждут ответа · {counts?.support ?? '—'}
+            </Link>
+            <Link
+              className="block text-sm underline"
+              href="/admin/service-requests?needs_action=overdue"
+            >
+              Более суток без ответа · {overdueCount}
+            </Link>
+            {overdue.slice(0, 3).map((t) => (
+              <Link
+                className="block text-sm underline truncate"
+                key={t.id}
+                href={'/admin/service-requests?id=' + t.id}
+              >
+                №{t.id} · {t.subject} · {t.crm?.assignee?.name || 'Не назначен'}
+              </Link>
+            ))}
+          </div>
+        )}
+        {rooms &&
+          (!!counts?.bookings || !!bookings.length || !!counts?.occupied) && (
+            <div className="card p-4 space-y-2">
+              <Link
+                className="font-semibold hover:underline"
+                href="/admin/booking-requests?tab=pending"
+              >
+                Брони требуют действий · {counts?.bookings ?? '—'}
+              </Link>
+              <p className="text-sm text-[var(--muted)]">
+                Активных броней · {counts?.occupied ?? '—'}. Сегодня, МСК ·{' '}
+                {bookings.length
+                  ? 'ближайшие интервалы'
+                  : 'нет предстоящих броней'}
+              </p>
+              {bookings.slice(0, 3).map((b) => (
+                <Link
+                  key={b.id + '-' + b.start}
+                  className="block text-sm truncate underline"
+                  href={'/admin/booking-requests?id=' + b.id}
+                >
+                  {minutes(b.start)}–{minutes(b.end)} · {b.title}
+                </Link>
+              ))}
+            </div>
+          )}
+        {!!guests.length && (
+          <div className="card p-4 space-y-2">
+            <h2 className="font-semibold">
+              Гости с превышением времени · {guests.length}
+            </h2>
+            {guests.slice(0, 4).map((g) => (
+              <Link
+                key={g.id}
+                className="block text-sm truncate underline"
+                href={'/passes?id=' + g.id}
+              >
+                {g.visitorName} · {g.office}
+              </Link>
+            ))}
+          </div>
+        )}
+      </div>
+      {!!due.length && (
+        <details className="card p-3 text-sm">
+          <summary className="cursor-pointer font-semibold">
+            Проверить доступ сотрудников · {due.length}
+          </summary>
+          {due.map((row) => (
+            <Link
+              className="block underline p-2"
+              key={row.id}
+              href={'/admin/users?user=' + row.ownerId}
+            >
+              {row.date} · {row.name}
+            </Link>
+          ))}
+        </details>
+      )}
+      {!pending &&
+        counts &&
+        !stale &&
+        !errors.length &&
+        !guests.length &&
+        !due.length &&
+        !counts.bookings &&
+        !counts.support &&
+        !overdueCount && (
+          <p className="text-sm font-medium">Нет задач, требующих внимания</p>
+        )}
+      <h2 className="font-semibold pt-2">Быстрые действия</h2>
       <div className="flex flex-wrap gap-2">
         {canOrderPasses(user) && (
           <Link className="btn btn-primary" href="/passes/new">
@@ -120,127 +224,40 @@ export function AdminOverview() {
           </Link>
         )}
       </div>
-      {(mysql || crm || counts?.mstyle) && (
-        <div className="flex flex-wrap gap-3 text-sm">
-          {counts?.mstyle && (
-            <Link href="/admin/integration" className="underline">
-              API Mstyle ·{' '}
-              {!counts.mstyle.enabled
-                ? 'Отключён'
-                : counts.mstyle.initializing
-                  ? 'Запуск'
-                  : counts.mstyle.ready
-                    ? 'Готов'
-                    : 'Не готов'}
-            </Link>
-          )}
-          {mysql && (
-            <Link className="underline" href="/admin/mysql">
-              MySQL · {mysql}
-            </Link>
-          )}
-          {crm && (
-            <Link className="underline" href="/admin/service-requests">
-              CRM ·{' '}
-              {!crm.enabled
-                ? 'Отключена'
-                : crm.ready
-                  ? 'Готова'
-                  : 'Требует проверки'}
-            </Link>
-          )}
-        </div>
-      )}
-      {(stale || !!errors.length) && (
-        <button className="text-sm underline" onClick={load}>
-          Не все данные обновлены {errors.join(', ')} · Повторить
-        </button>
-      )}
-      <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
-        {support && (
-          <div className="card p-4 space-y-2">
-            <Link
-              className="font-semibold hover:underline"
-              href="/admin/service-requests?needs_action=1"
-            >
-              Ждут ответа · {counts?.support ?? '—'}
-            </Link>
-            <Link
-              className="block text-sm underline"
-              href="/admin/service-requests?needs_action=overdue"
-            >
-              Более суток без ответа · {overdueCount}
-            </Link>
-            {overdue.slice(0, 3).map((t) => (
-              <Link
-                className="block text-sm underline truncate"
-                key={t.id}
-                href={'/admin/service-requests?id=' + t.id}
-              >
-                №{t.id} · {t.subject} · {t.crm?.assignee?.name || 'Не назначен'}
-              </Link>
-            ))}
-          </div>
-        )}
-        {rooms && (
-          <div className="card p-4 space-y-2">
-            <Link
-              className="font-semibold hover:underline"
-              href="/admin/booking-requests?tab=pending"
-            >
-              Брони требуют действий · {counts?.bookings ?? '—'}
-            </Link>
-            <p className="text-sm text-[var(--muted)]">
-              Активных броней · {counts?.occupied ?? '—'}. Сегодня, МСК ·{' '}
-              {bookings.length
-                ? 'ближайшие интервалы'
-                : 'нет предстоящих броней'}
-            </p>
-            {bookings.slice(0, 3).map((b) => (
-              <Link
-                key={b.id + '-' + b.start}
-                className="block text-sm truncate underline"
-                href={'/admin/booking-requests?id=' + b.id}
-              >
-                {minutes(b.start)}–{minutes(b.end)} · {b.title}
-              </Link>
-            ))}
-          </div>
-        )}
-        <div className="card p-4 space-y-2">
-          <h2 className="font-semibold">
-            Гости с превышением времени · {guests.length}
-          </h2>
-          {guests.slice(0, 4).map((g) => (
-            <Link
-              key={g.id}
-              className="block text-sm truncate underline"
-              href={'/passes?id=' + g.id}
-            >
-              {g.visitorName} · {g.office}
-            </Link>
-          ))}
-          {!guests.length && (
-            <p className="text-sm text-[var(--muted)]">
-              Нет просроченных визитов
-            </p>
-          )}
-        </div>
-      </div>
-      {!!due.length && (
-        <details className="card p-3 text-sm">
-          <summary className="cursor-pointer font-semibold">
-            Проверить доступ сотрудников · {due.length}
+      {settings && (mysql || crm || counts?.mstyle) && (
+        <details>
+          <summary className="cursor-pointer text-sm">
+            Состояние интеграций
           </summary>
-          {due.map((row) => (
-            <Link
-              className="block underline p-2"
-              key={row.id}
-              href={'/admin/users?user=' + row.ownerId}
-            >
-              {row.date} · {row.name}
-            </Link>
-          ))}
+          <div className="flex flex-wrap gap-3 text-sm">
+            {counts?.mstyle && (
+              <Link href="/admin/integration" className="underline">
+                API Mstyle ·{' '}
+                {!counts.mstyle.enabled
+                  ? 'Отключён'
+                  : counts.mstyle.initializing
+                    ? 'Запуск'
+                    : counts.mstyle.ready
+                      ? 'Готов'
+                      : 'Не готов'}
+              </Link>
+            )}
+            {mysql && (
+              <Link className="underline" href="/admin/mysql">
+                MySQL · {mysql}
+              </Link>
+            )}
+            {crm && (
+              <Link className="underline" href="/admin/service-requests">
+                CRM ·{' '}
+                {!crm.enabled
+                  ? 'Отключена'
+                  : crm.ready
+                    ? 'Готова'
+                    : 'Требует проверки'}
+              </Link>
+            )}
+          </div>
         </details>
       )}
       <ReminderSettings />
