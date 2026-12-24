@@ -327,6 +327,29 @@ export class Bitrix24Service implements OnModuleInit, OnModuleDestroy {
       next: result.next ?? null,
     };
   }
+  async companySuggestions(names: string[]) {
+    const normalize = (value: string) =>
+      value
+        .toLocaleLowerCase('ru')
+        .replace(/^(?:ооо|ип|llc|ooo)(?:\s|[«"“])+/iu, '')
+        .replace(/[^\p{L}\p{N}]+/gu, ' ')
+        .trim()
+        .replace(/\s+/g, ' ');
+    const found = new Map<
+      number,
+      { id: number; name: string; matchedBy: string }
+    >();
+    for (const name of names.slice(0, 10)) {
+      const term = normalize(name);
+      if (term.length < 3) continue;
+      const result = await this.companies(term);
+      for (const company of result.items) {
+        if (normalize(company.name) === term)
+          found.set(company.id, { ...company, matchedBy: name });
+      }
+    }
+    return { items: [...found.values()] };
+  }
   async tenantCompany(profileId: string) {
     const state = await this.store
       .collection('bitrix_state')

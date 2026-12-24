@@ -187,6 +187,29 @@ export class AdminController {
       throw new BadRequestException('Некорректная страница.');
     return this.bitrix.companies(search, offset);
   }
+  @Get('users/:id/bitrix-company/suggestions')
+  @RequireAllPermissions('admin.users')
+  @UseFilters(OperationsExceptionFilter)
+  async tenantCompanySuggestions(@Param('id') id: string) {
+    await this.adminService.tenantProfileId(id);
+    const offices = await this.adminService.getTenantOffices(id);
+    const { profile } = await this.adminService.getUserMstyleProfile(id);
+    const data = profile.privateData as Record<string, unknown>;
+    const names = [
+      ...new Set(
+        [
+          ...offices.map((office) => office.company),
+          (data.company as { fullName?: string } | undefined)?.fullName,
+          data.companyName,
+          data.companyShortName,
+        ].filter(
+          (value): value is string =>
+            typeof value === 'string' && !!value.trim(),
+        ),
+      ),
+    ];
+    return this.bitrix.companySuggestions(names);
+  }
   @Get('users/:id/bitrix-company')
   @RequireAllPermissions('admin.users')
   @UseFilters(OperationsExceptionFilter)
