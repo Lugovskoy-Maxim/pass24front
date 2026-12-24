@@ -8,6 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import { isEmail } from 'class-validator';
 import { randomBytes } from 'node:crypto';
 import { MailService } from '../../mail/mail.service';
+import { parseMoscow } from '../../operations/operations.rules';
 import { OperationsStore } from '../../operations/operations.store';
 import { SmsService } from '../../sms/sms.service';
 import { Bitrix24Client, Bitrix24Error } from './bitrix24.client';
@@ -155,7 +156,7 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
                 .collection('tickets')
                 .findOne(
                   { id: Number(passTicketId), 'bitrix.deal_id': dealId },
-                  { projection: { requester_name: 1 } },
+                  { projection: { requester_name: 1, created_at: 1 } },
                 )
             : null;
           // A ticket can be rated locally before Bitrix assigns its deal.
@@ -235,7 +236,11 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
             {
               $set: {
                 title: deal.TITLE,
-                createdAt,
+                createdAt:
+                  passTicket?.created_at &&
+                  Number.isFinite(parseMoscow(passTicket.created_at))
+                    ? new Date(parseMoscow(passTicket.created_at))
+                    : createdAt,
                 closedAt,
                 stageId: deal.STAGE_ID,
                 stageName: stages.get(deal.STAGE_ID) ?? deal.STAGE_ID,

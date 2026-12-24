@@ -10,11 +10,10 @@ import {
   Sparkles,
   List,
   ScrollText,
-  Clock,
-  AlertCircle,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { hasPermission } from '@/lib/permissions';
+import { AttentionPanel } from '@/components/AttentionPanel';
 import { AdminOverview } from '@/components/AdminOverview';
 import { AdminLayout } from '@/components/AdminLayout';
 import { useToast } from '@/components/Toast';
@@ -132,62 +131,13 @@ export default function AdminDashboardPage() {
         </>
       }
     >
-      <h2 className="text-lg font-semibold mb-3">Требует внимания</h2>
-      {hasPermission(user, 'admin.users') &&
-        (stats.registrationPending ?? 0) > 0 && (
-          <Link
-            href="/admin/users?category=tenants&highlight=registration"
-            className="card p-4 mb-6 flex flex-col sm:flex-row sm:items-center gap-3 border-2 border-[var(--status-pending-border)] bg-[var(--status-pending-soft)] hover:brightness-[0.98] transition"
-          >
-            <div className="flex items-center gap-3 min-w-0 flex-1">
-              <AlertCircle className="w-8 h-8 text-[var(--status-pending)] shrink-0" />
-              <div className="min-w-0">
-                <div className="font-semibold text-[var(--text)]">
-                  Новые заявки на регистрацию: {stats.registrationPending}
-                </div>
-                <p className="text-sm text-[var(--muted)] mt-0.5">
-                  Проверьте контакты и выберите помещение для каждого арендатора
-                </p>
-              </div>
-            </div>
-            <span className="btn btn-primary text-sm shrink-0 self-start sm:self-center">
-              <Clock className="w-4 h-4" />
-              Открыть заявки
-            </span>
-          </Link>
-        )}
-
-      {!!stats.unassigned?.length && (
-        <details className="card p-4 mb-3">
-          <summary className="cursor-pointer font-semibold">
-            Нет помещения · {stats.unassigned.length}
-          </summary>
-          <p className="text-sm text-[var(--muted)]">
-            Эти арендаторы не могут оформить пропуск. Выберите арендатора и
-            назначьте помещение.
-          </p>
-          {stats.unassigned.map((u) => (
-            <Link
-              className="block py-3 underline"
-              key={u.id}
-              href={'/admin/users?user=' + u.id}
-            >
-              {u.name} →
-            </Link>
-          ))}
-        </details>
-      )}
-      {!!stats.profilePending && hasPermission(user, 'admin.users') && (
-        <Link
-          className="card block mb-3 p-4"
-          href="/admin/users?highlight=profile"
-        >
-          <strong>Изменения профиля · {stats.profilePending}</strong>
-          <p className="text-sm text-[var(--muted)]">
-            Проверить обновлённые данные арендаторов →
-          </p>
-        </Link>
-      )}
+      <AttentionPanel
+        unassigned={stats.unassigned || []}
+        registrationPending={stats.registrationPending || 0}
+        profilePending={stats.profilePending || 0}
+        canManage={hasPermission(user, 'admin.users')}
+        onChanged={() => void load({ silent: true })}
+      />
       <AdminOverview
         pending={
           (stats.profilePending || 0) +

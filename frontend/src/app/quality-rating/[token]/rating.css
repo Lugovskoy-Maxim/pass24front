@@ -241,3 +241,8 @@
     transition: none;
   }
 }
+
+.rating-inline {
+  width: min(100% - 1.5rem, 34rem);
+  margin: 1rem auto;
+}

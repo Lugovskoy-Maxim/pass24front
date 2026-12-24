@@ -1019,3 +1019,87 @@ button.booking-number:hover {
 .booking-calendar-slot:disabled {
   opacity: 0.64;
 }
+
+/* Compact booking workspace */
+.operations-page--bookings .operations-controls {
+  margin-bottom: 10px;
+  border-radius: 9px;
+}
+.operations-page--bookings .operations-controls__top {
+  padding: 5px 9px;
+  gap: 6px;
+}
+.operations-page--bookings .operations-queue {
+  padding: 5px 8px;
+}
+.operations-page--bookings .operations-filters {
+  padding: 7px 9px;
+  gap: 7px;
+}
+.operations-page--bookings .operations-filter {
+  gap: 3px;
+}
+.operations-page--bookings .operations-filter .input {
+  min-height: 32px;
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+.booking-calendar-panel {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 9px;
+  padding: 9px;
+  margin-bottom: 10px;
+  display: grid;
+  gap: 7px;
+}
+.booking-calendar-panel .booking-calendar-toolbar {
+  gap: 5px;
+}
+.booking-calendar-panel .booking-calendar-toolbar .btn {
+  min-height: 30px;
+  padding: 3px 8px;
+  font-size: 12px;
+}
+.booking-calendar-panel .booking-week .btn {
+  min-height: 32px;
+  flex-direction: row;
+  gap: 4px;
+  padding: 3px;
+}
+.booking-calendar-panel .booking-calendar-grid {
+  grid-template-columns: repeat(auto-fill, minmax(94px, 1fr));
+  gap: 4px;
+}
+.booking-calendar-panel .booking-calendar-slot {
+  min-height: 32px;
+  padding: 4px 6px;
+  gap: 1px;
+  border-radius: 5px;
+  font-size: 11px;
+}
+.booking-calendar-panel .booking-calendar-slot span {
+  font-size: 10px;
+}
+.booking-calendar-panel .booking-calendar-slot[data-state='free'] span {
+  display: none;
+}
+.booking-calendar-hint {
+  font-size: 11px;
+  color: var(--muted);
+  margin: 0;
+}
+@media (max-width: 639px) {
+  .booking-calendar-panel .booking-week .btn {
+    min-height: 44px;
+    flex-direction: column;
+    gap: 0;
+  }
+  .booking-calendar-panel .booking-calendar-slot,
+  .booking-calendar-panel .booking-calendar-toolbar .btn {
+    min-height: 44px;
+  }
+  .operations-page--bookings .operations-filter .input {
+    min-height: 44px;
+  }
+}

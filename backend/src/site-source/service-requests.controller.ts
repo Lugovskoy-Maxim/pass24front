@@ -14,7 +14,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
-import { randomUUID } from 'crypto';
+import { randomBytes, randomUUID } from 'crypto';
 import type { Response } from 'express';
 import { AuthService } from '../auth/auth.service';
 import { OperationsIdentity } from '../operations/operations.identity';
@@ -25,6 +25,7 @@ import {
   integer,
   OperationsActor,
   requirePermission,
+  parseMoscow,
 } from '../operations/operations.rules';
 import {
   CreateServiceRequestDto,
@@ -157,17 +158,15 @@ export class ServiceRequestsController {
   @Get(':id')
   @Header('Cache-Control', 'no-store')
   async get(@Param('id') id: string, @Req() req: any) {
-    const result = await this.support.detail(
-      await this.actor(req.user),
-      integer(id, 'id', 1),
-    );
+    const actor = await this.actor(req.user);
+    const result = await this.support.detail(actor, integer(id, 'id', 1));
     const linked = await this.support.store
       .collection('tickets')
       .findOne(
         { id: Number(result.ticket.id) },
         { projection: { 'bitrix.deal_id': 1 } },
       );
-    const quality = linked
+    let quality = linked
       ? await this.support.store.collection('quality_tickets').findOne(
           {
             passTicketId: String(result.ticket.id),
@@ -183,12 +182,84 @@ export class ServiceRequestsController {
           { projection: { requests: 1, portalRated: 1 } },
         )
       : null;
+    if (
+      actor.kind === 'resident' &&
+      result.ticket.status === 'completed' &&
+      linked
+    ) {
+      const tickets = this.support.store.collection('quality_tickets');
+      const qualityId =
+        quality?._id ??
+        (linked.bitrix?.deal_id
+          ? String(linked.bitrix.deal_id)
+          : 'service:' + id);
+      await tickets.updateOne(
+        { _id: qualityId },
+        {
+          $setOnInsert: {
+            title: result.ticket.subject,
+            createdAt: new Date(parseMoscow(result.ticket.created_at)),
+            passTicketId: id,
+            portalKind: 'service',
+            stageName: 'Можно закрывать',
+            requests: [],
+          },
+        },
+        { upsert: true },
+      );
+      quality = await tickets.findOne({ _id: qualityId });
+      if (
+        quality &&
+        !quality.portalRated &&
+        !quality.requests?.some((r) => r.answer)
+      ) {
+        const latest = quality.requests?.at(-1);
+        if (latest) {
+          await tickets.updateOne(
+            {
+              _id: qualityId,
+              requests: { $elemMatch: { token: latest.token } },
+            },
+            {
+              $set: {
+                'requests.$.chat': true,
+                'requests.$.chatAt': latest.chatAt || new Date(),
+              },
+            },
+          );
+        } else {
+          const now = new Date();
+          await tickets.updateOne(
+            {
+              _id: qualityId,
+              portalRated: { $ne: true },
+              'requests.0': { $exists: false },
+            },
+            {
+              $set: {
+                requests: [
+                  {
+                    token: randomBytes(16).toString('base64url'),
+                    createdAt: now,
+                    chat: true,
+                    chatAt: now,
+                  },
+                ],
+              },
+            },
+          );
+        }
+        quality = await tickets.findOne({ _id: qualityId });
+      }
+    }
     return {
       stub: false,
       ticket: this.ticket(result.ticket),
       ratingRequests: (quality?.requests ?? [])
         .filter((request) =>
-          quality?.portalRated ? !!request.answer : request.chat === true,
+          quality?.portalRated
+            ? !!request.answer
+            : request.chat === true || !!request.answer,
         )
         .map(({ token, createdAt, chatAt, answer }) => ({
           token: quality?.portalRated ? 'portal-' + id : token,

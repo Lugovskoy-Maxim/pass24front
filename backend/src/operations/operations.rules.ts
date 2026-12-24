@@ -47,7 +47,7 @@ export function supportTopicFilter(value: string): string[] {
 export const SUPPORT_STATUSES: Record<string, string> = {
   new: 'Новый',
   in_progress: 'В работе',
-  completed: 'Завершён',
+  completed: 'Закрыта',
   cancelled: 'Отменён',
 };
 export const BOOKING_STATUSES: Record<string, string> = {

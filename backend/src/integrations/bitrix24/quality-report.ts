@@ -46,20 +46,16 @@ export function buildWeeklyQualityReport(
     if (filters.officeId && filters.officeId !== ticket.officeId) continue;
     if (filters.importantOnly && !ticket.important) continue;
 
-    const createdThisWeek = inWeek(ticket.createdAt);
-    const requests = ticket.requests.filter((request) =>
-      inWeek(request.createdAt),
-    );
-    const answers = ticket.requests.flatMap(({ answer }) =>
-      answer && inWeek(answer.receivedAt) ? [answer] : [],
-    );
+    if (!inWeek(ticket.createdAt)) continue;
     if (ticket.excluded) {
-      if (createdThisWeek || requests.length || answers.length) excluded++;
+      excluded++;
       continue;
     }
-
-    if (createdThisWeek) created++;
-    requested += requests.length;
+    created++;
+    requested += ticket.requests.length;
+    const answers = ticket.requests.flatMap(({ answer }) =>
+      answer ? [answer] : [],
+    );
     answered += answers.length;
     const latest = answers.reduce<QualityRequest['answer']>(
       (previous, answer) =>

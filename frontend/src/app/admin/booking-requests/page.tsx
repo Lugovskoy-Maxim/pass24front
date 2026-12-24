@@ -453,6 +453,7 @@ export default function BookingRequestsPage() {
     }));
   return (
     <AdminLayout
+      compactHeader={showList}
       title={
         editor === 'new'
           ? 'Новая заявка'
@@ -499,7 +500,7 @@ export default function BookingRequestsPage() {
       }
     >
       {showList && (
-        <div className="operations-page">
+        <div className="operations-page operations-page--bookings">
           {counts && !writable && (
             <p className="operations-notice" role="status">
               {counts.mode === 'paused'
@@ -697,7 +698,7 @@ export default function BookingRequestsPage() {
           {error && <PageError message={error} onRetry={load} />}
           {view === 'calendar' && (
             <section
-              className="card p-4 mb-5 space-y-3"
+              className="booking-calendar-panel"
               aria-label="Занятость помещения"
               aria-busy={calendarLoading}
             >
@@ -791,7 +792,7 @@ export default function BookingRequestsPage() {
                 </p>
               ) : (
                 <>
-                  <p className="text-sm text-[var(--muted)] mb-3">
+                  <p className="booking-calendar-hint">
                     {writable
                       ? 'Свободное время открывает новую заявку, занятое — карточку брони.'
                       : 'Выберите занятый интервал, чтобы открыть карточку брони.'}{' '}
@@ -812,6 +813,8 @@ export default function BookingRequestsPage() {
                           type="button"
                           className="booking-calendar-slot"
                           data-state={slot.state}
+                          title={`${start}–${clock(slot.end_minute)} · ${calendarLabels[slot.state] || slot.state}`}
+                          aria-label={`${start}–${clock(slot.end_minute)} · ${calendarLabels[slot.state] || slot.state}`}
                           disabled={!slot.booking_id && !canCreate}
                           onClick={() => {
                             if (slot.booking_id) {
