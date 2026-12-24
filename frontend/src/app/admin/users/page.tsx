@@ -1,4 +1,5 @@
 'use client';
+import { AdminInviteTenantEmployee } from '@/components/AdminInviteTenantEmployee';
 import { useRegisterFilters } from '@/hooks/useRegisterFilters';
 import { useListPosition } from '@/hooks/useListPosition';
 import { CompanyDossier } from '@/components/CompanyDossier';
@@ -1449,6 +1450,11 @@ function AdminUsersPageContent() {
                     ))}
                   </details>
                 )}
+                <AdminInviteTenantEmployee
+                  key={currentEditUser.id}
+                  tenantId={currentEditUser.id}
+                  onInvited={() => void load({ silent: true })}
+                />
                 <h3 className="font-semibold">Доступ арендатора</h3>
                 {currentEditUser.isBlocked && (
                   <p>Учётная запись заблокирована.</p>

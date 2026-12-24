@@ -1,3 +1,5 @@
+import { AuthService } from '../auth/auth.service';
+import { CreateTenantEmployeeDto } from '../auth/dto/create-tenant-employee.dto';
 /**
  * Админ API: /api/admin/*
  * Guard: JWT + PermissionsGuard; класс требует admin.panel,
@@ -70,6 +72,7 @@ import { MstyleManualTestingService } from '../integrations/mstyle-v2/mstyle-v2.
 export class AdminController {
   constructor(
     private readonly adminService: AdminService,
+    private readonly authService: AuthService,
     private readonly accessConfigService: AccessConfigService,
     private readonly auditService: AuditService,
     private readonly siteSettingsService: SiteSettingsService,
@@ -186,6 +189,19 @@ export class AdminController {
     if (!Number.isSafeInteger(offset) || offset < 0)
       throw new BadRequestException('Некорректная страница.');
     return this.bitrix.companies(search, offset);
+  }
+  @Post('users/:id/tenant-employees')
+  @RequireAllPermissions('admin.users')
+  addTenantEmployee(
+    @Param('id') id: string,
+    @Body() dto: CreateTenantEmployeeDto,
+    @Req() req: any,
+  ) {
+    return this.authService.addTenantEmployee(id, dto, {
+      userId: req.user.userId,
+      email: req.user.email,
+      role: req.user.role,
+    });
   }
   @Get('bitrix/companies/:id/requests')
   @RequireAllPermissions('admin.users')
