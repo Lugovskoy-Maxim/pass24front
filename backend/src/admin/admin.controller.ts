@@ -187,18 +187,45 @@ export class AdminController {
       throw new BadRequestException('Некорректная страница.');
     return this.bitrix.companies(search, offset);
   }
+  @Get('bitrix/companies/:id/requests')
+  @RequireAllPermissions('admin.users')
+  @UseFilters(OperationsExceptionFilter)
+  async companyRequests(
+    @Param('id') id: string,
+    @Query('start') start?: string,
+  ) {
+    const companyId = Number(id);
+    const offset = Number(start || 0);
+    if (
+      !Number.isSafeInteger(companyId) ||
+      companyId < 1 ||
+      !Number.isSafeInteger(offset) ||
+      offset < 0
+    )
+      throw new BadRequestException('Некорректный запрос.');
+    const data = await this.bitrix.companyRequests(companyId, offset);
+    const matches = await this.adminService.compareCompanyNames(
+      data.company.name,
+      data.items.map((item) => item.title),
+    );
+    return { ...data, matches };
+  }
   @Get('users/:id/bitrix-company/suggestions')
   @RequireAllPermissions('admin.users')
   @UseFilters(OperationsExceptionFilter)
   async tenantCompanySuggestions(@Param('id') id: string) {
     await this.adminService.tenantProfileId(id);
+    const companyNames = await this.adminService.tenantCompanyNames(id);
     const offices = await this.adminService.getTenantOffices(id);
     const { profile } = await this.adminService.getUserMstyleProfile(id);
     const data = profile.privateData as Record<string, unknown>;
     const names = [
       ...new Set(
         [
-          ...offices.map((office) => office.company),
+          ...companyNames,
+          ...(companyNames.length
+            ? []
+            : offices.map((office) => office.company)),
           (data.company as { fullName?: string } | undefined)?.fullName,
           data.companyName,
           data.companyShortName,

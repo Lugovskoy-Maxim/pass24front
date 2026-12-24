@@ -327,6 +327,28 @@ export class Bitrix24Service implements OnModuleInit, OnModuleDestroy {
       next: result.next ?? null,
     };
   }
+  async companyRequests(id: number, start: number) {
+    const { result: company } = await this.client.call<any>('crm.company.get', {
+      id,
+    });
+    const response = await this.client.call<any[]>('crm.deal.list', {
+      filter: { COMPANY_ID: id },
+      select: ['ID', 'TITLE', 'STAGE_ID', 'DATE_CREATE', 'CATEGORY_ID'],
+      order: { ID: 'DESC' },
+      start,
+    });
+    return {
+      company: { id, name: String(company?.TITLE || '') },
+      items: response.result.map((deal) => ({
+        id: Number(deal.ID),
+        title: String(deal.TITLE || ''),
+        stage: String(deal.STAGE_ID || ''),
+        date: String(deal.DATE_CREATE || ''),
+        category: String(deal.CATEGORY_ID || ''),
+      })),
+      next: response.next ?? null,
+    };
+  }
   async companySuggestions(names: string[]) {
     const normalize = (value: string) =>
       value

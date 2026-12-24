@@ -110,6 +110,13 @@ const NAV = [
     permission: 'admin.users',
   },
   {
+    href: '/admin/companies',
+    section: 'Управление',
+    label: 'Сверка компаний',
+    icon: Tags,
+    permission: 'admin.users',
+  },
+  {
     href: '/admin/offices',
     section: 'Управление',
     label: 'Здание и помещения',
