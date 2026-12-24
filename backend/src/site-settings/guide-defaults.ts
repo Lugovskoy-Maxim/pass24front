@@ -1,3 +1,4 @@
+import { TENANT_GUIDES } from './tenant-help-updates';
 /**
  * Дефолты инструкций (вкладка «Инструкции» в Help FAQ).
  * steps — нумерованный список; paragraphs — обычный текст.
@@ -85,6 +86,7 @@ export const DEFAULT_GUIDE_SECTIONS: GuideSection[] = [
       'Изменение ФИО, телефона и компании у арендатора может требовать одобрения администратора.',
     ],
   },
+  ...TENANT_GUIDES,
 ];
 
 const MAX_GUIDE_SECTIONS = 40;

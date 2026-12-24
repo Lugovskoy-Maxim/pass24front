@@ -1,3 +1,4 @@
+import { TENANT_FAQ, TENANT_GUIDES } from './tenant-help-updates';
 /**
  * Дефолты FAQ/инструкций на фронте (fallback, если /config ещё пуст).
  * Актуальный контент после админки: config.faqItems / config.helpGuideSections
@@ -78,6 +79,7 @@ export const HELP_GUIDE_SECTIONS: HelpGuideSection[] = [
       'Изменение ФИО, телефона и компании у арендатора может требовать одобрения администратора.',
     ],
   },
+  ...TENANT_GUIDES,
 ];
 
 /** Дефолтные частые вопросы (если в настройках ещё нет своих) */
@@ -130,6 +132,7 @@ export const HELP_FAQ_ITEMS: HelpFaqItem[] = [
     answer:
       'Шаблоны сохраняют частых посетителей (ФИО, тип, офис), чтобы быстрее оформлять повторные заявки без повторного ввода данных.',
   },
+  ...TENANT_FAQ,
 ];
 
 /** Публичный список FAQ: из настроек сайта или дефолт */

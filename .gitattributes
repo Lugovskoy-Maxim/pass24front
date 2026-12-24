@@ -3,3 +3,7 @@
 # Windows command scripts require CRLF when executed by cmd.exe.
 *.bat text eol=crlf
 *.cmd text eol=crlf
+
+# Preserve document files byte for byte.
+*.pdf binary
+*.docx binary
