@@ -153,6 +153,8 @@ interface PassDetailPanelProps {
   pass: Pass;
   labels?: UiLabels;
   showCreator?: boolean;
+  /** В журнале имя гостя и офис уже видны в строке над карточкой. */
+  embedded?: boolean;
   actions?: React.ReactNode;
   children?: React.ReactNode;
   onPassUpdated?: (pass: Pass) => void;
@@ -162,6 +164,7 @@ export function PassDetailPanel({
   pass,
   labels: labelsProp,
   showCreator,
+  embedded = false,
   actions,
   children,
   onPassUpdated,
@@ -286,10 +289,12 @@ export function PassDetailPanel({
       className={`${getPassCardShellClass({ overdue: stillInside })} pass-detail min-w-0 max-w-full overflow-visible`}
     >
       <div className="flex items-stretch min-w-0 w-full">
-        <div
-          className={getPassStatusStripeClass(pass.status, stillInside)}
-          aria-hidden
-        />
+        {!embedded && (
+          <div
+            className={getPassStatusStripeClass(pass.status, stillInside)}
+            aria-hidden
+          />
+        )}
 
         <div className="pass-card__body min-w-0">
           {overdueKind && (
@@ -303,19 +308,23 @@ export function PassDetailPanel({
           {/* Header */}
           <div className="px-4 pt-4 pb-3 bg-gradient-surface border-b border-[var(--border)]">
             <div className="flex items-start gap-3 min-w-0">
-              <div
-                className={`shrink-0 ${getPassIconTileClass(pass.status, stillInside)} w-11 h-11`}
-              >
-                <User className="w-5 h-5" />
-              </div>
+              {!embedded && (
+                <div
+                  className={`shrink-0 ${getPassIconTileClass(pass.status, stillInside)} w-11 h-11`}
+                >
+                  <User className="w-5 h-5" />
+                </div>
+              )}
 
               <div className="flex-1 min-w-0">
-                <h3
-                  className="pass-card__title text-lg leading-snug"
-                  title={pass.visitorName}
-                >
-                  {pass.visitorName}
-                </h3>
+                {!embedded && (
+                  <h3
+                    className="pass-card__title text-lg leading-snug"
+                    title={pass.visitorName}
+                  >
+                    {pass.visitorName}
+                  </h3>
+                )}
 
                 <div className="pass-card__badges mt-1.5">
                   <StatusBadge
@@ -367,17 +376,19 @@ export function PassDetailPanel({
               </div>
 
               {/* Office highlight */}
-              <PassOfficeHighlight
-                office={pass.office}
-                floor={pass.floor}
-                businessCenterName={pass.businessCenterName}
-                label={labels.card.office}
-                floorSuffix={labels.card.floorSuffix}
-                size="md"
-                align="center"
-                className="pass-detail__office shrink-0 pl-3"
-                title={officeLabel}
-              />
+              {!embedded && (
+                <PassOfficeHighlight
+                  office={pass.office}
+                  floor={pass.floor}
+                  businessCenterName={pass.businessCenterName}
+                  label={labels.card.office}
+                  floorSuffix={labels.card.floorSuffix}
+                  size="md"
+                  align="center"
+                  className="pass-detail__office shrink-0 pl-3"
+                  title={officeLabel}
+                />
+              )}
             </div>
 
             {/* Quick links */}

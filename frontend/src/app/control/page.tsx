@@ -1,44 +1,74 @@
 'use client';
 import { PassScanner } from '@/components/PassScanner';
 import { PassDateFilter } from '@/components/PassDateFilter';
-import { getMoscowDate } from '@/lib/local-date';
-import NumberFlow from '@number-flow/react';
-
+import {
+  addDays,
+  formatVisitDateLabel,
+  formatVisitTimeWindow,
+  getMoscowDate,
+} from '@/lib/local-date';
+import styles from './control.module.css';
 import { Suspense, useEffect, useState, useCallback, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
-  ArrowLeft,
-  BarChart3,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  RefreshCw,
+  Car,
+  CircleX,
   Building2,
   LogIn,
   LogOut,
   Users,
-  CheckCircle,
-  Clock,
   AlertCircle,
   Search,
   X,
 } from 'lucide-react';
 import { ProtectedLayout } from '@/components/ProtectedLayout';
-import { PassListCard } from '@/components/PassListCard';
 import { PassDetailPanel } from '@/components/PassDetailPanel';
 import { getReceptionSections } from '@/components/ReceptionPassCard';
 import { useToast } from '@/components/Toast';
 import { useConfig } from '@/hooks/useConfig';
 import { api, Pass, getErrorMessage, getErrorStatus } from '@/lib/api';
 import { PageError } from '@/components/PageError';
-import { useElementInView } from '@/hooks/useElementInView';
 import { useAutoRefresh } from '@/hooks/useAutoRefresh';
 import { useOverdueGuests } from '@/hooks/useOverdueGuests';
-import { OverdueGuestsAlert } from '@/components/OverdueGuestsAlert';
 import { canSeeOverdueAlerts } from '@/lib/permissions';
 import { useAuth } from '@/lib/auth';
 import { getGuestOverdueKind, getUiLabels } from '@/lib/ui-labels';
 import { isAwaitingEntry } from '@/lib/pass-entry';
 import { passRequiresCheckout } from '@/lib/pass-checkout';
-import { getAccentStatClass, getSectionHeadingClass } from '@/lib/pass-status';
 import { ListSkeleton } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/ui/EmptyState';
+function JournalGroup({
+  heading,
+  collapsible,
+  children,
+}: {
+  heading: React.ReactNode;
+  collapsible: boolean;
+  children: React.ReactNode;
+}) {
+  if (collapsible) {
+    return (
+      <details className={styles.completed}>
+        <summary className={styles.caption}>
+          {heading}
+          <ChevronDown size={18} aria-hidden />
+        </summary>
+        {children}
+      </details>
+    );
+  }
+  return (
+    <>
+      <h2 className={styles.caption}>{heading}</h2>
+      {children}
+    </>
+  );
+}
+
 function ControlPageContent() {
   const { user } = useAuth();
   const { toast } = useToast();
@@ -53,20 +83,14 @@ function ControlPageContent() {
     showOverdueAlerts,
     { allProperties },
   );
-  const overdueIds = new Set(overduePasses.map((pass) => pass.id));
+
   const receptionSections = getReceptionSections(labels);
   const searchParams = useSearchParams();
   const [date, setDate] = useState(getMoscowDate);
   const requestId = useRef(0);
   const journalSearchRef = useRef('');
   const [passes, setPasses] = useState<Pass[]>([]);
-  const [stats, setStats] = useState({
-    total: 0,
-    pending: 0,
-    active: 0,
-    completed: 0,
-    approved: 0,
-  });
+
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [loadErrorCause, setLoadErrorCause] = useState<unknown>(null);
@@ -75,13 +99,11 @@ function ControlPageContent() {
   const [rejectOpenId, setRejectOpenId] = useState<string | null>(null);
   const [lookupQuery, setLookupQuery] = useState('');
   const [lookupLoading, setLookupLoading] = useState(false);
-  const [selected, setSelected] = useState<Pass | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [isMobile, setIsMobile] = useState(false);
-  const [overdueSectionEl, setOverdueSectionEl] = useState<HTMLElement | null>(
-    null,
-  );
-  const [statsOpen, setStatsOpen] = useState(false);
-  const overdueSectionInView = useElementInView(overdueSectionEl);
+  const [queue, setQueue] = useState('all');
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [refreshedAt, setRefreshedAt] = useState('');
 
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 1023px)');
@@ -108,7 +130,13 @@ function ControlPageContent() {
           if (current !== requestId.current) return [];
           setLoadError('');
           setPasses(data.passes);
-          setStats(data.stats);
+          setRefreshedAt(
+            new Date().toLocaleTimeString('ru-RU', {
+              timeZone: 'Europe/Moscow',
+              hour: '2-digit',
+              minute: '2-digit',
+            }),
+          );
           return data.passes;
         })
         .catch((err) => {
@@ -145,33 +173,41 @@ function ControlPageContent() {
   }, [loading, overduePasses.length]);
 
   useEffect(() => {
-    if (loading) return;
-    setSelected((prev) => {
-      if (prev) {
-        return (
-          passes.find((p) => p.id === prev.id) ||
-          overduePasses.find((p) => p.id === prev.id) ||
-          null
-        );
-      }
-      // On mobile, don't auto-open the detail modal
+    function shortcut(e: KeyboardEvent) {
       if (
-        typeof window !== 'undefined' &&
-        window.matchMedia('(max-width: 1023px)').matches
-      ) {
-        return null;
-      }
-      return journalSearchRef.current
-        ? passes[0] || null
-        : overduePasses[0] || passes[0] || null;
-    });
-  }, [passes, overduePasses, loading]);
+        e.key !== '/' ||
+        e.altKey ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.defaultPrevented ||
+        document.querySelector(
+          'dialog[open],[role="dialog"][data-state="open"]',
+        ) ||
+        (e.target instanceof Element && e.target.closest('[role="dialog"]'))
+      )
+        return;
+      if (
+        e.target instanceof HTMLElement &&
+        (e.target.isContentEditable ||
+          e.target.matches('input, textarea, select'))
+      )
+        return;
+      if (!searchRef.current) return;
+      e.preventDefault();
+      searchRef.current.focus();
+      searchRef.current.select();
+    }
+    document.addEventListener('keydown', shortcut);
+    return () => document.removeEventListener('keydown', shortcut);
+  }, []);
 
   const runLookup = useCallback(
     async (q: string) => {
       const trimmed = q.trim();
       journalSearchRef.current = trimmed;
-      setSelected(null);
+      setQueue('all');
+      setRejectOpenId(null);
+      setSelectedId(null);
       if (!trimmed) {
         await load();
         return;
@@ -185,7 +221,13 @@ function ControlPageContent() {
         const data = await api.getJournal(date, trimmed, { allProperties });
         if (current !== requestId.current) return;
         setPasses(data.passes);
-        setStats(data.stats);
+        setRefreshedAt(
+          new Date().toLocaleTimeString('ru-RU', {
+            timeZone: 'Europe/Moscow',
+            hour: '2-digit',
+            minute: '2-digit',
+          }),
+        );
 
         if (data.passes.length > 0) {
           return;
@@ -196,7 +238,7 @@ function ControlPageContent() {
           try {
             const { pass } = await api.lookupPass(trimmed);
             if (current !== requestId.current) return;
-            setSelected(null);
+            setSelectedId(null);
             setPasses([pass]);
             const overdueKind = getGuestOverdueKind(pass);
             if (overdueKind === 'past_end_time') {
@@ -226,7 +268,7 @@ function ControlPageContent() {
           }
         }
 
-        if (current === requestId.current) setSelected(null);
+        if (current === requestId.current) setSelectedId(null);
       } catch (err) {
         if (current === requestId.current) {
           setPasses([]);
@@ -267,14 +309,8 @@ function ControlPageContent() {
   }, [lookupQuery]);
 
   const refreshAfterAction = async (id: string) => {
-    const data = await load();
-    const freshOverdue = showOverdueAlerts
-      ? await refreshOverdue()
-      : overduePasses;
-    const updated =
-      data.find((p) => p.id === id) || freshOverdue.find((p) => p.id === id);
-    if (updated) setSelected(updated);
-    else setSelected(freshOverdue.find((p) => p.id !== id) || data[0] || null);
+    setSelectedId((current) => (current === id ? null : current));
+    await Promise.all([load(), showOverdueAlerts && refreshOverdue()]);
   };
 
   const handleReject = async (id: string) => {
@@ -319,23 +355,24 @@ function ControlPageContent() {
       setActionId(null);
     }
   };
-
-  /** Compact actions for list cards: main info | actions | office */
   const renderCardActions = (pass: Pass) => {
     if (isAwaitingEntry(pass.status)) {
       const rejecting = rejectOpenId === pass.id;
       return (
         <>
-          <button
-            type="button"
-            className="btn btn-sm reception-action reception-action--entry"
-            disabled={actionId === pass.id}
-            onClick={() => handleCheckIn(pass.id)}
-            title={labels.buttons.checkIn}
-          >
-            <LogIn className="w-3.5 h-3.5" />
-            {labels.buttons.checkIn}
-          </button>
+          {!rejecting && (
+            <button
+              type="button"
+              className="btn btn-sm reception-action reception-action--entry"
+              disabled={actionId !== null}
+              onClick={() => handleCheckIn(pass.id)}
+              aria-label={labels.buttons.checkIn + ' · ' + pass.visitorName}
+              title={labels.buttons.checkIn}
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              Вход
+            </button>
+          )}
           {rejecting ? (
             <>
               <input
@@ -349,7 +386,11 @@ function ControlPageContent() {
                   }))
                 }
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && rejectReason[pass.id]?.trim()) {
+                  if (
+                    !actionId &&
+                    e.key === 'Enter' &&
+                    rejectReason[pass.id]?.trim()
+                  ) {
                     e.preventDefault();
                     handleReject(pass.id);
                   }
@@ -361,9 +402,7 @@ function ControlPageContent() {
                 <button
                   type="button"
                   className="btn btn-sm reception-action reception-action--reject flex-1"
-                  disabled={
-                    actionId === pass.id || !rejectReason[pass.id]?.trim()
-                  }
+                  disabled={actionId !== null || !rejectReason[pass.id]?.trim()}
                   onClick={() => handleReject(pass.id)}
                 >
                   {labels.buttons.reject}
@@ -371,11 +410,11 @@ function ControlPageContent() {
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
-                  disabled={actionId === pass.id}
+                  disabled={actionId !== null}
                   onClick={() => setRejectOpenId(null)}
                   aria-label={labels.buttons.cancel}
                 >
-                  <X className="w-3.5 h-3.5" />
+                  {labels.buttons.cancel}
                 </button>
               </div>
             </>
@@ -383,10 +422,15 @@ function ControlPageContent() {
             <button
               type="button"
               className="btn btn-sm reception-action reception-action--reject"
-              disabled={actionId === pass.id}
-              onClick={() => setRejectOpenId(pass.id)}
+              disabled={actionId !== null}
+              onClick={() => {
+                if (selectedId !== pass.id) setSelectedId(null);
+                setRejectOpenId(pass.id);
+              }}
+              aria-label={labels.buttons.reject + ' · ' + pass.visitorName}
               title={labels.buttons.reject}
             >
+              <CircleX size={15} />
               {labels.buttons.reject}
             </button>
           )}
@@ -398,18 +442,24 @@ function ControlPageContent() {
         <button
           type="button"
           className="btn btn-primary btn-sm"
-          disabled={actionId === pass.id}
+          disabled={actionId !== null}
           onClick={() => handleCheckOut(pass.id)}
+          aria-label={labels.buttons.checkOut + ' · ' + pass.visitorName}
           title={labels.buttons.checkOut}
         >
           <LogOut className="w-3.5 h-3.5" />
-          {labels.buttons.checkOut}
+          Выход
         </button>
       );
     }
     return null;
   };
 
+  // Просроченные визиты могут быть за прошлые дни. При поиске учитываем только совпадения.
+  const overdue = lookupQuery.trim()
+    ? overduePasses.filter((p) => passes.some((hit) => hit.id === p.id))
+    : overduePasses;
+  const overdueIds = new Set(overdue.map((p) => p.id));
   const passesByStatus = (status: Pass['status']) => {
     const filtered =
       status === 'approved'
@@ -421,105 +471,85 @@ function ControlPageContent() {
     return filtered;
   };
 
-  const scrollToSection = (
-    sectionId: string,
-    selectFirst?: () => Pass | undefined,
-  ) => {
-    const el = document.getElementById(sectionId);
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    const first = selectFirst?.();
-    if (first) setSelected(first);
-  };
-
-  const scrollToOverdueSection = () => {
-    scrollToSection('reception-section-overdue', () => overduePasses[0]);
-  };
-
-  const overdueCount = showOverdueAlerts ? overduePasses.length : 0;
-  const activeInBuildingCount = showOverdueAlerts
-    ? passesByStatus('active').length
-    : stats.active;
-
-  const statCards: {
-    key: Pass['status'] | 'total' | 'overdue';
-    label: string;
-    value: number;
-    icon: typeof Users;
-    onClick?: () => void;
-  }[] = [
+  const groups = [
     {
-      key: 'total',
-      label: labels.reception.statTotal,
-      value: stats.total,
-      icon: Users,
+      key: 'overdue',
+      title: labels.reception.sectionOverdue,
+      icon: AlertCircle,
+      rows: overdue,
     },
-    ...(showOverdueAlerts && overdueCount > 0
-      ? [
-          {
-            key: 'overdue' as const,
-            label: labels.reception.statOverdue,
-            value: overdueCount,
-            icon: AlertCircle,
-            onClick: scrollToOverdueSection,
-          },
-        ]
-      : []),
-    {
-      key: 'approved',
-      label: labels.reception.statApproved,
-      value: stats.approved,
-      icon: Clock,
-      onClick: () =>
-        scrollToSection(
-          'reception-section-approved',
-          () => passesByStatus('approved')[0],
-        ),
-    },
-    {
-      key: 'active',
-      label: labels.reception.statActive,
-      value: activeInBuildingCount,
-      icon: LogIn,
-      onClick: () =>
-        scrollToSection(
-          'reception-section-active',
-          () => passesByStatus('active')[0],
-        ),
-    },
-    {
-      key: 'completed',
-      label: labels.reception.statCompleted,
-      value: stats.completed,
-      icon: CheckCircle,
-      onClick: () =>
-        scrollToSection(
-          'reception-section-completed',
-          () => passesByStatus('completed')[0],
-        ),
-    },
+    ...receptionSections.map((section) => ({
+      ...section,
+      rows: passesByStatus(section.key),
+    })),
   ];
-
+  const allCount = groups.reduce((sum, g) => sum + g.rows.length, 0);
+  const tabs = [
+    { key: 'all', title: 'Все', icon: Users, count: allCount },
+    ...groups
+      .filter(
+        (g) =>
+          g.rows.length ||
+          g.key === queue ||
+          ['approved', 'active', 'completed'].includes(g.key),
+      )
+      .map((group) => ({
+        key: group.key,
+        icon: group.icon,
+        count: group.rows.length,
+        title:
+          group.key === 'overdue'
+            ? 'Не вышли'
+            : group.key === 'approved'
+              ? 'Ожидают'
+              : group.title,
+      })),
+  ];
+  const shown = groups.filter(
+    (g) => g.rows.length && (queue === 'all' || queue === g.key),
+  );
+  function toggleDetails(id: string) {
+    setRejectOpenId(null);
+    setSelectedId((current) => (current === id ? null : id));
+    // Закрытие предыдущей карточки может сдвинуть выбранную строку выше окна.
+    requestAnimationFrame(() =>
+      document
+        .getElementById('visitor-' + id)
+        ?.scrollIntoView({ block: 'nearest' }),
+    );
+  }
+  function changeDay(day: string) {
+    setDate(day);
+    setSelectedId(null);
+    setRejectOpenId(null);
+  }
+  function updatePass(updated: Pass) {
+    setPasses((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+    if (overdueIds.has(updated.id)) void refreshOverdue();
+  }
+  function changeQueue(key: string) {
+    setQueue(key);
+    setSelectedId(null);
+    setRejectOpenId(null);
+  }
   return (
     <ProtectedLayout
+      wide
       anyPermissions={['passes.reception', 'passes.lookup', 'admin.panel']}
     >
-      {!(selected && isMobile) && (
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 mb-5">
-          <div className="min-w-0">
+      <div className={styles.desk}>
+        <div className={styles.heading}>
+          <div>
             <h1 className="page-title">{labels.pages.receptionTitle}</h1>
-            <p className="text-[var(--muted)] text-sm mt-0.5">
-              {labels.pages.receptionSubtitle}
-            </p>
             {canScopeByProperty && (
-              <p className="text-xs text-[var(--muted)] mt-1.5">
+              <p className="text-xs text-[var(--muted)] mt-1">
                 {showAllProperties
                   ? labels.reception.allPropertiesHint
                   : labels.reception.scopedHint}
               </p>
             )}
           </div>
-          <div className="reception-tools flex flex-wrap items-center gap-2">
-            <PassScanner onScan={setLookupQuery} />
+          <div className={styles.tools}>
             {canScopeByProperty && (
               <button
                 type="button"
@@ -537,289 +567,282 @@ function ControlPageContent() {
                   : labels.reception.showAllProperties}
               </button>
             )}
-            <PassDateFilter journal value={date} onChange={setDate} />
+            <div className={styles.calendar}>
+              <button
+                type="button"
+                aria-label="Предыдущий день"
+                onClick={() => changeDay(addDays(date, -1))}
+              >
+                <ChevronLeft size={17} />
+              </button>
+              <PassDateFilter journal value={date} onChange={changeDay} />
+              <button
+                type="button"
+                aria-label="Следующий день"
+                onClick={() => changeDay(addDays(date, 1))}
+              >
+                <ChevronRight size={17} />
+              </button>
+            </div>
+            <div className={styles.scan}>
+              <PassScanner onScan={setLookupQuery} />
+            </div>
           </div>
         </div>
-      )}
-
-      {!(selected && isMobile) && (
-        <div className="card p-3 sm:p-4 mb-4 flex gap-2.5 items-center">
-          <div className="relative flex-1 min-w-0">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--muted)] pointer-events-none" />
+        <div className={styles.toolbar}>
+          <div className={styles.search}>
+            <Search size={19} />
             <input
-              className="input input--icon-left"
+              ref={searchRef}
               enterKeyHint="search"
               aria-label={labels.reception.lookupPlaceholder}
-              placeholder="ФИО, пропуск, авто"
+              placeholder={
+                isMobile
+                  ? 'ФИО, пропуск, офис, авто'
+                  : 'Найти по ФИО, номеру пропуска, офису, компании, телефону или авто'
+              }
               value={lookupQuery}
               onChange={(e) => setLookupQuery(e.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') void runLookup(lookupQuery);
-                if (event.key === 'Escape') setLookupQuery('');
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void runLookup(lookupQuery);
+                if (e.key === 'Escape') setLookupQuery('');
               }}
             />
+            {lookupQuery ? (
+              <button
+                type="button"
+                aria-label="Очистить поиск"
+                onClick={() => {
+                  setLookupQuery('');
+                  searchRef.current?.focus();
+                }}
+              >
+                <X size={17} />
+              </button>
+            ) : (
+              <kbd>/</kbd>
+            )}
           </div>
-          <div className="flex gap-2 shrink-0 empty:hidden">
-            {lookupQuery.trim() && (
+          <button
+            type="button"
+            className={styles.refresh}
+            title="Обновить журнал"
+            aria-label="Обновить журнал"
+            disabled={loading || !!actionId}
+            onClick={() => {
+              void load();
+              if (showOverdueAlerts) void refreshOverdue();
+            }}
+          >
+            <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
+            <span>
+              {refreshedAt ? 'Обновлено в ' + refreshedAt : 'Обновить'}
+            </span>
+          </button>
+        </div>
+        <div
+          className={styles.filters}
+          role="group"
+          aria-label="Статус пропуска"
+        >
+          {tabs.map(({ key, title, icon: Icon, count }) => (
+            <button
+              key={key}
+              type="button"
+              data-status={key}
+              aria-pressed={key === queue}
+              onClick={() => changeQueue(key)}
+            >
+              <Icon size={16} />
+              {title}
+              <b>{count}</b>
+            </button>
+          ))}
+        </div>
+        {loadError ? (
+          <PageError
+            message={loadError}
+            error={loadErrorCause}
+            onRetry={() => load()}
+            retryLabel={labels.buttons.retry}
+          />
+        ) : loading ? (
+          <ListSkeleton rows={5} />
+        ) : !shown.length ? (
+          <div className="card pb-5 text-center" role="status">
+            <EmptyState
+              icon={Users}
+              title={
+                lookupQuery.trim()
+                  ? 'Совпадений нет'
+                  : queue === 'all'
+                    ? labels.reception.journalEmpty
+                    : 'В этой группе нет посетителей'
+              }
+              description={
+                queue === 'all'
+                  ? 'Проверьте дату или измените запрос'
+                  : 'Выберите другой статус пропуска'
+              }
+            />
+            {queue !== 'all' && (
               <button
                 type="button"
                 className="btn btn-secondary"
-                onClick={() => setLookupQuery('')}
-                aria-label="Очистить поиск"
+                onClick={() => changeQueue('all')}
               >
-                <X className="w-4 h-4" />
+                Все пропуска
               </button>
             )}
-            {lookupLoading && (
-              <span className="text-sm text-[var(--muted)] px-2">...</span>
-            )}
           </div>
-        </div>
-      )}
-
-      {!(selected && isMobile) &&
-        lookupQuery.trim() &&
-        !loading &&
-        !loadError && (
-          <p role="status" className="mb-4 text-sm text-[var(--muted)]">
-            {passes.length
-              ? 'Найдено в журнале: ' + passes.length
-              : 'По запросу ничего не найдено'}
-          </p>
-        )}
-      {!(selected && isMobile) &&
-        showOverdueAlerts &&
-        overdueCount > 0 &&
-        !overdueSectionInView && (
-          <OverdueGuestsAlert
-            passes={overduePasses}
-            labels={labels}
-            onActionClick={scrollToOverdueSection}
-            className="mb-5"
-          />
-        )}
-
-      {!(selected && isMobile) && (
-        <div className="mb-5">
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => setStatsOpen((open) => !open)}
-            aria-expanded={statsOpen}
-          >
-            <BarChart3 className="w-4 h-4" />
-            {statsOpen
-              ? labels.reception.hideStats
-              : labels.reception.showStats}
-          </button>
-
-          {statsOpen && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 mt-3">
-              {statCards.map(({ key, label, value, icon: Icon, onClick }) => {
-                const clickable = !!onClick && value > 0;
-                const Tag = clickable ? 'button' : 'div';
-                return (
-                  <Tag
-                    key={key}
-                    type={clickable ? 'button' : undefined}
-                    onClick={clickable ? onClick : undefined}
-                    className={[
-                      'card p-2.5 text-center transition-transform',
-                      getAccentStatClass(key),
-                      clickable
-                        ? 'cursor-pointer accent-stat--interactive hover:-translate-y-0.5'
-                        : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' ')}
-                  >
-                    <Icon
-                      className={`w-4 h-4 mx-auto mb-1 accent-stat__icon--${key}`}
-                    />
-                    <div
-                      className={`text-lg font-bold leading-none accent-stat__value--${key}`}
-                    >
-                      <NumberFlow value={value} locales="ru-RU" />
-                    </div>
-                    <div className="text-[11px] text-[var(--muted)] mt-0.5">
-                      {label}
-                    </div>
-                  </Tag>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
-
-      {!(selected && isMobile) && loadError && (
-        <PageError
-          className="mb-4"
-          message={loadError}
-          error={loadErrorCause}
-          onRetry={() => load()}
-          retryLabel={labels.buttons.retry}
-        />
-      )}
-
-      <div
-        className={
-          'grid grid-cols-1 gap-4 lg:gap-5 items-start ' +
-          (selected && !isMobile
-            ? 'lg:grid-cols-[minmax(0,1fr)_minmax(300px,380px)]'
-            : '')
-        }
-      >
-        {!(selected && isMobile) && (
-          <div className="min-w-0">
-            {loading ? (
-              <ListSkeleton rows={4} />
-            ) : passes.length === 0 && overdueCount === 0 ? (
-              <div className="card">
-                <EmptyState
-                  icon={Users}
-                  title={labels.reception.journalEmpty}
-                  description="Выберите другую дату или найдите пропуск по номеру или ФИО"
-                />
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {showOverdueAlerts && overduePasses.length > 0 && (
-                  <section
-                    id="reception-section-overdue"
-                    ref={setOverdueSectionEl}
-                    className="scroll-mt-4"
-                  >
-                    <h2
-                      className={`text-xs font-semibold mb-2 flex items-center gap-2 uppercase tracking-wide ${getSectionHeadingClass('overdue')}`}
-                    >
-                      <AlertCircle className="w-3.5 h-3.5" />
-                      {labels.reception.sectionOverdue}
-                      <span className="font-normal normal-case opacity-80">
-                        ({overduePasses.length})
-                      </span>
-                    </h2>
-                    <div className="flex flex-col gap-2 rounded-lg border theme-alert-subtle p-2">
-                      {overduePasses.map((pass) => (
-                        <PassListCard
+        ) : (
+          <div className={styles.list}>
+            {shown.map(({ key, title, icon: Icon, rows }) => (
+              <section
+                key={key}
+                id={'reception-section-' + key}
+                data-status={key}
+              >
+                <JournalGroup
+                  collapsible={
+                    key === 'completed' &&
+                    queue === 'all' &&
+                    !lookupQuery.trim()
+                  }
+                  heading={
+                    <>
+                      <Icon size={16} />
+                      {title} <span>{rows.length}</span>
+                    </>
+                  }
+                >
+                  <div className={styles.board}>
+                    {rows.map((pass) => {
+                      const actions = renderCardActions(pass);
+                      const expanded = selectedId === pass.id;
+                      const rejecting =
+                        rejectOpenId === pass.id &&
+                        isAwaitingEntry(pass.status);
+                      const visitWindow = formatVisitTimeWindow(
+                        pass.visitTimeFrom,
+                        pass.visitTimeTo,
+                      );
+                      return (
+                        <div
                           key={pass.id}
-                          pass={pass}
-                          labels={labels}
-                          selected={selected?.id === pass.id}
-                          prominent
-                          onClick={() => {
-                            setSelected(pass);
-                            if (isMobile) {
-                              requestAnimationFrame(() => {
-                                window.scrollTo({ top: 0, behavior: 'smooth' });
-                              });
-                            }
-                          }}
-                          actions={renderCardActions(pass)}
-                        />
-                      ))}
-                    </div>
-                  </section>
-                )}
-
-                {receptionSections.map(({ key, title, icon: Icon }) => {
-                  const sectionPasses = passesByStatus(key);
-                  if (sectionPasses.length === 0) return null;
-
-                  return (
-                    <section
-                      key={key}
-                      id={`reception-section-${key}`}
-                      className="scroll-mt-4"
-                    >
-                      <h2
-                        className={`text-xs font-semibold mb-2 flex items-center gap-2 uppercase tracking-wide ${getSectionHeadingClass(key)}`}
-                      >
-                        <Icon className="w-3.5 h-3.5 shrink-0" />
-                        {title}
-                        <span className="font-normal normal-case opacity-70">
-                          ({sectionPasses.length})
-                        </span>
-                      </h2>
-                      <div className="flex flex-col gap-2">
-                        {sectionPasses.map((pass) => (
-                          <PassListCard
-                            key={pass.id}
-                            pass={pass}
-                            labels={labels}
-                            selected={selected?.id === pass.id}
-                            prominent
-                            onClick={() => {
-                              setSelected(pass);
-                              if (isMobile) {
-                                requestAnimationFrame(() => {
-                                  window.scrollTo({
-                                    top: 0,
-                                    behavior: 'smooth',
-                                  });
-                                });
+                          className={styles.item}
+                          data-selected={expanded}
+                        >
+                          <div
+                            className={styles.row}
+                            data-rejecting={rejecting}
+                          >
+                            <button
+                              type="button"
+                              className={styles.person}
+                              id={'visitor-' + pass.id}
+                              aria-expanded={expanded}
+                              aria-controls={
+                                expanded ? 'detail-' + pass.id : undefined
                               }
-                            }}
-                            actions={renderCardActions(pass)}
-                          />
-                        ))}
-                      </div>
-                    </section>
-                  );
-                })}
-              </div>
-            )}
+                              onClick={() => toggleDetails(pass.id)}
+                            >
+                              <ChevronDown
+                                className={styles.disclosure}
+                                size={19}
+                                aria-hidden="true"
+                              />
+                              <span className={styles.bio}>
+                                <strong>{pass.visitorName || '—'}</strong>
+                                <span className={styles.meta}>
+                                  {pass.companyLogo && (
+                                    // eslint-disable-next-line @next/next/no-img-element
+                                    <img
+                                      src={pass.companyLogo}
+                                      alt=""
+                                      width={18}
+                                      height={18}
+                                    />
+                                  )}
+                                  {pass.companyName && (
+                                    <span>{pass.companyName}</span>
+                                  )}
+                                  {pass.vehiclePlate && (
+                                    <b>
+                                      <Car size={14} />
+                                      {pass.vehiclePlate}
+                                    </b>
+                                  )}
+                                </span>
+                              </span>
+                              <span className={styles.when}>
+                                <strong>
+                                  {pass.visitDate !== date &&
+                                    formatVisitDateLabel(pass.visitDate) +
+                                      ' · '}
+                                  {visitWindow || 'Весь день'}
+                                </strong>
+                                <span className={styles.number}>
+                                  {pass.passNumber}
+                                </span>
+                              </span>
+                              <span className={styles.office}>
+                                <strong>
+                                  {pass.office
+                                    ? labels.card.office + ' ' + pass.office
+                                    : '—'}
+                                </strong>
+                                <span>
+                                  {[
+                                    pass.businessCenterName,
+                                    pass.floor
+                                      ? pass.floor +
+                                        '\u00a0' +
+                                        labels.card.floorSuffix
+                                      : null,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                </span>
+                              </span>
+                            </button>
+                            {actions && (
+                              <div
+                                className={styles.actions}
+                                data-rejecting={rejecting}
+                              >
+                                {actions}
+                              </div>
+                            )}
+                          </div>
+                          {expanded && (
+                            <div
+                              className={styles.detail}
+                              id={'detail-' + pass.id}
+                              role="region"
+                              aria-label={
+                                'Карточка пропуска · ' + pass.visitorName
+                              }
+                            >
+                              <PassDetailPanel
+                                pass={pass}
+                                labels={labels}
+                                embedded
+                                showCreator
+                                onPassUpdated={updatePass}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </JournalGroup>
+              </section>
+            ))}
           </div>
-        )}
-
-        {/* Desktop: sticky side panel */}
-        {selected && !isMobile && (
-          <aside
-            className="sticky top-20 space-y-2 min-w-0 max-w-full"
-            aria-label={labels.reception.selectedPass}
-          >
-            <h2 className="font-semibold text-[var(--muted)] uppercase tracking-wide text-[11px] px-0.5">
-              {labels.reception.selectedPass}
-            </h2>
-            <PassDetailPanel
-              pass={selected}
-              labels={labels}
-              showCreator
-              onPassUpdated={(updated) => {
-                setPasses((prev) =>
-                  prev.map((p) => (p.id === updated.id ? updated : p)),
-                );
-                setSelected(updated);
-              }}
-            />
-          </aside>
         )}
       </div>
-
-      {selected && isMobile && (
-        <div className="pass-detail-page card p-3 sm:p-4">
-          <button
-            type="button"
-            className="btn btn-secondary mb-4"
-            onClick={() => setSelected(null)}
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Назад к журналу
-          </button>
-          <PassDetailPanel
-            pass={selected}
-            labels={labels}
-            showCreator
-            actions={renderCardActions(selected)}
-            onPassUpdated={(updated) => {
-              setPasses((prev) =>
-                prev.map((p) => (p.id === updated.id ? updated : p)),
-              );
-              setSelected(updated);
-            }}
-          />
-        </div>
-      )}
     </ProtectedLayout>
   );
 }
