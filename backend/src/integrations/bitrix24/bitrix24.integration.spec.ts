@@ -1063,6 +1063,11 @@ describe('Daily MySQL and Bitrix24 with transactional Mongo storage', () => {
     await worker.tick();
     const id = created.ticket.id;
     const ticket = await store.collection('tickets').findOne({ id });
+    const notifyRequestClosed = jest.fn();
+    worker = new Bitrix24Service(store, client, { notifyRequestClosed } as any);
+    await store
+      .canonical('identities')
+      .updateOne({ subject: resident.subject }, { $set: { userId: 'owner' } });
     const readyStage = {
       id: 'C7:READY',
       name: 'Можно закрывать',
@@ -1079,11 +1084,27 @@ describe('Daily MySQL and Bitrix24 with transactional Mongo storage', () => {
     });
     expect((await support.list(admin, { needs_action: '1' })).total).toBe(0);
 
+    const first = await support.detail(resident, id);
+    expect(first.messages.at(-1)?.message_text).toBe('Обращение закрыто.');
+    expect(first.ticket.unread_for_customer).toBe(true);
+    expect(notifyRequestClosed).toHaveBeenCalledWith('owner', id, true);
+    const quality = await store
+      .collection('quality_tickets')
+      .findOne({ _id: String(ticket!.bitrix.deal_id) });
+    expect(quality?.requests).toMatchObject([
+      { chat: true, autoChat: true, token: expect.any(String) },
+    ]);
     await support.read(admin, id, {}, 'read-customer-request');
     operatorComment();
     await worker.syncTicket(ticket, readyFunnel);
     expect((await support.detail(resident, id)).can_reply).toBe(false);
 
+    expect(notifyRequestClosed).toHaveBeenCalledTimes(1);
+    expect(
+      (await support.detail(resident, id)).messages.filter(
+        (m) => m.message_text === 'Обращение закрыто.',
+      ),
+    ).toHaveLength(1);
     await support.read(resident, id, {}, 'read-operator-reply');
     await worker.syncTicket(ticket, readyFunnel);
     expect(await support.detail(resident, id)).toMatchObject({
@@ -1271,7 +1292,8 @@ describe('Daily MySQL and Bitrix24 with transactional Mongo storage', () => {
     filePermissionFailure = '';
     await worker.syncTicket(ticket, funnel);
     detail = await support.detail(resident, created.ticket.id);
-    expect(detail.messages).toHaveLength(2);
+    expect(detail.messages).toHaveLength(3);
+    expect(detail.messages[2].message_text).toBe('Обращение закрыто.');
     expect(detail.messages[1].message_text).toBe('Ответ с файлом');
     expect(detail.messages[1].attachments).toHaveLength(1);
     expect(

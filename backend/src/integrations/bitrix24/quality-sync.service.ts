@@ -295,6 +295,7 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
       requests: {
         token: string;
         createdAt: Date;
+        autoChat?: boolean;
         deliveryChannel: string;
         deliveryStatus: string;
         recipientSource: string;
@@ -306,7 +307,15 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
       _id: id,
       excluded: { $ne: true },
       portalRated: { $ne: true },
-      'requests.0': { $exists: false },
+      $or: [
+        { 'requests.0': { $exists: false } },
+        {
+          'requests.0.autoChat': true,
+          'requests.0.deliveryStatus': { $exists: false },
+          'requests.0.answer': { $exists: false },
+          'requests.1': { $exists: false },
+        },
+      ],
       officeId: manual || { $in: ['', null] },
       stageId: deal.STAGE_ID,
       tenantId: match.tenant?.id || null,
@@ -323,7 +332,10 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
       return skip('url');
     }
     if (!['http:', 'https:'].includes(url.protocol)) return skip('url');
-    if (!(await tickets.findOne(eligible, { projection: { _id: 1 } }))) return;
+    const candidate = await tickets.findOne(eligible, {
+      projection: { requests: 1 },
+    });
+    if (!candidate) return;
 
     const validEmail = (value: unknown) =>
       typeof value === 'string' &&
@@ -379,21 +391,41 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
     const mail = email && this.mail?.isConfigured() ? this.mail : null;
     const sms = phone && this.sms?.textEnabled() ? this.sms : null;
     if (!mail && !sms) return skip('channel');
-    const token = randomBytes(16).toString('base64url');
+    const chatToken = candidate.requests?.[0]?.token;
+    const token = chatToken || randomBytes(16).toString('base64url');
     const link = new URL('/q/' + token, url).href;
     let channel = mail ? 'email' : 'sms';
-    const claimed = await tickets.updateOne(eligible, {
-      $unset: { deliverySkipped: '' },
-      $push: {
-        requests: {
-          token,
-          createdAt: new Date(),
-          deliveryChannel: channel,
-          deliveryStatus: 'sending',
-          recipientSource: match.tenant ? 'pass' : 'bitrix',
-        },
+    const recipientSource = match.tenant ? 'pass' : 'bitrix';
+    const claimed = await tickets.updateOne(
+      {
+        ...eligible,
+        ...(chatToken
+          ? { 'requests.0.token': chatToken }
+          : { 'requests.0': { $exists: false } }),
       },
-    });
+      {
+        $unset: { deliverySkipped: '' },
+        ...(chatToken
+          ? {
+              $set: {
+                'requests.0.deliveryChannel': channel,
+                'requests.0.deliveryStatus': 'sending',
+                'requests.0.recipientSource': recipientSource,
+              },
+            }
+          : {
+              $push: {
+                requests: {
+                  token,
+                  createdAt: new Date(),
+                  deliveryChannel: channel,
+                  deliveryStatus: 'sending',
+                  recipientSource,
+                },
+              },
+            }),
+      },
+    );
     if (!claimed.modifiedCount) return;
     const request = { _id: id, 'requests.token': token };
     let sent = false;

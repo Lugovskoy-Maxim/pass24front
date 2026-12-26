@@ -2,6 +2,7 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 import { createConnection, Connection } from 'mongoose';
 import { OperationsStore } from '../../operations/operations.store';
 import { UserSchema } from '../../schemas';
+import { QualityAdminController } from './quality.controller';
 import { qualityDirectory } from './quality-tenants';
 import { QualitySyncService } from './quality-sync.service';
 
@@ -144,6 +145,62 @@ describe('Automatic rating invitation', () => {
       tenantName: 'ООО «Пример»',
       requests: [{ deliveryStatus: 'sent', deliveryChannel: 'email' }],
     });
+  });
+  it('prefills the live PASS address without CRM and refuses a stale tenant', async () => {
+    await service.sync();
+    const crm = { enabled: () => true, dealEmail: jest.fn() };
+    const controller = new QualityAdminController(
+      store,
+      crm as any,
+      undefined,
+      undefined,
+      db.model('User') as any,
+    );
+    await expect(controller.emailRecipient('91')).resolves.toEqual({
+      source: 'pass',
+      email: 'tenant@example.org',
+    });
+    await store
+      .collection('quality_tickets')
+      .updateOne({ _id: '91' }, { $set: { tenantId: 'old' } });
+    await expect(controller.emailRecipient('91')).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(crm.dealEmail).not.toHaveBeenCalled();
+  });
+  it('reuses the chat invitation for delivery and skips answered requests', async () => {
+    await store.collection('quality_tickets').insertOne({
+      _id: '91',
+      requests: [
+        { autoChat: true, chat: true, token: 'in-chat', createdAt: new Date() },
+      ],
+    });
+    await service.sync();
+    await service.sync();
+    expect(mail).toHaveBeenCalledTimes(1);
+    expect(mail).toHaveBeenCalledWith(
+      'tenant@example.org',
+      expect.any(String),
+      expect.stringContaining('/q/in-chat'),
+    );
+    expect((await ticket())?.requests).toHaveLength(1);
+    await store.collection('quality_tickets').updateOne(
+      { _id: '91' },
+      {
+        $set: {
+          requests: [
+            {
+              autoChat: true,
+              chat: true,
+              token: 'answered',
+              answer: { score: 5 },
+            },
+          ],
+        },
+      },
+    );
+    await service.sync();
+    expect(mail).toHaveBeenCalledTimes(1);
   });
   it('uses the same invitation for SMS after email failure', async () => {
     mail.mockRejectedValueOnce(Error('SMTP'));

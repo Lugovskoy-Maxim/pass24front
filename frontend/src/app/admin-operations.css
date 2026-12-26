@@ -1007,6 +1007,15 @@ button.booking-number:hover {
 .booking-calendar-slot[data-state='free'] {
   background: var(--status-active-soft);
 }
+.booking-editor-form .booking-calendar-slot[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.booking-editor-form .booking-calendar-slot[aria-pressed='true'] span {
+  color: inherit;
+  font-weight: 600;
+}
 .booking-calendar-slot[data-state='hold'] {
   background: var(--status-pending-soft);
 }

@@ -676,6 +676,29 @@ describe('Operations with real replica-set transactions', () => {
       response as any,
     );
     expect(response.send).toHaveBeenCalledWith(Buffer.from('Инструкция'));
+    const id = created.ticket.id;
+    const listed = async () =>
+      (await support.list(admin)).items.find((item) => item.id === id);
+    expect((await listed())?.rating_missing).toBeUndefined();
+    await store
+      .collection('tickets')
+      .updateOne({ id }, { $set: { status: 'completed' } });
+    expect((await listed())?.rating_missing).toBe(true);
+    expect((await support.detail(admin, id)).ticket.rating_missing).toBe(true);
+    await store
+      .collection('quality_tickets')
+      .updateOne({ _id: '9981' }, { $set: { 'requests.0.answer.score': 5 } });
+    expect((await listed())?.rating_missing).toBe(false);
+    await store
+      .collection('tickets')
+      .updateOne({ id }, { $unset: { bitrix: 1 } });
+    expect((await listed())?.rating_missing).toBe(true);
+    await store.collection('quality_tickets').insertOne({
+      _id: 'service:' + id,
+      passTicketId: String(id),
+      portalRated: true,
+    });
+    expect((await support.detail(admin, id)).ticket.rating_missing).toBe(false);
     await expect(
       controller.download(
         user('other-user'),

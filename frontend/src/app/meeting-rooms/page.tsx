@@ -315,6 +315,7 @@ function MeetingRoomsForm() {
     setContext(null);
     setUseHours(false);
     setPaymentChoice('');
+    setPayer(undefined);
     setReceipt('');
     setRoomId(0);
     setQuote(null);
@@ -395,10 +396,7 @@ function MeetingRoomsForm() {
     context?.mode !== 'mstyle' && context?.bookingContact?.hasEmail === false;
   const needsName =
     context?.mode !== 'mstyle' && context?.bookingContact?.hasName === false;
-  const contactValid =
-    (!needsEmail || validBookingEmail(email)) &&
-    (!needsName || !!contactName.trim()) &&
-    validBookingPayer(payer);
+
   const freeMinutes =
     context && hoursAllowed
       ? Math.floor(
@@ -407,17 +405,31 @@ function MeetingRoomsForm() {
       : 0;
   const bookingEnabled =
     context?.residentBookingEnabled ?? context?.mode === 'pass';
+  const covered = useHours && freeMinutes > 0 && freeMinutes === end - start;
+  const onlineAvailable = context?.onlinePayment === 'configured';
+  const invoiceAvailable =
+    context?.mode === 'pass' || !!context?.invoiceAvailable;
   const methods = [
-    ...(context?.onlinePayment === 'configured'
-      ? [{ id: 'qr_code', label: 'Онлайн' }]
-      : []),
-    ...(context?.invoiceAvailable && payer?.type !== 'individual'
-      ? [{ id: 'invoice', label: 'По счёту' }]
-      : []),
-    { id: 'cash', label: 'На ресепшене' },
+    { id: 'qr_code', label: 'Онлайн', available: onlineAvailable },
+    { id: 'invoice', label: 'По счёту', available: invoiceAvailable },
   ];
-  const paymentMethod =
-    methods.find((m) => m.id === paymentChoice)?.id ?? methods[0].id;
+  const selectedMethod =
+    methods.find((m) => m.id === paymentChoice && m.available) ??
+    methods.find((m) => m.available);
+  const paymentMethod = covered ? 'qr_code' : (selectedMethod?.id ?? 'qr_code');
+  const invoice = paymentMethod === 'invoice';
+  const needsCompany = invoice && !context?.invoiceAvailable;
+  const bookingPayer =
+    context?.mode === 'mstyle' ||
+    (invoice && payer?.type === 'individual') ||
+    (covered && selectedMethod?.id === 'invoice')
+      ? undefined
+      : payer;
+  const contactValid =
+    (!needsEmail || validBookingEmail(email)) &&
+    (!needsName || !!contactName.trim()) &&
+    (!needsCompany || !!bookingPayer) &&
+    validBookingPayer(bookingPayer);
   const draft: BookingDraft = {
     officeId,
     roomId,
@@ -426,6 +438,7 @@ function MeetingRoomsForm() {
     endMinute: end,
     writeoffMinutes: useHours ? freeMinutes : 0,
     paymentMethod,
+    payer: bookingPayer,
     comment,
     email: needsEmail ? email.trim() || undefined : undefined,
     contactName: needsName ? contactName.trim() || undefined : undefined,
@@ -452,7 +465,7 @@ function MeetingRoomsForm() {
         (i === 0 || selectedSlots[i - 1].end_minute === s.start_minute),
     );
   async function calculate() {
-    if (!valid || busy) return;
+    if (!valid || busy || (needsCompany && !bookingPayer)) return;
     const sequence = ++quoteRequest.current;
     const key = draftKey;
     setBusy(true);
@@ -479,16 +492,13 @@ function MeetingRoomsForm() {
       !bookingEnabled
     )
       return;
-    const bookedDraft = {
-      ...draft,
-      payer: context?.mode === 'mstyle' ? undefined : payer,
-    };
+
     setBusy(true);
     setError('');
     try {
       const result = await officeBookings.create(
         {
-          ...bookedDraft,
+          ...draft,
           pricingFingerprint: currentQuote.pricing_fingerprint,
           rulesAccepted: true,
         },
@@ -516,12 +526,8 @@ function MeetingRoomsForm() {
       setComment('');
       setUseHours(false);
       const [nextSlots, nextContext] = await Promise.allSettled([
-        officeBookings.slots(
-          bookedDraft.officeId,
-          bookedDraft.roomId,
-          bookedDraft.date,
-        ),
-        officeBookings.context(bookedDraft.officeId),
+        officeBookings.slots(draft.officeId, draft.roomId, draft.date),
+        officeBookings.context(draft.officeId),
       ]);
       if (
         nextSlots.status === 'fulfilled' &&
@@ -773,23 +779,56 @@ function MeetingRoomsForm() {
                 />
               </label>
             )}
-            {methods.length > 1 && (
-              <label className="block text-sm">
-                Способ оплаты
-                <select
-                  className="input mt-1"
-                  disabled={busy}
-                  value={paymentMethod}
-                  onChange={(event) => setPaymentChoice(event.target.value)}
-                >
-                  {methods.map((method) => (
-                    <option key={method.id} value={method.id}>
-                      {method.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
+            <fieldset disabled={busy} className="space-y-2">
+              <legend className="text-sm font-medium">Способ оплаты</legend>
+              <div className="grid grid-cols-2 gap-2">
+                {methods.map((method) => (
+                  <button
+                    type="button"
+                    key={method.id}
+                    className="btn btn-secondary aria-pressed:!border-[var(--accent)] aria-pressed:!bg-[var(--accent-soft)]"
+                    aria-pressed={selectedMethod?.id === method.id}
+                    disabled={!method.available}
+                    onClick={() => {
+                      setPaymentChoice(method.id);
+                      setError('');
+                      if (
+                        method.id === 'invoice' &&
+                        payer?.type === 'individual'
+                      )
+                        setPayer(undefined);
+                    }}
+                  >
+                    {method.label}
+                  </button>
+                ))}
+              </div>
+              {covered ? (
+                <p className="text-sm text-[var(--muted)]">
+                  Если бесплатные минуты покроют всю бронь, оплата не
+                  потребуется.
+                </p>
+              ) : !selectedMethod ? (
+                <p role="status">
+                  Оплата недоступна. Можно использовать бесплатные минуты.
+                </p>
+              ) : needsCompany ? (
+                <p className="text-sm text-[var(--muted)]">
+                  Для счёта укажите реквизиты ООО или ИП.
+                </p>
+              ) : !invoiceAvailable ? (
+                <p className="text-sm text-[var(--muted)]">
+                  Для счёта нужен профиль организации или ИП с заполненными
+                  реквизитами.
+                </p>
+              ) : (
+                !onlineAvailable && (
+                  <p className="text-sm text-[var(--muted)]">
+                    Онлайн-оплата временно недоступна.
+                  </p>
+                )
+              )}
+            </fieldset>
             {context?.mode === 'mstyle' ? (
               <p className="text-sm text-[var(--muted)]">
                 Контакты и реквизиты берутся из{' '}
@@ -798,9 +837,11 @@ function MeetingRoomsForm() {
                 </Link>
                 .
               </p>
-            ) : (
+            ) : covered && selectedMethod?.id === 'invoice' ? null : (
               <BookingPayerFields
-                payer={payer}
+                payer={bookingPayer}
+                invoice={invoice}
+                allowProfile={!needsCompany}
                 onChange={setPayer}
                 disabled={busy}
               />
@@ -874,7 +915,13 @@ function MeetingRoomsForm() {
             ) : (
               <button
                 className="btn btn-primary"
-                disabled={!valid || busy || !bookingEnabled}
+                disabled={
+                  !valid ||
+                  busy ||
+                  !bookingEnabled ||
+                  (needsCompany && !bookingPayer) ||
+                  (!covered && !selectedMethod)
+                }
                 onClick={() => void calculate()}
               >
                 {busy ? 'Расчёт…' : 'Рассчитать стоимость'}

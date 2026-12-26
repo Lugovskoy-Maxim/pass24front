@@ -5,6 +5,14 @@ import {
 } from '../../../frontend/src/lib/booking-status';
 
 describe('booking status UI contract', () => {
+  it('keeps post-payment actions but hides repeat confirmation', () => {
+    expect(canBookingAction('awaiting_confirmation', 'confirm')).toBe(true);
+    expect(canBookingAction('confirmed', 'confirm')).toBe(false);
+    expect(canBookingAction('confirmed', 'mark-paid')).toBe(true);
+    expect(canBookingAction('confirmed', 'edit')).toBe(true);
+    expect(canBookingAction('confirmed', 'cancel')).toBe(true);
+  });
+
   it('does not offer confirmation while a paid conflict is unresolved', () => {
     expect(canBookingAction('awaiting_resolution', 'confirm')).toBe(false);
     expect(canBookingAction('awaiting_resolution', 'edit')).toBe(true);

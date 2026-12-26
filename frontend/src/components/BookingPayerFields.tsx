@@ -88,11 +88,15 @@ export function BookingPayerFields({
   onChange,
   disabled,
   kiosk = false,
+  invoice = false,
+  allowProfile = true,
 }: {
   payer: BookingPayer | undefined;
   onChange: (payer: BookingPayer | undefined) => void;
   disabled: boolean;
   kiosk?: boolean;
+  invoice?: boolean;
+  allowProfile?: boolean;
 }) {
   const selectPayer = (type: PayerType) =>
     onChange(type ? { type, values: {} } : undefined);
@@ -118,11 +122,17 @@ export function BookingPayerFields({
             value={payer?.type ?? ''}
             onChange={(e) => selectPayer(e.target.value as PayerType)}
           >
-            {payerOptions.map(({ value, label }) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
+            {payerOptions
+              .filter((option) => !invoice || option.value !== 'individual')
+              .map(({ value, label }) => (
+                <option
+                  key={value}
+                  value={value}
+                  disabled={!allowProfile && !value}
+                >
+                  {!allowProfile && !value ? 'Выберите ООО или ИП' : label}
+                </option>
+              ))}
           </select>
         </label>
       )}

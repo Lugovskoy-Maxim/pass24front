@@ -12,8 +12,9 @@ export function canBookingAction(
   if (status === 'cancelled' || status === 'completed') return false;
   if (action === 'cancel') return true;
   if (status === 'blocked') return false;
-  if (action === 'confirm' && status === 'awaiting_resolution') return false;
-  return ['confirm', 'mark-paid', 'edit'].includes(action);
+  if (action === 'confirm')
+    return status !== 'confirmed' && status !== 'awaiting_resolution';
+  return action === 'mark-paid' || action === 'edit';
 }
 
 export function bookingStatusTone(

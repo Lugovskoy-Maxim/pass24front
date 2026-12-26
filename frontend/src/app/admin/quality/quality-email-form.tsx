@@ -14,13 +14,13 @@ const messageLimit = 4000;
 export function QualityEmailForm({
   id,
   busy,
-  crmAvailable,
+  recipientAvailable,
   ratingLinkAvailable,
   onLinkCreated,
 }: {
   id: string;
   busy: boolean;
-  crmAvailable: boolean;
+  recipientAvailable: boolean;
   ratingLinkAvailable: boolean;
   onLinkCreated: () => void;
 }) {
@@ -46,16 +46,25 @@ export function QualityEmailForm({
 
   function fillEmail() {
     return run(async () => {
-      const { email } = await request<{ email: string | null }>(
-        `/admin/quality/${id}/email-recipient`,
-      );
+      const { email, source } = await request<{
+        email: string | null;
+        source?: string;
+      }>(`/admin/quality/${id}/email-recipient`);
       if (email) {
         setEmail(email);
-        setNotice('Почта подставлена из Битрикс24.');
+        setNotice(
+          source === 'pass'
+            ? 'Почта арендатора подставлена из PASS.'
+            : 'Почта подставлена из Битрикс24.',
+        );
       } else {
-        setNotice('В Битрикс24 нет адреса. Введите почту вручную.');
+        setNotice(
+          source === 'pass'
+            ? 'У арендатора в PASS нет действующего адреса. Введите почту вручную.'
+            : 'В Битрикс24 нет адреса. Введите почту вручную.',
+        );
       }
-    }, 'Не удалось получить почту из Битрикс24.');
+    }, 'Не удалось получить почту получателя.');
   }
 
   function insertLink() {
@@ -109,9 +118,9 @@ export function QualityEmailForm({
             disabled={disabled}
           />
         </label>
-        {crmAvailable && (
+        {recipientAvailable && (
           <button type="button" disabled={disabled} onClick={fillEmail}>
-            Подставить почту из CRM
+            Подставить почту арендатора
           </button>
         )}
         <label>

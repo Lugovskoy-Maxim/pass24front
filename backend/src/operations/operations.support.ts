@@ -219,8 +219,10 @@ export class OperationsSupport {
     const unread = items.filter(
       (row) => (row.last_support_seq || 0) > (row.customer_read_seq || 0),
     ).length;
+    const pageItems = presented.slice((page - 1) * perPage, page * perPage);
+    if (actor.kind === 'admin') await this.markUnrated(pageItems, items);
     return {
-      items: presented.slice((page - 1) * perPage, page * perPage),
+      items: pageItems,
       total,
       ...(actor.kind === 'admin' &&
         query.needs_action === '1' && {
@@ -233,6 +235,45 @@ export class OperationsSupport {
       topics: SUPPORT_TOPICS,
       statuses: SUPPORT_STATUSES,
     };
+  }
+  private async markUnrated(
+    tickets: any[],
+    rows: any[],
+    session?: ClientSession,
+  ) {
+    const closed = tickets.filter((ticket) => ticket.status === 'completed');
+    if (!closed.length) return;
+    const deals = new Map(rows.map((row) => [row.id, row.bitrix?.deal_id]));
+    const owners = new Map<string, string>();
+    for (const ticket of closed) {
+      owners.set('service:' + ticket.id, String(ticket.id));
+      const deal = deals.get(ticket.id);
+      if (deal) owners.set(String(deal), String(ticket.id));
+    }
+    const answered = await this.store
+      .collection('quality_tickets')
+      .find(
+        {
+          _id: { $in: [...owners.keys()] },
+          $or: [
+            { portalRated: true },
+            { 'requests.answer.score': { $type: 'number' } },
+          ],
+        },
+        { session, projection: { passTicketId: 1 } },
+      )
+      .toArray();
+    const rated = new Set<string>();
+    for (const answer of answered) {
+      const owner = owners.get(String(answer._id));
+      if (
+        owner &&
+        (!answer.passTicketId || String(answer.passTicketId) === owner)
+      )
+        rated.add(owner);
+    }
+    for (const ticket of closed)
+      ticket.rating_missing = !rated.has(String(ticket.id));
   }
   async present(row: any, actor?: OperationsActor) {
     const safe = { ...row };
@@ -401,8 +442,11 @@ export class OperationsSupport {
         author: safe.author_label,
       };
     });
+    const ticket = await this.present(row, actor);
+    if (actor.kind === 'admin')
+      await this.markUnrated([ticket], [row], session);
     return {
-      ticket: await this.present(row, actor),
+      ticket,
       messages: compatibleMessages,
       can_reply:
         !supportReadyToClose(row) &&

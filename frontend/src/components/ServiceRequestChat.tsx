@@ -118,6 +118,14 @@ export function requestWaitTime(value: string) {
   return 'Ждёт ' + Math.floor(minutes / 1440) + ' дн.';
 }
 
+function MissingRatingTag() {
+  return (
+    <span className="shrink-0 whitespace-nowrap rounded-full bg-[var(--status-pending-soft)] px-2 py-0.5 text-xs font-medium text-[var(--alert-text)]">
+      Без оценки
+    </span>
+  );
+}
+
 export function RequestListItem({
   id,
   title,
@@ -126,6 +134,7 @@ export function RequestListItem({
   updatedAt,
   status,
   statusLabel,
+  ratingMissing,
   office,
   attention,
   selected,
@@ -138,6 +147,7 @@ export function RequestListItem({
   updatedAt?: string;
   status: string;
   statusLabel: string;
+  ratingMissing?: boolean;
   office: RequestOfficeMetadata;
   attention?: string;
   selected: boolean;
@@ -178,6 +188,7 @@ export function RequestListItem({
       )}
       <span className="request-list-item__bottom">
         <OperationsStatusBadge status={status} label={statusLabel} />
+        {ratingMissing && <MissingRatingTag />}
         {attention ? (
           <span className="request-list-item__attention">
             <span />
@@ -199,6 +210,7 @@ export function RequestDetailHeader({
   topic,
   status,
   statusLabel,
+  ratingMissing,
   office,
   children,
   compactOffice = false,
@@ -210,6 +222,7 @@ export function RequestDetailHeader({
   topic?: string;
   status: string;
   statusLabel: string;
+  ratingMissing?: boolean;
   office: RequestOfficeMetadata;
   children?: ReactNode;
   compactOffice?: boolean;
@@ -224,6 +237,7 @@ export function RequestDetailHeader({
       </div>
       <RequestOfficeSummary {...office} compact={compactOffice} />
       <div className="request-detail__metadata">
+        {ratingMissing && <MissingRatingTag />}
         {requester && <span>{requester}</span>}
         {topic && <span>{topic}</span>}
         {createdAt && <time title="Создано">{operationDate(createdAt)}</time>}

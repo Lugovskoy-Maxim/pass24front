@@ -980,7 +980,9 @@ export class AuthService {
     }
 
     if (user.isBlocked) {
-      throw new UnauthorizedException('Учётная запись заблокирована');
+      throw new UnauthorizedException(
+        'Учётная запись заблокирована. Обратитесь к администратору бизнес-центра.',
+      );
     }
 
     const offices = await this.getUserOffices(

@@ -688,6 +688,7 @@ export default function ServiceRequestsPage() {
                     updatedAt={ticket.last_message_at}
                     status={ticket.status}
                     statusLabel={ticket.status_label}
+                    ratingMissing={ticket.rating_missing}
                     office={{
                       office: ticket.office,
                       offices: ticket.offices,
@@ -759,6 +760,7 @@ export default function ServiceRequestsPage() {
                       topic={detail.ticket.topic_label}
                       status={detail.ticket.status}
                       statusLabel={detail.ticket.status_label}
+                      ratingMissing={detail.ticket.rating_missing}
                       office={office}
                       compactOffice
                     />

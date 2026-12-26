@@ -238,8 +238,7 @@ export class ResidentBookingsController {
       canSpendHours,
       mode,
       invoiceAvailable:
-        profile.type === 'company' &&
-        (mode !== 'mstyle' || profile.privateDataComplete === true),
+        profile.type === 'company' && profile.privateDataComplete === true,
       kioskBookingEnabled:
         req.user.kioskRoomId !== undefined &&
         (mode === 'pass' || !!kioskSession),
@@ -461,24 +460,21 @@ export class ResidentBookingsController {
     if (input.writeoff_min || input.payment_method === 'balance')
       await this.identity.assertCanSpendHours(actor, profile.profileId);
     if (user.kioskRoomId === undefined && !canManageBookings(user)) {
-      if (
-        body.paymentMethod !== undefined &&
-        !['cash', 'invoice', 'qr_code', 'card_online'].includes(
-          body.paymentMethod,
-        )
-      )
-        fail('validation_error', 'Этот способ оплаты недоступен.', 422);
-      if (
-        input.payment_method === 'invoice' &&
-        (profile.type !== 'company' ||
-          (body.payer !== undefined &&
-            !['ooo', 'ip'].includes(body.payer?.type)))
-      )
-        fail(
-          'invoice_not_available',
-          'Оплата по счёту доступна для организаций и ИП.',
-          422,
-        );
+      if (!['invoice', 'qr_code', 'card_online'].includes(body.paymentMethod))
+        fail('validation_error', 'Выберите оплату онлайн или по счёту.', 422);
+      if (input.payment_method === 'invoice') {
+        const eligible =
+          body.payer === undefined
+            ? profile.type === 'company' && profile.privateDataComplete === true
+            : ['ooo', 'ip'].includes(body.payer?.type) &&
+              (await this.ownershipMode()) === 'pass';
+        if (!eligible)
+          fail(
+            'invoice_not_available',
+            'Для оплаты по счёту укажите реквизиты организации или ИП.',
+            422,
+          );
+      }
       const catalog = await this.bookings.pricedCatalog(actor, input);
       if (
         !catalog.rooms.some(
@@ -561,7 +557,10 @@ export class ResidentBookingsController {
       );
     if (mode === 'mstyle' && (webTenant || user.kioskRoomId !== undefined)) {
       if (webTenant) {
-        if (input.payment_method === 'invoice' && !profile.privateDataComplete)
+        if (
+          input.payment_method === 'invoice' &&
+          (body.payer !== undefined || !profile.privateDataComplete)
+        )
           fail(
             'profile_data_required',
             'Для оплаты по счёту заполните реквизиты в профиле.',

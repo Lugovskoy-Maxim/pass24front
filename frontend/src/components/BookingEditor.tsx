@@ -37,7 +37,11 @@ function intervalIsFree(segment: Segment, slots: BookingSlot[]) {
   return (
     matched[0]?.start_minute === start &&
     matched.at(-1)?.end_minute === end &&
-    matched.every((slot) => slot.state === 'free')
+    matched.every(
+      (slot, index) =>
+        slot.state === 'free' &&
+        (index === 0 || matched[index - 1].end_minute === slot.start_minute),
+    )
   );
 }
 
@@ -84,25 +88,54 @@ function BookingTimeSlots({
   const now = Date.now();
   const isPast = (minute: number) =>
     Date.parse(date + 'T' + clock(minute) + ':00+03:00') <= now;
-  const canExtend =
-    end > start &&
-    !isPast(start) &&
+  const usable =
+    end > start && !isPast(start) && intervalIsFree(segment, slots);
+  const single =
+    usable &&
     slots.some(
-      (part) => part.state === 'free' && part.start_minute === start,
-    ) &&
-    !slots.some(
-      (part) =>
-        part.state !== 'free' &&
-        part.start_minute < end &&
-        part.end_minute > start,
+      (slot) => slot.start_minute === start && slot.end_minute === end,
     );
+  const selectTime = (slot: BookingSlot) => {
+    const next = {
+      date,
+      start_minute: slot.start_minute,
+      end_minute: slot.end_minute,
+    };
+    if (
+      usable &&
+      (single || slot.start_minute === end || slot.end_minute === start)
+    ) {
+      const range = {
+        date,
+        start_minute: Math.min(start, slot.start_minute),
+        end_minute: Math.max(end, slot.end_minute),
+      };
+      if (intervalIsFree(range, slots)) {
+        onSelect(range);
+        return;
+      }
+    }
+    onSelect(next);
+  };
   return (
     <>
-      {end > start && !intervalIsFree(segment, slots) && (
-        <p role="status">
-          Выбранный интервал недоступен. Выберите свободное время.
-        </p>
-      )}
+      <div
+        className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm"
+        role="status"
+      >
+        {usable ? (
+          <strong className="tabular-nums">
+            {clock(start)}–{clock(end)} · {end - start} мин
+          </strong>
+        ) : (
+          <span>Выберите свободное время.</span>
+        )}
+        <span className="text-[var(--muted)]">
+          {single
+            ? 'Выберите последний интервал подряд. Через занятое время начнётся новый выбор.'
+            : 'Нажмите первый и последний интервалы или соседний, чтобы продлить бронь.'}
+        </span>
+      </div>
       <div
         className="booking-calendar-grid"
         role="group"
@@ -112,32 +145,29 @@ function BookingTimeSlots({
           const available = slot.state === 'free';
           const past = isPast(slot.start_minute);
           const selected =
-            available &&
-            !past &&
-            slot.start_minute >= start &&
-            slot.end_minute <= end;
-          const extend = canExtend && slot.start_minute === end;
+            usable && slot.start_minute >= start && slot.end_minute <= end;
+
           return (
             <button
               key={slot.start_minute}
               type="button"
-              className={`booking-calendar-slot${selected ? ' ring-2 ring-[var(--accent)]' : ''}`}
-              data-state={slot.state}
+              className="booking-calendar-slot"
+              data-state={past && available ? 'past' : slot.state}
               aria-pressed={selected}
               disabled={!available || past}
-              onClick={() =>
-                onSelect({
-                  date,
-                  start_minute: extend ? start : slot.start_minute,
-                  end_minute: slot.end_minute,
-                })
-              }
+              onClick={() => selectTime(slot)}
             >
               <strong>
                 {clock(slot.start_minute)}–{clock(slot.end_minute)}
               </strong>
               <span>
-                {!available ? 'Занято' : past ? 'Прошло' : 'Свободно'}
+                {!available
+                  ? 'Занято'
+                  : past
+                    ? 'Прошло'
+                    : selected
+                      ? 'Выбрано'
+                      : 'Свободно'}
               </span>
             </button>
           );
@@ -552,25 +582,18 @@ export function BookingEditor({
                   )}
                 </div>
                 {wizard && !!room && segment.date && (
-                  <>
-                    <p className="text-sm text-[var(--muted)]">
-                      Выберите начало в расписании. Нажмите соседний свободный
-                      слот, чтобы продлить интервал.
-                    </p>
-                    <BookingTimeSlots
-                      key={room + ':' + segment.date}
-                      room={room}
-                      segment={segment}
-                      onSelect={(next) => {
-                        setSegments((items) =>
-                          items.map((item, index) =>
-                            index === i ? next : item,
-                          ),
-                        );
-                        setQuote(null);
-                      }}
-                    />
-                  </>
+                  <BookingTimeSlots
+                    key={room + ':' + segment.date}
+                    room={room}
+                    segment={segment}
+                    onSelect={(next) => {
+                      setError('');
+                      setSegments((items) =>
+                        items.map((item, index) => (index === i ? next : item)),
+                      );
+                      setQuote(null);
+                    }}
+                  />
                 )}
               </div>
             ))}

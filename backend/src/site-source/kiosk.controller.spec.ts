@@ -468,6 +468,7 @@ describe('meeting room kiosk access', () => {
         officeId: 'own',
         roomId: 301,
         date: '2099-10-20',
+        paymentMethod: 'qr_code',
         startMinute: 600,
         endMinute: 660,
         rulesAccepted: true,
@@ -521,7 +522,7 @@ describe('meeting room kiosk access', () => {
           room_id: 301,
         }),
         'key',
-        undefined,
+        expect.any(Function),
         undefined,
       );
       await expect(
@@ -529,6 +530,43 @@ describe('meeting room kiosk access', () => {
       ).rejects.toMatchObject({ status: 422 });
       await expect(
         api.create(req, { ...draft, paymentMethod: 'invoice' }, 'invoice'),
+      ).rejects.toMatchObject({ status: 422 });
+      for (const paymentMethod of ['cash', 'balance', undefined]) {
+        await expect(
+          api.quote(req, { ...draft, paymentMethod }),
+        ).rejects.toMatchObject({ status: 422 });
+        await expect(
+          api.create(req, { ...draft, paymentMethod }, 'invalid'),
+        ).rejects.toMatchObject({ status: 422 });
+      }
+      const invoice = {
+        ...draft,
+        paymentMethod: 'invoice',
+        payer: {
+          type: 'ooo',
+          values: {
+            company: {
+              fullName: 'ООО Пример',
+              inn: '1234567890',
+              ogrn: '1234567890123',
+            },
+          },
+        },
+      };
+      await api.quote(req, invoice);
+      await api.create(req, invoice, 'company');
+      expect(create).toHaveBeenLastCalledWith(
+        actor,
+        expect.objectContaining({
+          payment_method: 'invoice',
+          booking_payer: invoice.payer,
+        }),
+        'company',
+        undefined,
+        undefined,
+      );
+      await expect(
+        api.quote(req, { ...invoice, payer: { type: 'individual' } }),
       ).rejects.toMatchObject({ status: 422 });
       await api.create(req, { ...draft, paymentMethod: 'qr_code' }, 'online');
       expect(create).toHaveBeenLastCalledWith(
@@ -544,6 +582,9 @@ describe('meeting room kiosk access', () => {
         status: 409,
       });
       mode = 'mstyle';
+      await expect(
+        api.create(req, invoice, 'remote-company'),
+      ).rejects.toMatchObject({ status: 422 });
       quote.mockResolvedValue({
         pricing_fingerprint: 'price',
         total_amount_minor: 5000,

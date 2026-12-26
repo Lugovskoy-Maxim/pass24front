@@ -129,6 +129,30 @@ export class QualityAdminController {
     private readonly users?: Model<UserDocument>,
   ) {}
 
+  private async resolveTenant(
+    current: QualityTicket,
+    manual = current.officeId?.trim(),
+  ) {
+    const passTicket = current.passTicketId
+      ? await this.store.collection('tickets').findOne(
+          {
+            id: Number(current.passTicketId),
+            'bitrix.deal_id': Number(current._id),
+          },
+          { projection: { office_id: 1, owner_subject: 1 } },
+        )
+      : null;
+    const resolve = await loadQualityDirectory(this.store, this.users);
+    return resolve({
+      title: current.title,
+      company: current.companyName,
+      companyId: current.companyId,
+      manual,
+      officeId: passTicket?.office_id,
+      subject: passTicket?.owner_subject,
+    });
+  }
+
   @Get(':id/email-recipient')
   @Header('Cache-Control', 'no-store')
   async emailRecipient(@Param('id') id: string) {
@@ -137,12 +161,30 @@ export class QualityAdminController {
       throw new NotFoundException();
     const ticket = await this.store
       .collection<QualityTicket>('quality_tickets')
-      .findOne({ _id: id }, { projection: { stageName: 1, portalRated: 1 } });
+      .findOne({ _id: id }, { projection: { requests: 0 } });
     if (!ticket) throw new NotFoundException();
     if (ticket.portalRated || !ratingStage.test(ticket.stageName ?? ''))
       throw new ConflictException(
         'На текущей стадии отправка письма недоступна',
       );
+    if (this.users) {
+      const match = await this.resolveTenant(ticket);
+      if (ticket.tenantId && ticket.tenantId !== match.tenant?.id)
+        throw new ConflictException(
+          'Арендатор изменился. Проверьте офис и обновите заявку.',
+        );
+      if (match.tenant) {
+        const email = match.tenant.email?.trim();
+        return {
+          source: 'pass',
+          email: email && email.length <= 254 && isEmail(email) ? email : null,
+        };
+      }
+      if (match.reason !== 'none')
+        throw new ConflictException(
+          'Не удалось однозначно определить арендатора. Проверьте офис и компанию.',
+        );
+    }
     if (!this.bitrix?.enabled())
       throw new BadRequestException('Подключение к Битрикс24 отключено');
 
@@ -663,24 +705,7 @@ export class QualityAdminController {
     if (typeof officeId === 'string') {
       const current = await tickets.findOne({ _id: id });
       if (!current) throw new NotFoundException();
-      const passTicket = current.passTicketId
-        ? await this.store.collection('tickets').findOne(
-            {
-              id: Number(current.passTicketId),
-              'bitrix.deal_id': Number(id),
-            },
-            { projection: { office_id: 1, owner_subject: 1 } },
-          )
-        : null;
-      const resolve = await loadQualityDirectory(this.store, this.users);
-      match = resolve({
-        title: current.title,
-        company: current.companyName,
-        companyId: current.companyId,
-        manual: officeId.trim(),
-        officeId: passTicket?.office_id,
-        subject: passTicket?.owner_subject,
-      });
+      match = await this.resolveTenant(current, officeId.trim());
     }
     const ticket = await tickets.findOneAndUpdate(
       { _id: id },

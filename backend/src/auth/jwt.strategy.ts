@@ -63,7 +63,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       );
     }
     if (user.isBlocked) {
-      throw new UnauthorizedException('Учётная запись заблокирована');
+      throw new UnauthorizedException(
+        'Учётная запись заблокирована. Обратитесь к администратору бизнес-центра.',
+      );
     }
     const permissions = await this.accessConfigService.getPermissionsForRole(
       user.role || 'tenant',

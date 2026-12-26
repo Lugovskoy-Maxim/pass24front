@@ -180,12 +180,15 @@ export class NotificationsService implements OnModuleInit {
       extra?: Record<string, unknown>;
       topic?: string;
     },
+    includeEmployees = true,
   ) {
     const recipients = await this.userModel
       .find({
         $or: [
           { _id: new Types.ObjectId(tenantId) },
-          { parentTenantId: new Types.ObjectId(tenantId) },
+          ...(includeEmployees
+            ? [{ parentTenantId: new Types.ObjectId(tenantId) }]
+            : []),
         ],
         isActive: true,
         isBlocked: { $ne: true },
@@ -364,6 +367,22 @@ export class NotificationsService implements OnModuleInit {
 
   private hashRenewalToken(token: string) {
     return createHash('sha256').update(token).digest('hex');
+  }
+
+  async notifyRequestClosed(userId: string, id: number, canRate: boolean) {
+    if (!Types.ObjectId.isValid(userId)) return;
+    await this.pushToTenant(
+      userId,
+      {
+        title: 'Обращение №' + id + ' закрыто',
+        body: canRate
+          ? 'Оцените работу службы сервиса в чате.'
+          : 'Откройте чат, чтобы посмотреть ответ.',
+        tag: 'request-closed-' + id,
+        url: '/requests?id=' + id,
+      },
+      false,
+    );
   }
 
   async notifyOfficeStatus(input: {

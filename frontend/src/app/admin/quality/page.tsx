@@ -873,7 +873,11 @@ export default function QualityPage() {
                                   <QualityEmailForm
                                     id={ticket._id}
                                     busy={busy}
-                                    crmAvailable={Boolean(ticket.crmUrl)}
+                                    recipientAvailable={Boolean(
+                                      ticket.crmUrl ||
+                                      (ticket.tenantName &&
+                                        /^\d+$/.test(ticket._id)),
+                                    )}
                                     ratingLinkAvailable={!latest?.answer}
                                     onLinkCreated={() =>
                                       void load().catch(() => undefined)

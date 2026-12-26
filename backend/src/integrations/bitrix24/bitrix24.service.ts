@@ -3,12 +3,16 @@ import {
   Logger,
   OnModuleDestroy,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import { GridFSBucket, ObjectId } from 'mongodb';
-import { createHash, randomUUID } from 'crypto';
+import { NotificationsService } from '../../notifications/notifications.service';
+import { createHash, randomBytes, randomUUID } from 'crypto';
 import { OperationsStore } from '../../operations/operations.store';
 import {
   OperationsActor,
+  parseMoscow,
+  supportReadyToClose,
   sqlNow,
   integer,
   fail,
@@ -48,6 +52,7 @@ export class Bitrix24Service implements OnModuleInit, OnModuleDestroy {
   constructor(
     readonly store: OperationsStore,
     readonly client: Bitrix24Client,
+    @Optional() private readonly notifications?: NotificationsService,
   ) {}
   async onModuleInit() {
     await this.store
@@ -671,7 +676,7 @@ export class Bitrix24Service implements OnModuleInit, OnModuleDestroy {
       .collection('messages')
       .find({
         request_id: id,
-        'bitrix.direction': { $ne: 'in' },
+        'bitrix.direction': { $nin: ['in', 'local'] },
         'bitrix.sent': { $ne: true },
       })
       .sort({ id: 1 })
@@ -849,7 +854,7 @@ export class Bitrix24Service implements OnModuleInit, OnModuleDestroy {
         const original = await this.store.collection('messages').findOne({
           id: Number(ownMarker[1]),
           request_id: ticket.id,
-          'bitrix.direction': { $ne: 'in' },
+          'bitrix.direction': { $nin: ['in', 'local'] },
         });
         if (original) {
           await this.store.collection('messages').updateOne(
@@ -1042,18 +1047,101 @@ export class Bitrix24Service implements OnModuleInit, OnModuleDestroy {
     const stageName =
       funnel.stages.find((stage) => stage.id === String(deal.STAGE_ID))?.name ||
       String(deal.STAGE_ID);
-    await this.store.transaction(async (session) => {
+    const closed = await this.store.transaction(async (session) => {
       await this.store.assertWritable(session);
       const row = await this.store
         .collection('tickets')
         .findOne({ id: ticket.id }, { session });
-      if (!row) return;
+      if (!row || Number(row.bitrix?.deal_id) !== dealId) return;
       const status = crmTicketStatus(deal, funnel.stages);
+      const closing =
+        status === 'completed' &&
+        row.status !== status &&
+        !supportReadyToClose(row);
+      const now = new Date();
+      const seq = (row.message_seq || 0) + 1;
+      const text = 'Обращение закрыто.';
+      let canRate = false;
+      if (closing) {
+        await this.store.collection('messages').insertOne(
+          {
+            id: await this.store.nextId('messages', session),
+            request_id: row.id,
+            author_type: 'support',
+            author_ref: SYSTEM.ref,
+            bitrix: { direction: 'local' },
+            author_label: 'Служба сервиса',
+            author_role: 'Служба сервиса',
+            message_text: text,
+            created_at: sqlNow(now),
+            attachments: [],
+          },
+          { session },
+        );
+        const quality = this.store.collection('quality_tickets');
+        const local = await quality.findOne(
+          { _id: 'service:' + row.id, portalRated: true },
+          { session, projection: { _id: 1 } },
+        );
+        if (!local) {
+          const key = String(dealId);
+          const current = await quality.findOne({ _id: key }, { session });
+          if (
+            !current?.portalRated &&
+            !current?.requests?.some((r) => r.answer) &&
+            (!current?.passTicketId || current.passTicketId === String(row.id))
+          ) {
+            const latest = current?.requests?.at(-1);
+            await quality.updateOne(
+              { _id: key },
+              {
+                $setOnInsert: {
+                  title: row.subject,
+                  createdAt: new Date(parseMoscow(row.created_at)),
+                  source: 'Pass',
+                },
+                $set: {
+                  passTicketId: String(row.id),
+                  stageName,
+                  ...(latest
+                    ? {
+                        ['requests.' +
+                        (current!.requests.length - 1) +
+                        '.chat']: true,
+                        ['requests.' +
+                        (current!.requests.length - 1) +
+                        '.chatAt']: now,
+                      }
+                    : {
+                        requests: [
+                          {
+                            token: randomBytes(16).toString('base64url'),
+                            createdAt: now,
+                            chat: true,
+                            chatAt: now,
+                            autoChat: true,
+                          },
+                        ],
+                      }),
+                },
+              },
+              { session, upsert: true },
+            );
+            canRate = true;
+          }
+        }
+      }
       await this.store.collection('tickets').updateOne(
         { id: ticket.id },
         {
           $set: {
             status,
+            ...(closing && {
+              message_seq: seq,
+              last_support_seq: seq,
+              last_message_preview: text,
+              last_message_at: sqlNow(now),
+            }),
             'bitrix.stage_id': String(deal.STAGE_ID),
             'bitrix.stage_name': stageName,
             'bitrix.last_synced_at': sqlNow(),
@@ -1077,7 +1165,28 @@ export class Bitrix24Service implements OnModuleInit, OnModuleDestroy {
           { from: row.status, to: status, stage_id: deal.STAGE_ID },
           session,
         );
+      if (closing) return { subject: row.owner_subject, canRate };
     });
+    if (closed?.subject && this.notifications) {
+      try {
+        const owner = await this.store
+          .canonical('identities')
+          .findOne(
+            { subject: closed.subject, identityStatus: 'active' },
+            { projection: { userId: 1 } },
+          );
+        if (owner?.userId)
+          await this.notifications.notifyRequestClosed(
+            owner.userId,
+            ticket.id,
+            closed.canRate,
+          );
+      } catch {
+        this.logger.warn(
+          'Не удалось отправить уведомление о закрытии обращения №' + ticket.id,
+        );
+      }
+    }
   }
   private async updateImportedMessage(
     message: any,

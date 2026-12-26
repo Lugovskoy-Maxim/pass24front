@@ -44,6 +44,7 @@ export type Ticket = {
   created_at: string;
   last_message_preview: string;
   needs_action: boolean;
+  rating_missing?: boolean;
   unread_for_customer?: boolean;
   unread_for_support?: boolean;
   crm?: {

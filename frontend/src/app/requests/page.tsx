@@ -533,7 +533,7 @@ function Requests() {
                       </button>
                     </div>
                   </form>
-                ) : (
+                ) : detail.ratingRequests?.length ? null : (
                   <p className="request-closed">
                     <LockKeyhole size={15} />
                     Обращение закрыто.
