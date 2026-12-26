@@ -27,10 +27,14 @@ const { validateAttachment } = require('../dist/operations/operations.support');
     },
   };
   const bitrix = new Bitrix24Client(new ConfigService());
-  result.sms.ratingTextEnabled = await new SmsService(new ConfigService()).ratingTextEnabled();
+  result.sms.ratingTextEnabled = await new SmsService(
+    new ConfigService(),
+  ).ratingTextEnabled();
   result.rating = {
     publicUrlConfigured: /^https:\/\//.test(process.env.PUBLIC_APP_URL || ''),
-    smtpConfigured: Boolean(process.env.SMTP_HOST && process.env.SMTP_HOST !== 'mailpit'),
+    smtpConfigured: Boolean(
+      process.env.SMTP_HOST && process.env.SMTP_HOST !== 'mailpit',
+    ),
   };
   result.bitrix = {
     enabled: bitrix.enabled(),
