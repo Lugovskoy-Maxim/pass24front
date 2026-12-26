@@ -327,6 +327,51 @@ export class Bitrix24Service implements OnModuleInit, OnModuleDestroy {
       next: result.next ?? null,
     };
   }
+  async companyRequests(id: number, start: number) {
+    const { result: company } = await this.client.call<any>('crm.company.get', {
+      id,
+    });
+    const response = await this.client.call<any[]>('crm.deal.list', {
+      filter: { COMPANY_ID: id },
+      select: ['ID', 'TITLE', 'STAGE_ID', 'DATE_CREATE', 'CATEGORY_ID'],
+      order: { ID: 'DESC' },
+      start,
+    });
+    return {
+      company: { id, name: String(company?.TITLE || '') },
+      items: response.result.map((deal) => ({
+        id: Number(deal.ID),
+        title: String(deal.TITLE || ''),
+        stage: String(deal.STAGE_ID || ''),
+        date: String(deal.DATE_CREATE || ''),
+        category: String(deal.CATEGORY_ID || ''),
+      })),
+      next: response.next ?? null,
+    };
+  }
+  async companySuggestions(names: string[]) {
+    const normalize = (value: string) =>
+      value
+        .toLocaleLowerCase('ru')
+        .replace(/^(?:ооо|ип|llc|ooo)(?:\s|[«"“])+/iu, '')
+        .replace(/[^\p{L}\p{N}]+/gu, ' ')
+        .trim()
+        .replace(/\s+/g, ' ');
+    const found = new Map<
+      number,
+      { id: number; name: string; matchedBy: string }
+    >();
+    for (const name of names.slice(0, 10)) {
+      const term = normalize(name);
+      if (term.length < 3) continue;
+      const result = await this.companies(term);
+      for (const company of result.items) {
+        if (normalize(company.name) === term)
+          found.set(company.id, { ...company, matchedBy: name });
+      }
+    }
+    return { items: [...found.values()] };
+  }
   async tenantCompany(profileId: string) {
     const state = await this.store
       .collection('bitrix_state')
@@ -1003,10 +1048,7 @@ export class Bitrix24Service implements OnModuleInit, OnModuleDestroy {
         .collection('tickets')
         .findOne({ id: ticket.id }, { session });
       if (!row) return;
-      const hasUnreadMessages =
-        (row.last_customer_seq || 0) > (row.support_read_seq || 0) ||
-        (row.last_support_seq || 0) > (row.customer_read_seq || 0);
-      const status = crmTicketStatus(deal, funnel.stages, hasUnreadMessages);
+      const status = crmTicketStatus(deal, funnel.stages);
       await this.store.collection('tickets').updateOne(
         { id: ticket.id },
         {

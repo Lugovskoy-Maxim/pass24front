@@ -134,6 +134,60 @@ export class AdminService {
       },
     };
   }
+  async compareCompanyNames(name: string, titles: string[]) {
+    const normalize = (value: string) =>
+      value
+        .toLocaleLowerCase('ru')
+        .replace(/[^\p{L}\p{N}]+/gu, ' ')
+        .trim()
+        .replace(/^(?:ооо|ип|llc|ooo)\s+/u, '')
+        .trim();
+    const crmName = normalize(name);
+    const normalizedTitles = titles.map(normalize);
+    const users = await this.userModel
+      .find({ role: 'tenant' })
+      .select('fullName company companyShortName')
+      .lean();
+    return users.flatMap((user) => {
+      const names = [user.company, user.companyShortName].filter(
+        (n): n is string => !!n,
+      );
+      const match = names.find((n) => {
+        const key = normalize(n);
+        return (
+          key.length >= 3 &&
+          (key === crmName ||
+            normalizedTitles.some((title) =>
+              (' ' + title + ' ').includes(' ' + key + ' '),
+            ))
+        );
+      });
+      return match
+        ? [
+            {
+              id: String(user._id),
+              name: user.fullName,
+              company: match,
+              reason:
+                normalize(match) === crmName
+                  ? 'Название компании'
+                  : 'Название заявки',
+            },
+          ]
+        : [];
+    });
+  }
+
+  async tenantCompanyNames(id: string) {
+    const user = await this.userModel
+      .findById(id)
+      .select('company companyShortName')
+      .lean();
+    return [user?.company, user?.companyShortName].filter(
+      (name): name is string => !!name?.trim(),
+    );
+  }
+
   async tenantProfileId(id: string) {
     const user = await this.requireMstyleTenantOwner(id);
     await this.identities.ensureFromUser(user);

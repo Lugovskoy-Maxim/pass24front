@@ -1058,7 +1058,7 @@ describe('Daily MySQL and Bitrix24 with transactional Mongo storage', () => {
       false,
     );
   });
-  it('waits for unread messages on both sides before closing a ready CRM request', async () => {
+  it('closes a ready CRM request even when messages are unread', async () => {
     const created = await create();
     await worker.tick();
     const id = created.ticket.id;
@@ -1072,9 +1072,9 @@ describe('Daily MySQL and Bitrix24 with transactional Mongo storage', () => {
     const readyFunnel = { ...funnel, stages: [...funnel.stages, readyStage] };
     deals[0].STAGE_ID = readyStage.id;
     await worker.syncTicket(ticket, readyFunnel);
-    expect((await support.detail(resident, id)).can_reply).toBe(true);
+    expect((await support.detail(resident, id)).can_reply).toBe(false);
     expect((await support.detail(admin, id)).ticket).toMatchObject({
-      status_label: 'Можно закрывать',
+      status_label: 'Закрыта',
       needs_action: false,
     });
     expect((await support.list(admin, { needs_action: '1' })).total).toBe(0);
@@ -1082,7 +1082,7 @@ describe('Daily MySQL and Bitrix24 with transactional Mongo storage', () => {
     await support.read(admin, id, {}, 'read-customer-request');
     operatorComment();
     await worker.syncTicket(ticket, readyFunnel);
-    expect((await support.detail(resident, id)).can_reply).toBe(true);
+    expect((await support.detail(resident, id)).can_reply).toBe(false);
 
     await support.read(resident, id, {}, 'read-operator-reply');
     await worker.syncTicket(ticket, readyFunnel);

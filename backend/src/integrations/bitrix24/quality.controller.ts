@@ -430,8 +430,20 @@ export class QualityAdminController {
         : {}),
       ...(importantOnly === 'true' ? { important: true } : {}),
     };
+    let createdRange: { $gte: Date; $lt: Date } | undefined;
+    if (week !== undefined) {
+      try {
+        const [start, end] = qualityWeekBounds(week);
+        createdRange = { $gte: new Date(start), $lt: new Date(end) };
+      } catch {
+        throw new BadRequestException(
+          'Укажите понедельник в формате ГГГГ-ММ-ДД',
+        );
+      }
+    }
     const tableFilter = {
       ...filter,
+      ...(createdRange ? { createdAt: createdRange } : {}),
       ...(hideOpen === 'true'
         ? {
             $nor: [
@@ -447,11 +459,7 @@ export class QualityAdminController {
     const page = Math.min(requestedPage, pages);
     const rows = await collection
       .find(tableFilter)
-      .sort(
-        ['answered', 'low', 'pass', 'service'].includes(rating)
-          ? { 'requests.answer.receivedAt': -1, _id: -1 }
-          : { createdAt: -1, _id: -1 },
-      )
+      .sort({ createdAt: -1, _id: -1 })
       .skip((page - 1) * pageSize)
       .limit(pageSize)
       .toArray();
@@ -567,16 +575,7 @@ export class QualityAdminController {
         const reportRows = await collection
           .find(
             {
-              $and: [
-                filter,
-                {
-                  $or: [
-                    { createdAt: range },
-                    { 'requests.createdAt': range },
-                    { 'requests.answer.receivedAt': range },
-                  ],
-                },
-              ],
+              $and: [filter, { createdAt: range }],
             },
             {
               projection: {
@@ -665,15 +664,13 @@ export class QualityAdminController {
       const current = await tickets.findOne({ _id: id });
       if (!current) throw new NotFoundException();
       const passTicket = current.passTicketId
-        ? await this.store
-            .collection('tickets')
-            .findOne(
-              {
-                id: Number(current.passTicketId),
-                'bitrix.deal_id': Number(id),
-              },
-              { projection: { office_id: 1, owner_subject: 1 } },
-            )
+        ? await this.store.collection('tickets').findOne(
+            {
+              id: Number(current.passTicketId),
+              'bitrix.deal_id': Number(id),
+            },
+            { projection: { office_id: 1, owner_subject: 1 } },
+          )
         : null;
       const resolve = await loadQualityDirectory(this.store, this.users);
       match = resolve({

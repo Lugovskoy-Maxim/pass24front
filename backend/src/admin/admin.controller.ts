@@ -1,3 +1,5 @@
+import { AuthService } from '../auth/auth.service';
+import { CreateTenantEmployeeDto } from '../auth/dto/create-tenant-employee.dto';
 /**
  * Админ API: /api/admin/*
  * Guard: JWT + PermissionsGuard; класс требует admin.panel,
@@ -70,6 +72,7 @@ import { MstyleManualTestingService } from '../integrations/mstyle-v2/mstyle-v2.
 export class AdminController {
   constructor(
     private readonly adminService: AdminService,
+    private readonly authService: AuthService,
     private readonly accessConfigService: AccessConfigService,
     private readonly auditService: AuditService,
     private readonly siteSettingsService: SiteSettingsService,
@@ -186,6 +189,69 @@ export class AdminController {
     if (!Number.isSafeInteger(offset) || offset < 0)
       throw new BadRequestException('Некорректная страница.');
     return this.bitrix.companies(search, offset);
+  }
+  @Post('users/:id/tenant-employees')
+  @RequireAllPermissions('admin.users')
+  addTenantEmployee(
+    @Param('id') id: string,
+    @Body() dto: CreateTenantEmployeeDto,
+    @Req() req: any,
+  ) {
+    return this.authService.addTenantEmployee(id, dto, {
+      userId: req.user.userId,
+      email: req.user.email,
+      role: req.user.role,
+    });
+  }
+  @Get('bitrix/companies/:id/requests')
+  @RequireAllPermissions('admin.users')
+  @UseFilters(OperationsExceptionFilter)
+  async companyRequests(
+    @Param('id') id: string,
+    @Query('start') start?: string,
+  ) {
+    const companyId = Number(id);
+    const offset = Number(start || 0);
+    if (
+      !Number.isSafeInteger(companyId) ||
+      companyId < 1 ||
+      !Number.isSafeInteger(offset) ||
+      offset < 0
+    )
+      throw new BadRequestException('Некорректный запрос.');
+    const data = await this.bitrix.companyRequests(companyId, offset);
+    const matches = await this.adminService.compareCompanyNames(
+      data.company.name,
+      data.items.map((item) => item.title),
+    );
+    return { ...data, matches };
+  }
+  @Get('users/:id/bitrix-company/suggestions')
+  @RequireAllPermissions('admin.users')
+  @UseFilters(OperationsExceptionFilter)
+  async tenantCompanySuggestions(@Param('id') id: string) {
+    await this.adminService.tenantProfileId(id);
+    const companyNames = await this.adminService.tenantCompanyNames(id);
+    const offices = await this.adminService.getTenantOffices(id);
+    const { profile } = await this.adminService.getUserMstyleProfile(id);
+    const data = profile.privateData as Record<string, unknown>;
+    const names = [
+      ...new Set(
+        [
+          ...companyNames,
+          ...(companyNames.length
+            ? []
+            : offices.map((office) => office.company)),
+          (data.company as { fullName?: string } | undefined)?.fullName,
+          data.companyName,
+          data.companyShortName,
+        ].filter(
+          (value): value is string =>
+            typeof value === 'string' && !!value.trim(),
+        ),
+      ),
+    ];
+    return this.bitrix.companySuggestions(names);
   }
   @Get('users/:id/bitrix-company')
   @RequireAllPermissions('admin.users')

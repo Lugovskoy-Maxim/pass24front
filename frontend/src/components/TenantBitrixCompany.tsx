@@ -9,6 +9,9 @@ export function TenantBitrixCompany({ userId }: { userId: string }) {
   const [saved, setSaved] = useState<Company | null>(null);
   const [selected, setSelected] = useState<Company | null>(null);
   const [expanded, setExpanded] = useState(false);
+  const [suggestions, setSuggestions] = useState<
+    (Company & { matchedBy: string })[]
+  >([]);
   const [query, setQuery] = useState('');
   const search = useDebounce(query);
   const [items, setItems] = useState<Company[]>([]);
@@ -69,6 +72,22 @@ export function TenantBitrixCompany({ userId }: { userId: string }) {
       if (searchVersion.current === version) searchVersion.current += 1;
     };
   }, [search, expanded]);
+  useEffect(() => {
+    if (!expanded) return;
+    let active = true;
+    request<{ items: (Company & { matchedBy: string })[] }>(
+      url + '/suggestions',
+    )
+      .then(({ items }) => {
+        if (active) setSuggestions(items);
+      })
+      .catch(() => {
+        if (active) setSuggestions([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [expanded, url]);
   const more = async () => {
     if (next == null || searching || pageLoading || query !== search) return;
     const version = searchVersion.current;
@@ -150,6 +169,24 @@ export function TenantBitrixCompany({ userId }: { userId: string }) {
             арендатора и его сотрудников будут связаны с ней. Связь сохраняется
             отдельно от остальных полей пользователя.
           </p>
+          {suggestions.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-sm font-medium">
+                Совпадения по профилю и офисам
+              </p>
+              {suggestions.map((company) => (
+                <button
+                  key={company.id}
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setSelected(company)}
+                  aria-pressed={selected?.id === company.id}
+                >
+                  {company.name} · №{company.id} · {company.matchedBy}
+                </button>
+              ))}
+            </div>
+          )}
           <label className="label" htmlFor="crm-company-search">
             Поиск компании в CRM
           </label>

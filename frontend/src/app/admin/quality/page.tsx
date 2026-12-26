@@ -433,8 +433,8 @@ export default function QualityPage() {
             <details className="week-more">
               <summary>Распределение оценок и сравнение</summary>
               <p>
-                Ответы учитываются по дате оценки, включая прошлые заказы. Офис
-                и отметка «Только важные» влияют и на сводку, и на список.
+                Заявки и оценки учитываются по дате создания заявки. Офис и
+                отметка «Только важные» влияют и на сводку, и на список.
               </p>
               {data.previous && (
                 <p className="my-3 text-sm">
@@ -565,7 +565,7 @@ export default function QualityPage() {
         {!!data?.tickets.length && (
           <div className="quality-table">
             <div className="quality-table-heading">
-              <h2>Заявки за всё время</h2>
+              <h2>Заявки за неделю</h2>
               <span>
                 {data.pagination.total.toLocaleString('ru-RU')} найдено
               </span>

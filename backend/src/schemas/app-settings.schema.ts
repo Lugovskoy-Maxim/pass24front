@@ -128,6 +128,9 @@ export class AppSettings {
   })
   faqItems: Array<{ id: string; question: string; answer: string }>;
 
+  @Prop({ type: Number, default: 0 })
+  tenantHelpVersion?: number;
+
   /** Разделы инструкций для панели помощи */
   @Prop({
     type: [

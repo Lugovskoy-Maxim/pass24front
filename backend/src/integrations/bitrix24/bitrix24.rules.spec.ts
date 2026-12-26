@@ -42,3 +42,14 @@ describe('CRM office references', () => {
     },
   );
 });
+
+import { crmTicketStatus } from './bitrix24.rules';
+
+describe('CRM service status', () => {
+  it('closes ready requests even with unread messages', () => {
+    const stages = [
+      { id: 'READY', name: 'Можно закрывать', semantic: 'process', sort: 1 },
+    ];
+    expect(crmTicketStatus({ STAGE_ID: 'READY' }, stages)).toBe('completed');
+  });
+});

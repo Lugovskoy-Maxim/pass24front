@@ -295,6 +295,7 @@ export class OperationsSupport {
       .filter(Boolean);
     return {
       ...safe,
+      ...(supportReadyToClose(row) ? { status: 'completed' } : {}),
       crm,
       topic_key: supportTopic(safe.topic_key) || 'other',
       topic_label: SUPPORT_TOPICS[supportTopic(safe.topic_key) || 'other'],
@@ -307,9 +308,7 @@ export class OperationsSupport {
       office_labels: officeLabels,
       needs_action: supportNeedsAction(row),
       status_label:
-        actor?.kind === 'admin' && supportReadyToClose(row)
-          ? 'Можно закрывать'
-          : SUPPORT_STATUSES[row.status],
+        SUPPORT_STATUSES[supportReadyToClose(row) ? 'completed' : row.status],
       unread_for_customer:
         (row.last_support_seq || 0) > (row.customer_read_seq || 0),
       unread_for_support:
@@ -405,7 +404,9 @@ export class OperationsSupport {
     return {
       ticket: await this.present(row, actor),
       messages: compatibleMessages,
-      can_reply: !['completed', 'cancelled'].includes(row.status),
+      can_reply:
+        !supportReadyToClose(row) &&
+        !['completed', 'cancelled'].includes(row.status),
     };
   }
   async upload(actor: OperationsActor, input: any, key: string = randomUUID()) {
@@ -749,7 +750,10 @@ export class OperationsSupport {
           .collection('tickets')
           .findOne({ id }, { session });
         await this.assertAccess(actor, row, session);
-        if (['completed', 'cancelled'].includes(row.status))
+        if (
+          supportReadyToClose(row) ||
+          ['completed', 'cancelled'].includes(row.status)
+        )
           fail('ticket_closed', 'Обращение закрыто.');
         if (input.revision != null) checkVersion(row, input.revision);
         await this.message(actor, id, text, input.attachment_ids, session);

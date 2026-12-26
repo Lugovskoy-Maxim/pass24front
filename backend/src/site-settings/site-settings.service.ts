@@ -1,3 +1,4 @@
+import { TENANT_FAQ, TENANT_GUIDES } from './tenant-help-updates';
 import { BadRequestException, Injectable, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -105,6 +106,32 @@ export class SiteSettingsService implements OnModuleInit {
       await this.appSettingsModel.updateOne(
         { key: SETTINGS_KEY },
         { $set: { ...MSTYLE_BRAND_DEFAULTS } },
+      );
+      return;
+    }
+
+    if ((existing.tenantHelpVersion || 0) < 1) {
+      const faq = normalizeFaqItems(existing.faqItems);
+      const guides = normalizeGuideSections(existing.helpGuideSections);
+      await this.appSettingsModel.updateOne(
+        { key: SETTINGS_KEY, tenantHelpVersion: { $ne: 1 } },
+        {
+          $set: {
+            faqItems: [
+              ...faq,
+              ...TENANT_FAQ.filter(
+                (item) => !faq.some((row) => row.id === item.id),
+              ),
+            ],
+            helpGuideSections: [
+              ...guides,
+              ...TENANT_GUIDES.filter(
+                (item) => !guides.some((row) => row.id === item.id),
+              ),
+            ],
+            tenantHelpVersion: 1,
+          },
+        },
       );
     }
   }

@@ -10,7 +10,7 @@ describe('weekly quality report', () => {
     answer: { score, receivedAt },
   });
 
-  it('counts all weekly answers and uses only the latest answer per ticket for ratings', () => {
+  it('groups requests and ratings by ticket creation week', () => {
     const result = buildWeeklyQualityReport(
       [
         {
@@ -57,11 +57,11 @@ describe('weekly quality report', () => {
     );
     expect(result).toEqual({
       created: 1,
-      requested: 3,
-      answered: 3,
+      requested: 1,
+      answered: 1,
       excluded: 1,
-      average: 4,
-      distribution: [0, 0, 1, 0, 1],
+      average: 3,
+      distribution: [0, 0, 1, 0, 0],
     });
   });
 

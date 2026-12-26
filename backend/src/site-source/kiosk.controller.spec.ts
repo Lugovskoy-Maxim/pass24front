@@ -393,8 +393,9 @@ describe('meeting room kiosk access', () => {
         type: 'individual',
       };
       let mode = 'pass';
-      const siteRequest = jest.fn(async (path: string, _body?: unknown) => {
+      const siteRequest = jest.fn(async (path: string, payload?: unknown) => {
         if (path === 'kiosk-payment-setup') return 'configured';
+        expect(payload).toEqual(expect.any(Object));
         if (path === 'kiosk-slots')
           return {
             slots: [

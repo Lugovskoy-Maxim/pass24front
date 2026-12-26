@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {usePathname} from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { Bell, X } from 'lucide-react';
 import { api, getPushRenewalUrl } from '@/lib/api';
 import { useAuth } from '@/lib/auth';

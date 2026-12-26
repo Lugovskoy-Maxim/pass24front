@@ -1540,7 +1540,12 @@ export default function AdminSiteSettingsPage() {
           </div>
         )}
 
-        <div className={"mt-6 max-w-4xl flex flex-wrap gap-3 "+(dirty?'admin-save-bar':'')}>
+        <div
+          className={
+            'mt-6 max-w-4xl flex flex-wrap gap-3 ' +
+            (dirty ? 'admin-save-bar' : '')
+          }
+        >
           {dirty && saved && (
             <button
               type="button"

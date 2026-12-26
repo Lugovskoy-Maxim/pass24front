@@ -1385,7 +1385,11 @@ export class AuthService {
    * Пригласить сотрудника: без пароля, письмо со ссылкой (72 ч).
    * isActive=false, invitePending=true до accept.
    */
-  async addTenantEmployee(userId: string, dto: CreateTenantEmployeeDto) {
+  async addTenantEmployee(
+    userId: string,
+    dto: CreateTenantEmployeeDto,
+    actor?: { userId?: string; email?: string; role?: string },
+  ) {
     const owner = await this.userModel.findById(userId);
     if (!owner) throw new UnauthorizedException();
     if (owner.role !== 'tenant' || owner.parentTenantId) {
@@ -1484,7 +1488,7 @@ export class AuthService {
       action: 'tenant.employee_invited',
       entityType: 'user',
       entityId: employee._id,
-      actor: { userId, email: owner.email, role: owner.role },
+      actor: actor || { userId, email: owner.email, role: owner.role },
       details: {
         employeeEmail: email,
         employeeName: personName.fullName,

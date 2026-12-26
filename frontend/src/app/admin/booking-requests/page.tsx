@@ -500,6 +500,7 @@ export default function BookingRequestsPage() {
     }));
   return (
     <AdminLayout
+      compactHeader={showList}
       title={
         editor === 'new'
           ? 'Новая заявка'
@@ -511,7 +512,6 @@ export default function BookingRequestsPage() {
                 ? `Заявка ${b?.number || selectedBookingId}`
                 : 'Бронирования'
       }
-      compactHeader
       actions={
         showList ? (
           <>
@@ -542,7 +542,7 @@ export default function BookingRequestsPage() {
       }
     >
       {showList && (
-        <div className="operations-page">
+        <div className="operations-page operations-page--bookings">
           {counts && !writable && (
             <p className="operations-notice" role="status">
               {counts.mode === 'paused'
@@ -735,7 +735,7 @@ export default function BookingRequestsPage() {
           {error && <PageError message={error} onRetry={load} />}
           {view === 'calendar' && (
             <section
-              className="card p-4 mb-5 space-y-3"
+              className="booking-calendar-panel"
               aria-label="Занятость помещения"
               aria-busy={calendarLoading}
             >
@@ -895,6 +895,11 @@ export default function BookingRequestsPage() {
                       const free = slot.state === 'free' && !slot.booking_id;
                       const past = free && startsAt(slot.start_minute) <= now;
                       const canCreate = free && writable && !past;
+                      const label = past
+                        ? 'Прошло'
+                        : calendarLabels[slot.state] || slot.state;
+                      const description =
+                        start + '–' + clock(slot.end_minute) + ' · ' + label;
                       return (
                         <button
                           key={slot.start_minute}
@@ -902,6 +907,8 @@ export default function BookingRequestsPage() {
                           className="booking-calendar-slot"
                           data-state={past ? 'past' : slot.state}
                           data-nearest={slot === upcoming}
+                          title={description}
+                          aria-label={description}
                           disabled={!slot.booking_id && !canCreate}
                           onClick={() => {
                             if (slot.booking_id) {
@@ -925,11 +932,7 @@ export default function BookingRequestsPage() {
                           <strong>
                             {start}–{clock(slot.end_minute)}
                           </strong>
-                          <span>
-                            {past
-                              ? 'Прошло'
-                              : calendarLabels[slot.state] || slot.state}
-                          </span>
+                          <span>{label}</span>
                         </button>
                       );
                     })}

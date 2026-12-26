@@ -19,7 +19,8 @@ const { validateAttachment } = require('../dist/operations/operations.support');
     sms: {
       textSignConfigured: Boolean(process.env.SMSAERO_TEXT_SIGN?.trim()),
       credentialsConfigured: Boolean(
-        process.env.SMSAERO_EMAIL?.trim() && process.env.SMSAERO_API_KEY?.trim(),
+        process.env.SMSAERO_EMAIL?.trim() &&
+        process.env.SMSAERO_API_KEY?.trim(),
       ),
       mobileAuthSignConfigured: Boolean(process.env.SMSAERO_SIGN?.trim()),
     },

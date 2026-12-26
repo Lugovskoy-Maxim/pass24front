@@ -1,3 +1,4 @@
+import { TENANT_FAQ } from './tenant-help-updates';
 /**
  * Дефолты и нормализация FAQ для панели «Помощь».
  * Админка может переопределить; пустой/битый список → DEFAULT_FAQ_ITEMS.
@@ -62,6 +63,7 @@ export const DEFAULT_FAQ_ITEMS: FaqItem[] = [
     answer:
       'Шаблоны сохраняют частых посетителей (ФИО, тип, офис), чтобы быстрее оформлять повторные заявки без повторного ввода данных.',
   },
+  ...TENANT_FAQ,
 ];
 
 const MAX_FAQ_ITEMS = 50;
