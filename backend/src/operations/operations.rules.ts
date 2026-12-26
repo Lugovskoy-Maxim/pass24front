@@ -1,6 +1,16 @@
 import { HttpException } from '@nestjs/common';
 import { createHash } from 'crypto';
 
+export function isActiveMeetingRoom(room: unknown): boolean {
+  return (
+    typeof room === 'object' &&
+    room !== null &&
+    'type' in room &&
+    room.type === 'meeting' &&
+    (!('active' in room) || room.active !== false)
+  );
+}
+
 export const OPERATION_PERMISSIONS = [
   'bookings.manage',
   'bookings.finance',

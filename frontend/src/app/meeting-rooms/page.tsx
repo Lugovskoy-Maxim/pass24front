@@ -340,7 +340,7 @@ function MeetingRoomsForm() {
   }, [officeId]);
   useEffect(() => {
     setStart(-1);
-    setReceipt('');
+    if (roomId) setReceipt('');
     setEnd(-1);
     setSlots([]);
     setQuote(null);
@@ -451,6 +451,7 @@ function MeetingRoomsForm() {
     (s) => s.start_minute >= start && s.end_minute <= end,
   );
   const valid =
+    !!selectedRoom &&
     date >= getMoscowDate() &&
     !weekend &&
     start >= 0 &&
@@ -529,12 +530,19 @@ function MeetingRoomsForm() {
         officeBookings.slots(draft.officeId, draft.roomId, draft.date),
         officeBookings.context(draft.officeId),
       ]);
+      if (nextContext.status === 'fulfilled') {
+        setContext(nextContext.value);
+        if (!nextContext.value.rooms.some((room) => room.id === draft.roomId)) {
+          setRoomId(0);
+          setSlots([]);
+          return;
+        }
+      }
       if (
         nextSlots.status === 'fulfilled' &&
         nextContext.status === 'fulfilled'
       ) {
         setSlots(nextSlots.value.slots);
-        setContext(nextContext.value);
       } else {
         setSlots([]);
         setReceipt(
@@ -558,8 +566,8 @@ function MeetingRoomsForm() {
       <div className="meeting-booking max-w-4xl mx-auto space-y-4">
         <h1 className="text-2xl font-semibold">Переговорные</h1>
         <p className="text-sm text-[var(--muted)]">
-          Выберите офис, переговорную и свободное время. Перед созданием брони
-          проверьте расчёт.
+          Забронировать можно только переговорную. Ваш офис определяет доступные
+          переговорные и условия бронирования.
         </p>
         {error && (
           <p
@@ -621,6 +629,11 @@ function MeetingRoomsForm() {
                   disabled={busy}
                   onChange={(e) => setRoomId(Number(e.target.value))}
                 >
+                  {!roomId && (
+                    <option value={0} disabled>
+                      Выберите переговорную
+                    </option>
+                  )}
                   {context.rooms.map((r) => (
                     <option key={r.id} value={r.id}>
                       {r.title} · {r.config.price_label}

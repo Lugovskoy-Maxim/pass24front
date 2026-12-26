@@ -1120,13 +1120,22 @@ export default function BookingRequestsPage() {
                     </button>
                   )}
                   {!detail.invoice ? (
-                    <button
-                      className="btn btn-secondary"
-                      disabled={!writable}
-                      onClick={() => setAction('issue-invoice')}
-                    >
-                      Выставить счёт
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        disabled
+                        aria-describedby="invoice-unavailable"
+                      >
+                        Выставить счёт
+                      </button>
+                      <span
+                        id="invoice-unavailable"
+                        className="text-sm text-[var(--muted)]"
+                      >
+                        Пока недоступно
+                      </span>
+                    </div>
                   ) : (
                     <>
                       <button

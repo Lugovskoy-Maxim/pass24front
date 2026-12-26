@@ -24,6 +24,7 @@ import { OperationsExceptionFilter } from '../operations/operations.controller';
 import {
   fail,
   integer,
+  isActiveMeetingRoom,
   requirePermission,
 } from '../operations/operations.rules';
 
@@ -182,10 +183,7 @@ export class KioskController {
     const room =
       device &&
       (await this.bookings.catalog.get()).rooms.find(
-        (item: any) =>
-          item.id === device.roomId &&
-          item.type === 'meeting' &&
-          item.active !== false,
+        (item: any) => item.id === device.roomId && isActiveMeetingRoom(item),
       );
     if (!room)
       fail('kiosk_login_expired', 'QR-код недействителен или истёк.', 404);
@@ -324,7 +322,7 @@ export class KioskController {
     const actor = await this.identity.nativeActor(user);
     requirePermission(actor, 'admin.panel');
     return (await this.bookings.adminCatalog(actor)).rooms.filter(
-      (room: any) => room.active !== false && room.type === 'meeting',
+      isActiveMeetingRoom,
     );
   }
 
@@ -433,10 +431,7 @@ export class KioskController {
     if ((await this.ownershipMode()) === 'mstyle') {
       const catalog = await this.bookings.catalog.get();
       const room = catalog.rooms.find(
-        (item: any) =>
-          item.id === device.roomId &&
-          item.type === 'meeting' &&
-          item.active !== false,
+        (item: any) => item.id === device.roomId && isActiveMeetingRoom(item),
       );
       if (!room) fail('room_not_found', 'Переговорная недоступна.', 404);
       const data = await this.bookings.catalog.siteRequest('kiosk-slots', {
@@ -460,7 +455,7 @@ export class KioskController {
       false,
       true,
     );
-    if (data.room.active === false || data.room.type !== 'meeting')
+    if (!isActiveMeetingRoom(data.room))
       fail('room_not_found', 'Переговорная недоступна.', 404);
     // Deliberate allowlist: no requester, comments, prices, or busy_ranges.
     return {

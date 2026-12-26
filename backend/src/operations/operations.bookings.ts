@@ -25,6 +25,7 @@ import {
   dateValue,
   fail,
   integer,
+  isActiveMeetingRoom,
   isWeekend,
   OperationsActor,
   paymentPolicy,
@@ -573,10 +574,14 @@ export class OperationsBookings {
       : catalog;
   }
   async pricedCatalog(actor: OperationsActor, input: any) {
-    const catalog =
+    const source =
       actor.kind === 'admin'
         ? await this.adminCatalog(actor)
         : await this.catalog.get();
+    const catalog =
+      actor.kind === 'resident'
+        ? { ...source, rooms: source.rooms.filter(isActiveMeetingRoom) }
+        : source;
     if (!this.officeServices) return catalog;
     if (!input.profile_id)
       return this.officeServices.hourlyMeetingCatalog(catalog, false);

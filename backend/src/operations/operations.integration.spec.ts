@@ -1008,6 +1008,41 @@ describe('Operations with real replica-set transactions', () => {
       gateway.mockRestore();
     }
   });
+  it('reserves day offices for administrators in the resident booking flow', async () => {
+    const getCatalog = jest.mocked(bookings.catalog.get);
+    getCatalog.mockResolvedValue({
+      ...catalogData,
+      rooms: [
+        ...catalogData.rooms,
+        { ...catalogData.rooms[0], id: 2, type: 'office' },
+      ],
+    });
+    try {
+      const office = { ...input, room_id: 2, writeoff_min: 0 };
+      const denied = { response: { error: { code: 'room_not_found' } } };
+      await expect(bookings.quote(resident, office)).rejects.toMatchObject(
+        denied,
+      );
+      await expect(
+        bookings.create(resident, office, 'office-slots'),
+      ).rejects.toMatchObject(denied);
+      await expect(
+        bookings.create(
+          resident,
+          { ...office, booking_mode: 'day_office' },
+          'office-day',
+        ),
+      ).rejects.toMatchObject(denied);
+      await expect(bookings.quote(admin, office)).resolves.toMatchObject({
+        room_id: 2,
+      });
+      await expect(bookings.quote(resident, input)).resolves.toMatchObject({
+        room_id: 1,
+      });
+    } finally {
+      getCatalog.mockResolvedValue(catalogData);
+    }
+  });
   it.each([
     ['meeting', '2099-10-17'],
     ['office', '2099-10-18'],
@@ -1025,12 +1060,16 @@ describe('Operations with real replica-set transactions', () => {
           segments: [{ ...input.segments[0], date }],
         };
         const denied = { response: { error: { code: 'weekend_booking' } } };
+        const residentDenied =
+          type === 'office'
+            ? { response: { error: { code: 'room_not_found' } } }
+            : denied;
         await expect(bookings.quote(resident, weekend)).rejects.toMatchObject(
-          denied,
+          residentDenied,
         );
         await expect(
           bookings.create(resident, weekend, 'weekend-resident'),
-        ).rejects.toMatchObject(denied);
+        ).rejects.toMatchObject(residentDenied);
         await expect(
           bookings.quote(
             { kind: 'guest', ref: 'guest:test' },

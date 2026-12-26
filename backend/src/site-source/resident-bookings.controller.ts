@@ -19,7 +19,12 @@ import { OperationsIdentity } from '../operations/operations.identity';
 import { OperationsBookings } from '../operations/operations.bookings';
 import { OperationsPayments } from '../operations/operations.payments';
 import { OperationsExceptionFilter } from '../operations/operations.controller';
-import { dateValue, fail, integer } from '../operations/operations.rules';
+import {
+  dateValue,
+  fail,
+  integer,
+  isActiveMeetingRoom,
+} from '../operations/operations.rules';
 import { OfficeServicesService } from '../office-services/office-services.service';
 
 function canManageBookings(user: { permissions?: string[] }): boolean {
@@ -226,8 +231,7 @@ export class ResidentBookingsController {
     return {
       rooms: catalog.rooms.filter(
         (room: any) =>
-          room.type === 'meeting' &&
-          room.active !== false &&
+          isActiveMeetingRoom(room) &&
           (req.user.kioskRoomId === undefined ||
             room.id === req.user.kioskRoomId),
       ),
@@ -343,8 +347,7 @@ export class ResidentBookingsController {
         if (
           !catalog.rooms.some(
             (room: any) =>
-              room.type === 'meeting' &&
-              room.active !== false &&
+              isActiveMeetingRoom(room) &&
               room.office_service?.mode !== 'included' &&
               (req.user.kioskRoomId === undefined ||
                 room.id === req.user.kioskRoomId),
@@ -400,6 +403,8 @@ export class ResidentBookingsController {
       false,
       true,
     );
+    if (!isActiveMeetingRoom(availability.room))
+      fail('room_not_found', 'Переговорная недоступна.', 404);
     if (req.user.kioskRoomId !== undefined || canManageBookings(req.user))
       return availability;
     return {
@@ -475,13 +480,12 @@ export class ResidentBookingsController {
             422,
           );
       }
+    }
+    if (kiosk || !canManageBookings(user)) {
       const catalog = await this.bookings.pricedCatalog(actor, input);
       if (
         !catalog.rooms.some(
-          (room: any) =>
-            room.id === roomId &&
-            room.type === 'meeting' &&
-            room.active !== false,
+          (room: any) => room.id === roomId && isActiveMeetingRoom(room),
         )
       )
         fail('room_not_found', 'Переговорная недоступна для этого офиса.', 404);

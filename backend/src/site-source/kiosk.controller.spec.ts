@@ -186,7 +186,10 @@ describe('meeting room kiosk access', () => {
     const quote = jest.fn().mockResolvedValue({ total_amount_minor: 0 });
     const bookingsApi = new ResidentBookingsController(
       bookingIdentity as unknown as OperationsIdentity,
-      { quote } as unknown as OperationsBookings,
+      {
+        quote,
+        pricedCatalog: bookings.adminCatalog,
+      } as unknown as OperationsBookings,
       {} as OperationsPayments,
       {
         officeForProfile: jest.fn().mockResolvedValue({ _id: 'office' }),
@@ -235,7 +238,10 @@ describe('meeting room kiosk access', () => {
             resource: {},
           }),
         } as unknown as OperationsIdentity,
-        { create } as unknown as OperationsBookings,
+        {
+          create,
+          pricedCatalog: bookings.adminCatalog,
+        } as unknown as OperationsBookings,
         {
           finishCreate: jest.fn().mockResolvedValue({}),
         } as unknown as OperationsPayments,
@@ -286,7 +292,10 @@ describe('meeting room kiosk access', () => {
       const create = jest.fn().mockResolvedValue(result);
       const api = new ResidentBookingsController(
         identities as unknown as OperationsIdentity,
-        { create } as unknown as OperationsBookings,
+        {
+          create,
+          pricedCatalog: bookings.adminCatalog,
+        } as unknown as OperationsBookings,
         {
           finishCreate: jest.fn().mockResolvedValue(result),
         } as unknown as OperationsPayments,
@@ -501,6 +510,9 @@ describe('meeting room kiosk access', () => {
       });
       for (const roomId of [302, 303, 999]) {
         await expect(
+          api.slots(req, String(roomId), draft.date, 'own'),
+        ).rejects.toMatchObject({ status: 404 });
+        await expect(
           api.quote(req, { ...draft, roomId }),
         ).rejects.toMatchObject({ status: 404 });
         await expect(
@@ -582,6 +594,26 @@ describe('meeting room kiosk access', () => {
         status: 409,
       });
       mode = 'mstyle';
+      for (const roomId of [302, 303]) {
+        const invalid = { ...draft, roomId };
+        const tablet = { user: { ...user, kioskRoomId: roomId } };
+        await expect(
+          api.slots(req, String(roomId), draft.date, 'own'),
+        ).rejects.toMatchObject({ status: 404 });
+        await expect(api.quote(req, invalid)).rejects.toMatchObject({
+          status: 404,
+        });
+        await expect(
+          api.create(req, invalid, 'invalid-room'),
+        ).rejects.toMatchObject({ status: 404 });
+        await expect(api.quote(tablet, invalid, '1')).rejects.toMatchObject({
+          status: 404,
+        });
+        await expect(
+          api.createKiosk(tablet, invalid, 'stale-binding'),
+        ).rejects.toMatchObject({ status: 404 });
+      }
+      expect(siteRequest).not.toHaveBeenCalled();
       await expect(
         api.create(req, invoice, 'remote-company'),
       ).rejects.toMatchObject({ status: 422 });

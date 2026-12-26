@@ -199,6 +199,7 @@ export type BookingRoom = {
   id: number;
   title: string;
   type: string;
+  active?: boolean;
   config: {
     price_label: string;
     work_start_minute: number;
@@ -266,10 +267,18 @@ export const officeBookings = {
         page,
       { cache: 'no-store' },
     ),
-  context: (officeId: string) =>
-    request<BookingContext>(
+  context: async (officeId: string) => {
+    const context = await request<BookingContext>(
       `/office-services/bookings/context?officeId=${encodeURIComponent(officeId)}`,
-    ),
+      { cache: 'no-store' },
+    );
+    return {
+      ...context,
+      rooms: context.rooms.filter(
+        (room) => room.type === 'meeting' && room.active !== false,
+      ),
+    };
+  },
   slots: (officeId: string, roomId: number, date: string) =>
     request<{
       slots: { start_minute: number; end_minute: number; state: string }[];

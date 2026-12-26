@@ -1,13 +1,21 @@
 'use client';
 import { ReviewLink } from '@/components/ResidentUpdates';
 import { PassDateFilter } from '@/components/PassDateFilter';
-import { isValidVisitDateString } from '@/lib/local-date';
+import {
+  formatVisitDateLabel,
+  formatVisitTimeWindow,
+  isValidVisitDateString,
+} from '@/lib/local-date';
+import styles from '../control/control.module.css';
+import view from './passes.module.css';
 
 import { Suspense, useEffect, useState, useCallback, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
   ArrowLeft,
+  Car,
+  X,
   ChevronDown,
   Download,
   Inbox,
@@ -18,7 +26,7 @@ import {
   Table2,
 } from 'lucide-react';
 import { ProtectedLayout } from '@/components/ProtectedLayout';
-import { PassListCard } from '@/components/PassListCard';
+import { StatusBadge } from '@/components/StatusBadge';
 import { PassDetailPanel } from '@/components/PassDetailPanel';
 import { PassPrintCard } from '@/components/PassPrintCard';
 import { SharePassActions } from '@/components/SharePassActions';
@@ -89,7 +97,33 @@ function PassesPageContent() {
   const [dateFilter, setDateFilter] = useState('');
   const filterKey = user ? 'pass-filters:' + user.id : '';
   const [initialized, setInitialized] = useState('');
-  const listPosition = useRef<number | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const shortcut = (e: KeyboardEvent) => {
+      if (
+        e.key !== '/' ||
+        e.defaultPrevented ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        document.querySelector('dialog[open]')
+      )
+        return;
+      if (
+        e.target instanceof HTMLElement &&
+        (e.target.isContentEditable ||
+          e.target.closest('input,textarea,select,[role="dialog"]'))
+      )
+        return;
+      if (input.current) {
+        e.preventDefault();
+        input.current.focus();
+        input.current.select();
+      }
+    };
+    document.addEventListener('keydown', shortcut);
+    return () => document.removeEventListener('keydown', shortcut);
+  }, []);
   const requestedDate = searchParams.get('date') || '';
   const requestedActive = searchParams.get('status') === 'active';
   useEffect(() => {
@@ -132,7 +166,6 @@ function PassesPageContent() {
   const [actionLoading, setActionLoading] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
   const [exportOpen, setExportOpen] = useState(false);
-  const [archivedOpen, setArchivedOpen] = useState(false);
 
   const labels = getUiLabels(config);
 
@@ -229,49 +262,47 @@ function PassesPageContent() {
     enabled: ready && !loading && !loadingMore && !actionLoading,
   });
 
+  const requestedPass = searchParams.get('id');
   const closeDetail = useCallback(() => {
+    setRejectReason('');
     setSelected(null);
     if (searchParams.get('id')) {
       const params = new URLSearchParams(searchParams.toString());
       params.delete('id');
-      router.replace(params.size ? `/passes?${params.toString()}` : '/passes');
+      router.replace(params.size ? '/passes?' + params : '/passes', {
+        scroll: false,
+      });
     }
   }, [router, searchParams]);
-
-  const openPass = (pass: Pass) => {
-    listPosition.current = window.scrollY;
+  function openPass(pass: Pass) {
+    if (pass.id === requestedPass) {
+      closeDetail();
+      return;
+    }
+    setRejectReason('');
     setSelected(pass);
     const params = new URLSearchParams(searchParams.toString());
     params.set('id', pass.id);
-    router.push(`/passes?${params.toString()}`);
-  };
-
+    router.push('/passes?' + params, { scroll: false });
+  }
+  const archivedRef = useRef<HTMLDetailsElement>(null);
+  const listed = passes.find((p) => p.id === requestedPass);
+  const listedId = listed?.id;
+  const inArchive = listed && !isFreshPass(listed);
   useEffect(() => {
-    if (loading) return;
-    const idFromUrl = searchParams.get('id');
-    setSelected((prev) => {
-      if (!idFromUrl) return null;
-      if (idFromUrl) {
-        const fromUrl = passes.find((p) => p.id === idFromUrl);
-        if (fromUrl) return fromUrl;
-      }
-      if (prev) {
-        const updated = passes.find((p) => p.id === prev.id);
-        if (updated) return updated;
-      }
-      return prev;
-    });
-  }, [passes, loading, searchParams]);
-
-  const requestedPass = searchParams.get('id');
+    setRejectReason('');
+    if (!requestedPass) setSelected(null);
+  }, [requestedPass]);
   useEffect(() => {
-    if (requestedPass || selected || listPosition.current === null) return;
-    const frame = requestAnimationFrame(() => {
-      window.scrollTo(0, listPosition.current || 0);
-      listPosition.current = null;
-    });
+    if (!listedId || loading) return;
+    if (archivedRef.current && inArchive) archivedRef.current.open = true;
+    const frame = requestAnimationFrame(() =>
+      document
+        .getElementById('pass-row-' + listedId)
+        ?.scrollIntoView({ block: 'nearest' }),
+    );
     return () => cancelAnimationFrame(frame);
-  }, [requestedPass, selected]);
+  }, [listedId, inArchive, loading]);
   const needsRequestedPass =
     !!requestedPass && !passes.some((pass) => pass.id === requestedPass);
   useEffect(() => {
@@ -391,81 +422,118 @@ function PassesPageContent() {
     </>
   );
 
-  const groupArchived = !statusFilter;
+  const groupArchived = !statusFilter && !debouncedSearch;
   const freshPasses = groupArchived ? passes.filter(isFreshPass) : passes;
   const archivedPasses = groupArchived
     ? passes.filter((pass) => !isFreshPass(pass))
     : [];
   const shownPasses = groupArchived ? freshPasses : passes;
 
-  // Нельзя return null до ProtectedLayout — иначе редирект/проверка прав не сработает
-  return (
-    <ProtectedLayout
-      anyPermissions={['passes.view_own', 'passes.view_all', 'admin.panel']}
-    >
-      {selected ? (
-        <div className="pass-detail-page mb-4">
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={closeDetail}
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Назад к пропускам
-          </button>
-        </div>
-      ) : (
-        <div className="space-y-4 mb-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0">
-              <h1 className="page-title">{labels.pages.passesTitle}</h1>
-              <ReviewLink kind="pass" />
-              <p className="hidden sm:block text-sm text-[var(--muted)] mt-1">
-                {canViewAll
-                  ? labels.pages.passesSubtitleAll
-                  : labels.pages.passesSubtitleOwn}
-              </p>
-            </div>
+  function detail(pass: Pass, embedded = false) {
+    return (
+      <PassDetailPanel
+        key={pass.id}
+        pass={pass}
+        embedded={embedded}
+        labels={labels}
+        showCreator={showCreatorInfo}
+        actions={
+          <div className={view.detailTools}>
             {canCreate && (
-              <Link href="/passes/new" className="btn btn-primary shrink-0">
-                <Plus className="w-4 h-4" />
-                <span className="sm:hidden">Заказать</span>
-                <span className="hidden sm:inline">{labels.buttons.order}</span>
+              <Link
+                className="btn btn-secondary"
+                href={'/passes/new?repeat=' + pass.id}
+              >
+                Повторить визит
               </Link>
             )}
+            {renderDetailActions(pass)}
           </div>
-          <div className="pass-tools grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-[minmax(16rem,1fr)_auto_auto_auto_auto] gap-2">
-            <div className="relative min-w-0">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--muted)]" />
-              <input
-                className="input input--icon-left w-full"
-                type="search"
-                aria-label="Поиск пропусков"
-                placeholder={labels.passes.searchPlaceholder}
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </div>
-            <PassDateFilter value={dateFilter} onChange={changeDate} />
-            <div className="select-wrap select-wrap--auto">
-              <select
-                className="input input--auto"
-                aria-label="Статус пропуска"
-                value={statusFilter}
-                onChange={(e) => {
-                  setStatusFilter(e.target.value);
-                  if (requestedActive)
-                    router.replace('/passes', { scroll: false });
-                }}
-              >
-                <option value="">{labels.passes.allStatuses}</option>
-                {ALL_STATUSES.map((status) => (
-                  <option key={status} value={status}>
-                    {getStatusLabel(status, labels)}
-                  </option>
-                ))}
-              </select>
-            </div>
+        }
+        onPassUpdated={(updated) => {
+          setPasses((prev) =>
+            prev.map((p) => (p.id === updated.id ? updated : p)),
+          );
+          setSelected(updated);
+        }}
+      />
+    );
+  }
+  function row(pass: Pass) {
+    const expanded = pass.id === requestedPass;
+    return (
+      <div key={pass.id} className={styles.item} data-selected={expanded}>
+        <div className={styles.row}>
+          <button
+            type="button"
+            className={styles.person + ' ' + view.person}
+            aria-expanded={expanded}
+            aria-controls={expanded ? 'detail-' + pass.id : undefined}
+            id={'pass-row-' + pass.id}
+            onClick={() => openPass(pass)}
+          >
+            <ChevronDown size={19} className={styles.disclosure} aria-hidden />
+            <span className={styles.bio}>
+              <strong>{pass.visitorName || '—'}</strong>
+              <span className={styles.meta}>
+                {pass.companyName || (showCreatorInfo && pass.creatorName)}
+                {pass.vehiclePlate && (
+                  <b>
+                    <Car size={14} />
+                    {pass.vehiclePlate}
+                  </b>
+                )}
+              </span>
+            </span>
+            <span className={styles.when}>
+              <strong>{formatVisitDateLabel(pass.visitDate)}</strong>
+              <span className={styles.number}>
+                {formatVisitTimeWindow(pass.visitTimeFrom, pass.visitTimeTo) ||
+                  'Весь день'}
+              </span>
+            </span>
+            <span className={styles.office}>
+              <strong>
+                {pass.office ? labels.card.office + ' ' + pass.office : '—'}
+              </strong>
+              <span>
+                {[
+                  pass.businessCenterName,
+                  pass.floor
+                    ? pass.floor + ' ' + labels.card.floorSuffix
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+            </span>
+            <span className={view.state}>
+              <StatusBadge status={pass.status} labels={labels} size="sm" />
+              <span className={styles.number}>{pass.passNumber}</span>
+            </span>
+          </button>
+        </div>
+        {expanded && (
+          <div id={'detail-' + pass.id} className={styles.detail}>
+            {detail(pass, true)}
+          </div>
+        )}
+      </div>
+    );
+  }
+  const current = listed || (selected?.id === requestedPass ? selected : null);
+  return (
+    <ProtectedLayout
+      wide
+      anyPermissions={['passes.view_own', 'passes.view_all', 'admin.panel']}
+    >
+      <div className={styles.desk + ' ' + view.root}>
+        <div className={styles.heading}>
+          <div className="flex items-center gap-3 flex-wrap">
+            <h1 className="page-title">{labels.pages.passesTitle}</h1>
+            <ReviewLink kind="pass" />
+          </div>
+          <div className={styles.tools}>
             <Link href="/passes/report" className="btn btn-secondary shrink-0">
               <Table2 className="w-4 h-4" />
               Отчёт
@@ -478,167 +546,185 @@ function PassesPageContent() {
               <Download className="w-4 h-4" />
               {labels.buttons.export}
             </button>
-            {filtered && (
-              <button
-                type="button"
-                className="btn btn-secondary col-span-full sm:justify-self-start"
-                onClick={() => {
-                  setSearch('');
-                  setStatusFilter('');
-                  changeDate('');
-                }}
-              >
-                <RotateCcw size={16} aria-hidden /> Сбросить фильтры
-              </button>
+            {canCreate && (
+              <Link href="/passes/new" className="btn btn-primary shrink-0">
+                <Plus className="w-4 h-4" />
+                <span className="sm:hidden">Заказать</span>
+                <span className="hidden sm:inline">{labels.buttons.order}</span>
+              </Link>
             )}
           </div>
         </div>
-      )}
-
-      <PassExportPanel
-        open={exportOpen}
-        onClose={() => setExportOpen(false)}
-        initialFilters={{
-          status: statusFilter,
-          date: dateFilter,
-          search: debouncedSearch,
-        }}
-      />
-
-      {!selected && loadError && (
-        <PageError
-          className="mb-4"
-          message={loadError}
-          error={loadErrorCause}
-          onRetry={() => load()}
-          retryLabel={labels.buttons.retry}
-        />
-      )}
-
-      {!selected && (
-        <div className="min-w-0">
-          {loading ? (
-            <ListSkeleton rows={5} />
-          ) : passes.length === 0 ? (
-            <div className="card">
-              <EmptyState
-                icon={Inbox}
-                title={labels.passes.notFound}
-                description={
-                  filtered
-                    ? 'Измените запрос или сбросьте фильтры'
-                    : canCreate
-                      ? 'Закажите первый пропуск для посетителя или курьера'
-                      : undefined
+        <div className={styles.toolbar + ' ' + view.toolbar}>
+          <div className={styles.search}>
+            <Search size={19} />
+            <input
+              ref={input}
+              aria-label="Поиск пропусков"
+              placeholder={labels.passes.searchPlaceholder}
+              value={search}
+              onChange={(e) => {
+                closeDetail();
+                setSearch(e.target.value);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  setSearch('');
+                  closeDetail();
                 }
-              />
-            </div>
-          ) : (
-            <div className="flex flex-col gap-1.5">
-              <p className="text-xs text-[var(--muted)] mb-1 px-1">
-                {passes.length < total
-                  ? `Показано ${passes.length} из ${total}`
-                  : formatPassCount(passes.length, labels)}
-              </p>
-              {shownPasses.length === 0 && archivedPasses.length > 0 && (
-                <div className="rounded-lg border border-dashed border-[var(--border)] px-4 py-3 text-sm text-[var(--muted)] bg-[var(--surface)]">
-                  Свежих пропусков нет
-                </div>
-              )}
-              {shownPasses.map((pass) => (
-                <PassListCard
-                  key={pass.id}
-                  pass={pass}
-                  labels={labels}
-                  showCreator={showCreatorInfo}
-                  prominent
-                  onClick={() => openPass(pass)}
-                />
-              ))}
-              {archivedPasses.length > 0 && (
-                <div className="mt-2">
-                  <button
-                    type="button"
-                    className="w-full flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-left text-sm font-medium text-[var(--text)] hover:border-[var(--border-strong)] transition"
-                    onClick={() => setArchivedOpen((value) => !value)}
-                    aria-expanded={archivedOpen}
-                  >
-                    <span>
-                      Завершённые, отменённые и остальные ·{' '}
-                      {formatPassCount(archivedPasses.length, labels)}
-                    </span>
-                    <ChevronDown
-                      className={`w-4 h-4 shrink-0 text-[var(--muted)] transition-transform ${
-                        archivedOpen ? 'rotate-180' : ''
-                      }`}
-                    />
-                  </button>
-                  {archivedOpen && (
-                    <div className="flex flex-col gap-1.5 mt-1.5">
-                      {archivedPasses.map((pass) => (
-                        <PassListCard
-                          key={pass.id}
-                          pass={pass}
-                          labels={labels}
-                          showCreator={showCreatorInfo}
-                          prominent
-                          onClick={() => openPass(pass)}
-                        />
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-              {hasMore && (
-                <button
-                  type="button"
-                  className="btn btn-secondary w-full sm:w-auto self-center mt-2"
-                  disabled={loadingMore}
-                  onClick={loadMore}
-                >
-                  {loadingMore ? '...' : labels.buttons.loadMore}
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      {selected && (
-        <div className="pass-detail-page space-y-3">
-          {canPrintPass(selected) && (
-            <div className="print-pass-host" aria-hidden="true">
-              <PassPrintCard
-                pass={selected}
-                businessCenterName={
-                  selected.businessCenterName || config?.businessCenterName
-                }
-                hidePrintButton
-              />
-            </div>
-          )}
-          {canCreate && (
-            <Link
-              className="btn btn-secondary"
-              href={'/passes/new?repeat=' + selected.id}
-            >
-              Повторить визит
-            </Link>
-          )}
-          <PassDetailPanel
-            pass={selected}
-            labels={labels}
-            showCreator={showCreatorInfo}
-            actions={renderDetailActions(selected)}
-            onPassUpdated={(updated) => {
-              setPasses((prev) =>
-                prev.map((p) => (p.id === updated.id ? updated : p)),
-              );
-              setSelected(updated);
+              }}
+            />
+            {search ? (
+              <button
+                aria-label="Очистить поиск"
+                onClick={() => {
+                  setSearch('');
+                  closeDetail();
+                  input.current?.focus();
+                }}
+              >
+                <X size={17} />
+              </button>
+            ) : (
+              <kbd>/</kbd>
+            )}
+          </div>
+          <PassDateFilter
+            value={dateFilter}
+            onChange={(v) => {
+              closeDetail();
+              changeDate(v);
             }}
           />
         </div>
-      )}
+        <div
+          className={styles.filters}
+          role="group"
+          aria-label="Статус пропуска"
+        >
+          {['', ...ALL_STATUSES].map((status) => (
+            <button
+              type="button"
+              key={status}
+              aria-pressed={status === statusFilter}
+              onClick={() => {
+                closeDetail();
+                setStatusFilter(status);
+                if (requestedActive)
+                  router.replace('/passes', { scroll: false });
+              }}
+            >
+              {status ? getStatusLabel(status as PassStatus, labels) : 'Все'}
+              {statusFilter === status && <b>{total}</b>}
+            </button>
+          ))}
+          {filtered && (
+            <button
+              type="button"
+              onClick={() => {
+                closeDetail();
+                setSearch('');
+                setStatusFilter('');
+                changeDate('');
+              }}
+            >
+              <RotateCcw size={15} />
+              Сбросить фильтры
+            </button>
+          )}
+        </div>
+        <PassExportPanel
+          open={exportOpen}
+          onClose={() => setExportOpen(false)}
+          initialFilters={{
+            status: statusFilter,
+            date: dateFilter,
+            search: debouncedSearch,
+          }}
+        />
+        {current && canPrintPass(current) && (
+          <div className="print-pass-host" aria-hidden="true">
+            <PassPrintCard
+              pass={current}
+              businessCenterName={
+                current.businessCenterName || config?.businessCenterName
+              }
+              hidePrintButton
+            />
+          </div>
+        )}
+        {loadError && (
+          <PageError
+            message={loadError}
+            error={loadErrorCause}
+            onRetry={() => load()}
+            retryLabel={labels.buttons.retry}
+          />
+        )}
+        {loading ? (
+          <ListSkeleton rows={5} />
+        ) : current && !listed ? (
+          <div className="space-y-3">
+            <button className="btn btn-secondary" onClick={closeDetail}>
+              <ArrowLeft size={16} />К списку пропусков
+            </button>
+            {detail(current)}
+          </div>
+        ) : !passes.length ? (
+          <div className="card">
+            <EmptyState
+              icon={Inbox}
+              title={labels.passes.notFound}
+              description={
+                filtered
+                  ? 'Измените запрос или сбросьте фильтры'
+                  : canCreate
+                    ? 'Закажите первый пропуск для посетителя или курьера'
+                    : undefined
+              }
+            />
+          </div>
+        ) : (
+          <div className={styles.list}>
+            {shownPasses.length > 0 && (
+              <section>
+                <h2 className={styles.caption}>
+                  {statusFilter || search.trim()
+                    ? 'Найденные пропуска'
+                    : 'Текущие пропуска'}{' '}
+                  <span>{formatPassCount(shownPasses.length, labels)}</span>
+                </h2>
+                <div className={styles.board}>{shownPasses.map(row)}</div>
+              </section>
+            )}
+            {archivedPasses.length > 0 && (
+              <details className={styles.completed} ref={archivedRef}>
+                <summary className={styles.caption}>
+                  Архив пропусков <span>{archivedPasses.length}</span>
+                  <ChevronDown size={18} />
+                </summary>
+                <div className={styles.board}>{archivedPasses.map(row)}</div>
+              </details>
+            )}
+            {hasMore && (
+              <button
+                type="button"
+                className="btn btn-secondary justify-self-center"
+                disabled={loadingMore}
+                onClick={loadMore}
+              >
+                {loadingMore
+                  ? 'Загрузка…'
+                  : labels.buttons.loadMore +
+                    ' · ' +
+                    passes.length +
+                    ' из ' +
+                    total}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
     </ProtectedLayout>
   );
 }
