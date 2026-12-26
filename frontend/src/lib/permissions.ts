@@ -92,6 +92,17 @@ export function canManageBookings(user: User | null | undefined): boolean {
   return hasAllPermissions(user, 'admin.panel', 'bookings.manage');
 }
 
+/** Бронирование от имени резидента не даёт прав управления чужими бронями. */
+export function canBookMeetingRoom(user: User | null | undefined): boolean {
+  return Boolean(
+    user?.offices?.length &&
+    user.is_active !== false &&
+    !user.is_blocked &&
+    isTenantCompanyUser(user) &&
+    hasAnyPermission(user, 'passes.view_own', 'requests.create'),
+  );
+}
+
 export function canViewPasses(user: User | null | undefined): boolean {
   return (
     hasAnyPermission(user, 'passes.view_own', 'passes.view_all') ||

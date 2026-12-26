@@ -5,6 +5,7 @@
 @import './office-editor.css';
 @import './support-inbox.css';
 @import './admin-shell.css';
+@import './admin-registers.css';
 
 :root {
   --m-accent: #eb711c;
@@ -84,7 +85,7 @@
   --status-overdue-soft: rgba(234, 88, 12, 0.2);
   --status-overdue-border: rgba(251, 146, 60, 0.55);
   --status-overdue-ring: rgba(234, 88, 12, 0.55);
-  --status-badge-on: #ffffff;
+  --status-badge-on: #15191e;
   --input-error-border: #f87171;
   --input-error-ring: rgba(248, 113, 113, 0.22);
   --input-error-bg: rgba(248, 113, 113, 0.08);
@@ -205,8 +206,7 @@ body {
   background: var(--bg);
   color: var(--foreground);
   font-family:
-    var(--font-manrope),
-    'Manrope',
+    var(--font-manrope, 'Manrope'),
     system-ui,
     -apple-system,
     'Segoe UI',
@@ -979,6 +979,7 @@ input[type='checkbox']:not(.checkbox) {
   .pass-card__body--prominent .pass-card__office > div:nth-child(3),
   .pass-card__body--prominent .pass-card__office > div:nth-child(4) {
     margin: 0;
+    font-size: 0.78rem;
     text-align: left;
   }
 
@@ -2160,7 +2161,7 @@ a.pass-detail__chip:hover,
 .pass-badge--active .pass-badge__dot,
 .pass-badge--rejected .pass-badge__dot,
 .pass-badge--overdue .pass-badge__dot {
-  background: rgba(255, 255, 255, 0.95);
+  background: currentColor;
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.06);
 }
 
@@ -2169,7 +2170,7 @@ a.pass-detail__chip:hover,
 .pass-badge--expired,
 .pass-badge--cancelled {
   background: var(--status-completed-soft);
-  color: var(--status-completed);
+  color: color-mix(in srgb, var(--status-completed) 55%, var(--text));
   border-color: var(--status-completed-border);
   box-shadow: none;
 }
@@ -4192,14 +4193,14 @@ body:has(.mobile-tools[open]) {
   }
 }
 
-#registration-requests .search-select__trigger.input {
+.search-select__trigger.input {
   display: flex;
   width: 100%;
   min-width: 0;
   max-width: 100%;
   align-items: center;
 }
-#registration-requests .search-select__trigger > span {
+.search-select__trigger > span {
   min-width: 0;
 }
 #registration-requests .search-select__option {
@@ -4213,11 +4214,31 @@ body:has(.mobile-nav) footer {
 .reception-tools {
   max-width: 100%;
 }
+.pass-card__chips:empty {
+  display: none;
+}
+.pass-order > form.card {
+  border-radius: 1rem;
+  box-shadow: none;
+}
+.pass-order .input,
+.pass-tools .input,
+.pass-tools .btn,
+.pass-tools button[aria-haspopup='dialog'],
+.reception-tools button {
+  border-radius: 0.65rem;
+}
+.pass-order .label {
+  font-size: 0.9rem;
+  color: var(--text);
+  letter-spacing: normal;
+  text-transform: none;
+}
 .reception-tools > .btn {
   flex: 1 0 auto;
   min-height: 44px;
 }
-.reception-tools > input.input {
+.reception-tools > button[aria-haspopup='dialog'] {
   min-width: 0;
   flex: 1 1 9rem;
   min-height: 44px;
@@ -4343,10 +4364,6 @@ body:has(.mobile-nav) footer {
     grid-column: 1/-1;
     grid-row: 2;
   }
-  .reception-tools input.input {
-    width: 100%;
-    padding-inline: 0.5rem;
-  }
   .help-faq:not(:has(.help-faq__trigger--active)) {
     position: relative;
     inset: auto !important;
@@ -4406,8 +4423,11 @@ body:has(.mobile-nav) footer {
   .pass-tools {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
   }
-  .pass-tools > :is(div, input) {
+  .pass-tools > div:first-child {
     grid-column: 1/-1;
+  }
+  .pass-tools > .select-wrap {
+    min-width: 0;
   }
   .pass-tools :is(.select-wrap, .input) {
     width: 100%;

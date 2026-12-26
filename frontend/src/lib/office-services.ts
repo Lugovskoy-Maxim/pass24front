@@ -217,6 +217,9 @@ export type BookingContext = {
   canSpendHours: boolean;
   mode: string;
   kioskBookingEnabled?: boolean;
+  residentBookingEnabled?: boolean;
+  invoiceAvailable?: boolean;
+  onlinePayment?: string;
 };
 export type BookingPayer = {
   type: 'individual' | 'ooo' | 'ip';
@@ -255,6 +258,14 @@ export type BookingQuote = {
   pricing_fingerprint: string;
 };
 export const officeBookings = {
+  history: (officeId: string, page: number) =>
+    request<{ items: import('./kiosk').KioskHistoryItem[]; total: number }>(
+      '/office-services/bookings/history?officeId=' +
+        encodeURIComponent(officeId) +
+        '&page=' +
+        page,
+      { cache: 'no-store' },
+    ),
   context: (officeId: string) =>
     request<BookingContext>(
       `/office-services/bookings/context?officeId=${encodeURIComponent(officeId)}`,
@@ -268,8 +279,17 @@ export const officeBookings = {
   quote: (value: BookingDraft) =>
     request<BookingQuote>('/office-services/bookings/quote', body(value)),
   create: (value: BookingSubmission, key: string) =>
-    request<{ booking: { id: number; number: string; status_label: string } }>(
-      '/office-services/bookings',
-      { ...body(value), headers: { 'Idempotency-Key': key } },
-    ),
+    request<{
+      booking: {
+        id: number;
+        number: string;
+        status_label: string;
+        status?: string;
+        total_amount_minor: number;
+      };
+      payment?: { payment_token?: string };
+    }>('/office-services/bookings', {
+      ...body(value),
+      headers: { 'Idempotency-Key': key },
+    }),
 };

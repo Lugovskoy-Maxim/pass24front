@@ -2,6 +2,7 @@
 
 import { Building2, Check, Link2 } from 'lucide-react';
 import type { FormEvent, ReactNode } from 'react';
+import { useState } from 'react';
 import type { BusinessCenter } from '@/lib/api';
 
 export interface OfficeEditorValues {
@@ -36,6 +37,7 @@ export function OfficeEditor({
   children?: ReactNode;
 }) {
   const center = businessCenters.find((bc) => bc.id === values.propertyId);
+  const [servicesOpen, setServicesOpen] = useState(false);
   return (
     <section id="office-editor" className="office-editor">
       <div className="office-editor__summary card">
@@ -58,7 +60,35 @@ export function OfficeEditor({
           {values.isActive ? 'Активен' : 'Неактивен'}
         </span>
       </div>
-      <form id="office-editor-form" onSubmit={onSubmit}>
+      {children && (
+        <div
+          className="workspace-switch"
+          role="group"
+          aria-label="Разделы офиса"
+        >
+          <button
+            type="button"
+            disabled={saving}
+            aria-pressed={!servicesOpen}
+            onClick={() => setServicesOpen(false)}
+          >
+            Офис и арендаторы
+          </button>
+          <button
+            type="button"
+            disabled={saving}
+            aria-pressed={servicesOpen}
+            onClick={() => setServicesOpen(true)}
+          >
+            Обслуживание и интернет
+          </button>
+        </div>
+      )}
+      <form
+        id="office-editor-form"
+        onSubmit={onSubmit}
+        hidden={!!children && servicesOpen}
+      >
         <fieldset className="office-editor__grid" disabled={saving}>
           <section
             className="office-editor__section card"
@@ -227,7 +257,7 @@ export function OfficeEditor({
         </div>
       </form>
       {children && (
-        <div className="office-editor__services">
+        <div className="office-editor__services" hidden={!servicesOpen}>
           <p className="office-editor__hint">
             Категория, обслуживание и интернет настраиваются и сохраняются
             отдельно.

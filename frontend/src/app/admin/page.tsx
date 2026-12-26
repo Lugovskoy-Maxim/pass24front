@@ -5,17 +5,19 @@ import { useAutoRefresh } from '@/hooks/useAutoRefresh';
 import Link from 'next/link';
 import {
   Users,
-  FileText,
   Building2,
   Sparkles,
-  List,
-  ScrollText,
-  Clock,
-  AlertCircle,
+  IdCard,
+  ArrowUpRight,
+  LogIn,
+  Activity,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
-import { hasPermission } from '@/lib/permissions';
-import { AdminOverview } from '@/components/AdminOverview';
+import { getMoscowDate } from '@/lib/local-date';
+import { hasPermission, canViewPasses } from '@/lib/permissions';
+import { AdminOverview, AdminShortcuts } from '@/components/AdminOverview';
+import { AdminModal } from '@/components/AdminModal';
+import { AssignTenantOffice } from '@/components/AssignTenantOffice';
 import { AdminLayout } from '@/components/AdminLayout';
 import { useToast } from '@/components/Toast';
 import { useConfig } from '@/hooks/useConfig';
@@ -36,6 +38,66 @@ export default function AdminDashboardPage() {
   const labels = getUiLabels(config);
   const { toast } = useToast();
   const [data, setData] = useState<AdminDashboard | null>(null);
+  const [toBlock, setToBlock] = useState<{ id: string; name: string }>();
+  const [blocking, setBlocking] = useState(false);
+  const [blockError, setBlockError] = useState('');
+  const [blocked, setBlocked] = useState<string[]>([]);
+  // Older dashboards also list blocked owners. Refresh their status when the queue changes.
+  const queueKey = data?.stats.unassigned?.map((t) => t.id).join(',');
+  const canManageUsers = hasPermission(user, 'admin.users');
+  useEffect(() => {
+    if (!queueKey || !canManageUsers) return;
+    let active = true;
+    void api.admin
+      .getUsers({ category: 'tenants' })
+      .then(({ users }) => {
+        if (active)
+          setBlocked(users.filter((u) => u.isBlocked).map((u) => u.id));
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [queueKey, canManageUsers]);
+  async function blockTenant() {
+    if (!toBlock || blocking || !canManageUsers) return;
+    setBlocking(true);
+    setBlockError('');
+    try {
+      const { users } = await api.admin.getUsers({ category: 'tenants' });
+      const current = users.find((u) => u.id === toBlock.id);
+      if (
+        !current ||
+        current.role !== 'tenant' ||
+        current.parentTenantId ||
+        current.offices?.length ||
+        !current.isActive ||
+        (current.company || current.fullName) !== toBlock.name
+      ) {
+        setBlockError(
+          'Данные арендатора изменились. Проверьте карточку перед отключением.',
+        );
+        void load({ silent: true });
+        return;
+      }
+      if (!current.isBlocked) {
+        const { user: updated } = await api.admin.updateUser(current.id, {
+          isBlocked: true,
+        });
+        if (!updated.isBlocked)
+          throw new Error('Сервер не подтвердил отключение.');
+      }
+      setBlocked((ids) => [...ids, current.id]);
+      setToBlock(undefined);
+      toast('Вход отключён · ' + toBlock.name, 'success');
+      void load({ silent: true });
+    } catch (e) {
+      setBlockError(getErrorMessage(e, 'Не удалось отключить вход.'));
+    } finally {
+      setBlocking(false);
+    }
+  }
+  const [tenant, setTenant] = useState<{ id: string; name: string }>();
   const [error, setError] = useState('');
   const [errorCause, setErrorCause] = useState<unknown>(null);
   const [seeding, setSeeding] = useState(false);
@@ -77,7 +139,7 @@ export default function AdminDashboardPage() {
 
   if (error) {
     return (
-      <AdminLayout title="Главная БЦ">
+      <AdminLayout title="Обзор БЦ">
         <PageError
           message={error}
           error={errorCause}
@@ -89,7 +151,7 @@ export default function AdminDashboardPage() {
   }
   if (!data) {
     return (
-      <AdminLayout title="Главная БЦ">
+      <AdminLayout title="Обзор БЦ">
         <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
           <CardSkeleton lines={2} />
           <CardSkeleton lines={2} />
@@ -101,190 +163,189 @@ export default function AdminDashboardPage() {
 
   const { stats, recentActivity, businessCenterNames } = data;
 
+  const manageUsers = hasPermission(user, 'admin.users');
+  const metrics = [
+    {
+      label: 'Пропуска сегодня',
+      value: stats.passes.today,
+      icon: IdCard,
+      href: canViewPasses(user) ? '/passes?date=' + getMoscowDate() : null,
+    },
+    {
+      label: 'В здании',
+      value: stats.passes.byStatus.active || 0,
+      icon: LogIn,
+      href: canViewPasses(user) ? '/passes?status=active' : null,
+    },
+    {
+      label: 'Пользователи',
+      value: stats.users.total,
+      icon: Users,
+      href: manageUsers ? '/admin/users' : null,
+    },
+    {
+      label: 'Бизнес-центры',
+      value: stats.businessCenters,
+      icon: Building2,
+      href: hasPermission(user, 'admin.offices') ? '/admin/offices' : null,
+    },
+  ];
   return (
     <AdminLayout
-      title="Главная БЦ"
+      title="Обзор БЦ"
       description={
         businessCenterNames.length === 0
           ? 'Бизнес-центры создаются в разделе «Здание и помещения»'
           : businessCenterNames.join(' · ')
       }
       actions={
-        <>
-          <Link href="/passes" className="btn btn-secondary text-sm">
-            <List className="w-4 h-4" />
-            {labels.buttons.allPasses}
-          </Link>
-          <Link href="/admin/audit" className="btn btn-secondary text-sm">
-            <ScrollText className="w-4 h-4" />
-            История действий
-          </Link>
-          {config?.devMode && user?.role === 'admin' ? (
-            <button
-              className="btn btn-secondary text-sm"
-              onClick={handleSeed}
-              disabled={seeding}
-            >
-              <Sparkles className="w-4 h-4" />
-              {seeding ? 'Создание...' : 'Создать тестовые БЦ и арендаторов'}
-            </button>
-          ) : null}
-        </>
+        config?.devMode && user?.role === 'admin' ? (
+          <button
+            className="btn btn-secondary text-sm"
+            onClick={handleSeed}
+            disabled={seeding}
+          >
+            <Sparkles size={16} />
+            {seeding ? 'Создание…' : 'Создать тестовые БЦ и арендаторов'}
+          </button>
+        ) : null
       }
     >
-      <h2 className="text-lg font-semibold mb-3">Требует внимания</h2>
-      {hasPermission(user, 'admin.users') &&
-        (stats.registrationPending ?? 0) > 0 && (
-          <Link
-            href="/admin/users?category=tenants&highlight=registration"
-            className="card p-4 mb-6 flex flex-col sm:flex-row sm:items-center gap-3 border-2 border-[var(--status-pending-border)] bg-[var(--status-pending-soft)] hover:brightness-[0.98] transition"
-          >
-            <div className="flex items-center gap-3 min-w-0 flex-1">
-              <AlertCircle className="w-8 h-8 text-[var(--status-pending)] shrink-0" />
-              <div className="min-w-0">
-                <div className="font-semibold text-[var(--text)]">
-                  Новые заявки на регистрацию: {stats.registrationPending}
-                </div>
-                <p className="text-sm text-[var(--muted)] mt-0.5">
-                  Проверьте контакты и выберите помещение для каждого арендатора
-                </p>
-              </div>
-            </div>
-            <span className="btn btn-primary text-sm shrink-0 self-start sm:self-center">
-              <Clock className="w-4 h-4" />
-              Открыть заявки
-            </span>
-          </Link>
-        )}
-
-      {!!stats.unassigned?.length && (
-        <details className="card p-4 mb-3">
-          <summary className="cursor-pointer font-semibold">
-            Нет помещения · {stats.unassigned.length}
-          </summary>
-          <p className="text-sm text-[var(--muted)]">
-            Эти арендаторы не могут оформить пропуск. Выберите арендатора и
-            назначьте помещение.
-          </p>
-          {stats.unassigned.map((u) => (
-            <Link
-              className="block py-3 underline"
-              key={u.id}
-              href={'/admin/users?user=' + u.id}
-            >
-              {u.name} →
-            </Link>
-          ))}
-        </details>
-      )}
-      {!!stats.profilePending && hasPermission(user, 'admin.users') && (
-        <Link
-          className="card block mb-3 p-4"
-          href="/admin/users?highlight=profile"
+      <div className="admin-dashboard">
+        <AdminShortcuts />
+        <section
+          className="dashboard-metrics"
+          aria-label="Сводка по бизнес-центрам"
         >
-          <strong>Изменения профиля · {stats.profilePending}</strong>
-          <p className="text-sm text-[var(--muted)]">
-            Проверить обновлённые данные арендаторов →
-          </p>
-        </Link>
-      )}
-      <AdminOverview
-        pending={
-          (stats.profilePending || 0) +
-          (stats.registrationPending || 0) +
-          (stats.unassigned?.length || 0)
-        }
-      />
-      <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
-        <div className="card p-4 stat-card relative">
-          <Users className="w-5 h-5 text-[var(--primary)] mb-2" />
-          <div className="text-2xl font-bold tabular-nums">
-            {stats.users.total}
-          </div>
-          <div className="text-sm text-[var(--muted)]">Пользователей</div>
-          {hasPermission(user, 'admin.users') && (
-            <Link
-              className="absolute inset-0 rounded-xl hover:ring-2 hover:ring-[var(--accent)]"
-              aria-label="Открыть пользователей"
-              href="/admin/users"
-            />
-          )}
-        </div>
-        <div className="card p-4 stat-card relative">
-          <FileText className="w-5 h-5 text-[var(--accent)] mb-2" />
-          <div className="text-2xl font-bold tabular-nums">
-            {stats.passes.today}
-          </div>
-          <div className="text-sm text-[var(--muted)]">Пропусков сегодня</div>
-          <p className="text-xs text-[var(--muted)]">
-            В здании · {stats.passes.byStatus.active || 0}
-          </p>
-          <Link
-            className="absolute inset-0 rounded-xl hover:ring-2 hover:ring-[var(--accent)]"
-            aria-label="Открыть пропуска"
-            href="/passes"
-          />
-        </div>
-        <div className="card p-4 stat-card relative col-span-2 lg:col-span-1">
-          <Building2 className="w-5 h-5 text-emerald-600 mb-2" />
-          <div className="text-2xl font-bold tabular-nums">
-            {stats.businessCenters}
-          </div>
-          <div className="text-sm text-[var(--muted)]">Бизнес-центров</div>
-          {hasPermission(user, 'admin.offices') && (
-            <Link
-              className="absolute inset-0 rounded-xl hover:ring-2 hover:ring-[var(--accent)]"
-              aria-label="Открыть офисы"
-              href="/admin/offices"
-            />
-          )}
-        </div>
+          {metrics.map(({ label, value, icon: Icon, href }) => (
+            <div className="card" key={label}>
+              <Icon size={19} />
+              <strong>{value}</strong>
+              <span>{label}</span>
+              {href && (
+                <Link href={href} aria-label={label}>
+                  <ArrowUpRight size={16} />
+                </Link>
+              )}
+            </div>
+          ))}
+        </section>
+        <AdminOverview
+          stats={{
+            ...stats,
+            unassigned: stats.unassigned?.filter(
+              (t) => !blocked.includes(t.id),
+            ),
+          }}
+          onAssign={setTenant}
+          onBlock={(t) => {
+            setBlockError('');
+            setToBlock(t);
+          }}
+        >
+          <section className="dashboard-activity card">
+            <div className="dashboard-heading">
+              <h2>
+                <Activity size={18} />
+                Последние действия
+              </h2>
+              <Link href="/admin/audit">
+                {labels.buttons.fullAudit}
+                <ArrowUpRight size={15} />
+              </Link>
+            </div>
+            {recentActivity.length === 0 ? (
+              <p className="p-4 text-sm">Действий пока нет</p>
+            ) : (
+              <ol>
+                {recentActivity.map((entry) => (
+                  <li key={entry.id}>
+                    <time dateTime={entry.createdAt}>
+                      {new Date(entry.createdAt).toLocaleString('ru-RU', {
+                        day: '2-digit',
+                        month: '2-digit',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </time>
+                    <div>
+                      <strong>
+                        {AUDIT_LABELS[entry.action] || entry.action}
+                      </strong>{' '}
+                      · {entry.userName || 'Система'}
+                      <p>{formatAuditEntity(entry)}</p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
+        </AdminOverview>
       </div>
-
-      <div className="card p-5">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="font-semibold">Последние действия пользователей</h2>
-          <Link
-            href="/admin/audit"
-            className="text-sm text-[var(--primary)] hover:underline"
-          >
-            {labels.buttons.fullAudit}
-          </Link>
-        </div>
-        {recentActivity.length === 0 ? (
-          <p className="text-sm text-[var(--muted)]">Действий пока нет</p>
-        ) : (
-          <div className="space-y-1">
-            {recentActivity.map((entry) => (
-              <div
-                key={entry.id}
-                className="flex items-center justify-between text-sm py-2.5 border-b border-[var(--border)] last:border-0 hover:bg-[var(--surface-muted)] -mx-2 px-2 rounded transition-colors"
+      {toBlock && canManageUsers && (
+        <AdminModal
+          open
+          title="Отключить вход?"
+          onClose={() => {
+            if (!blocking) setToBlock(undefined);
+          }}
+        >
+          <div className="space-y-4">
+            <strong className="break-words">{toBlock.name}</strong>
+            <p className="text-sm">
+              Владелец не сможет войти, его текущие сеансы завершатся. Учётные
+              записи сотрудников останутся без изменений.
+            </p>
+            <p className="text-sm text-[var(--muted)]">
+              Вернуть доступ можно в карточке владельца на вкладке «Доступ».
+            </p>
+            {blockError && <p role="alert">{blockError}</p>}
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={blocking}
+                onClick={() => setToBlock(undefined)}
               >
-                <div className="min-w-0">
-                  <span className="font-medium">
-                    {AUDIT_LABELS[entry.action] || entry.action}
-                  </span>
-                  <span className="text-[var(--muted)]">
-                    {' '}
-                    · {entry.userName || 'Система'}
-                  </span>
-                  <span className="text-[var(--muted)] text-xs block sm:inline sm:ml-1">
-                    — {formatAuditEntity(entry)}
-                  </span>
-                </div>
-                <span className="text-xs text-[var(--muted)] shrink-0 ml-2 tabular-nums">
-                  {new Date(entry.createdAt).toLocaleString('ru-RU', {
-                    day: '2-digit',
-                    month: '2-digit',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
-                </span>
-              </div>
-            ))}
+                Отмена
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                disabled={blocking}
+                onClick={() => void blockTenant()}
+              >
+                {blocking ? 'Отключение…' : 'Отключить вход'}
+              </button>
+            </div>
           </div>
+        </AdminModal>
+      )}
+      {tenant &&
+        hasPermission(user, 'admin.users') &&
+        hasPermission(user, 'admin.offices') && (
+          <AssignTenantOffice
+            tenant={tenant}
+            onClose={() => setTenant(undefined)}
+            onSaved={(office) => {
+              setData(
+                (current) =>
+                  current && {
+                    ...current,
+                    stats: {
+                      ...current.stats,
+                      unassigned: current.stats.unassigned?.filter(
+                        (t) => t.id !== tenant.id,
+                      ),
+                    },
+                  },
+              );
+              toast(tenant.name + ' · ' + office + ' назначен', 'success');
+              setTenant(undefined);
+              void load({ silent: true });
+            }}
+          />
         )}
-      </div>
     </AdminLayout>
   );
 }

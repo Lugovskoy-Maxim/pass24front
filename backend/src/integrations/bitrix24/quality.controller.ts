@@ -17,6 +17,11 @@ import {
   StreamableFile,
   UseGuards,
 } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import type { Model } from 'mongoose';
+import { AUTH_CONNECTION } from '../../database/auth-database.constants';
+import { User, type UserDocument } from '../../schemas';
+import { loadQualityDirectory } from './quality-tenants';
 import { AuthGuard } from '@nestjs/passport';
 import { PermissionsGuard } from '../../auth/permissions.guard';
 import { RequireAllPermissions } from '../../auth/permissions.decorator';
@@ -41,6 +46,10 @@ interface QualityTicket {
   closedAt?: Date | null;
   officeId?: string | null;
   autoOfficeId?: string;
+  tenantName?: string;
+  tenantId?: string | null;
+  companyName?: string;
+  companyId?: number | null;
   passTicketId?: string;
   portalRated?: boolean;
   portalKind?: 'pass' | 'service';
@@ -85,6 +94,8 @@ function qualitySearch(value: string) {
         $or: [
           ...(/^\d+$/.test(term) ? [{ _id: term }] : []),
           { title: pattern },
+          { tenantName: pattern },
+          { companyName: pattern },
           { _id: pattern },
           { officeId: pattern },
           { officeId: { $in: ['', null] }, autoOfficeId: pattern },
@@ -113,6 +124,9 @@ export class QualityAdminController {
     @Optional() private readonly bitrix?: Bitrix24Client,
     @Optional() private readonly sms?: SmsService,
     @Optional() private readonly mail?: MailService,
+    @Optional()
+    @InjectModel(User.name, AUTH_CONNECTION)
+    private readonly users?: Model<UserDocument>,
   ) {}
 
   @Get(':id/email-recipient')
@@ -645,21 +659,50 @@ export class QualityAdminController {
     ) {
       throw new BadRequestException('Неверный формат отметок или офиса');
     }
-    const ticket = await this.store
-      .collection<QualityTicket>('quality_tickets')
-      .findOneAndUpdate(
-        { _id: id },
-        {
-          $set: {
-            ...(typeof important === 'boolean' ? { important } : {}),
-            ...(typeof excluded === 'boolean' ? { excluded } : {}),
-            ...(typeof officeId === 'string'
-              ? { officeId: officeId.trim() }
-              : {}),
-          },
+    const tickets = this.store.collection<QualityTicket>('quality_tickets');
+    let match;
+    if (typeof officeId === 'string') {
+      const current = await tickets.findOne({ _id: id });
+      if (!current) throw new NotFoundException();
+      const passTicket = current.passTicketId
+        ? await this.store
+            .collection('tickets')
+            .findOne(
+              {
+                id: Number(current.passTicketId),
+                'bitrix.deal_id': Number(id),
+              },
+              { projection: { office_id: 1, owner_subject: 1 } },
+            )
+        : null;
+      const resolve = await loadQualityDirectory(this.store, this.users);
+      match = resolve({
+        title: current.title,
+        company: current.companyName,
+        companyId: current.companyId,
+        manual: officeId.trim(),
+        officeId: passTicket?.office_id,
+        subject: passTicket?.owner_subject,
+      });
+    }
+    const ticket = await tickets.findOneAndUpdate(
+      { _id: id },
+      {
+        $set: {
+          ...(typeof important === 'boolean' ? { important } : {}),
+          ...(typeof excluded === 'boolean' ? { excluded } : {}),
+          ...(typeof officeId === 'string'
+            ? {
+                officeId: officeId.trim(),
+                tenantName: match?.tenant?.name || '',
+                tenantMatch: match?.reason || '',
+                tenantId: match?.tenant?.id || null,
+              }
+            : {}),
         },
-        { returnDocument: 'after' },
-      );
+      },
+      { returnDocument: 'after' },
+    );
     if (!ticket) throw new NotFoundException();
     return ticket;
   }

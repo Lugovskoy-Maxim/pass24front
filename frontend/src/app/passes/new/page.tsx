@@ -17,6 +17,7 @@ import { PassTemplatesPicker } from '@/components/PassTemplatesPicker';
 import { VisitDatePicker } from '@/components/VisitDatePicker';
 import { useAuth } from '@/lib/auth';
 import { useConfig } from '@/hooks/useConfig';
+import { SearchableSelect } from '@/components/SearchableSelect';
 import { useToast } from '@/components/Toast';
 import { api, PassTemplate, PassType, getErrorMessage } from '@/lib/api';
 import {
@@ -344,7 +345,7 @@ function NewPassForm() {
       requestAnimationFrame(() => {
         const key = Object.keys(errors)[0];
         const el =
-          key === 'officeId'
+          key === 'officeId' && tenantOffices.length <= 6
             ? document.querySelector<HTMLElement>('[aria-label="Офис"] button')
             : document.getElementById(key) ||
               document.querySelector<HTMLElement>('[aria-invalid=true]');
@@ -502,51 +503,82 @@ function NewPassForm() {
               required
               error={fieldErrors.officeId}
             >
-              <div
-                className="grid grid-cols-2 sm:grid-cols-3 gap-2 w-full"
-                role="radiogroup"
-                aria-label="Офис"
-              >
-                {tenantOffices.map((item) => {
-                  const selected = officeId === item.id;
-                  const centerName =
-                    item.businessCenterName ||
-                    bcHoursById.get(item.propertyId)?.name ||
-                    'Бизнес-центр';
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      onClick={() => {
-                        handleOfficeSelect(item.id);
-                        clearFieldError('officeId');
-                      }}
-                      className={[
-                        'min-w-0 rounded-xl border px-3 py-2.5 text-left transition-colors',
-                        selected
-                          ? 'border-[var(--status-approved-border)] bg-[var(--status-approved-soft)]'
-                          : 'border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-muted)]',
-                        fieldErrors.officeId && !selected
-                          ? 'border-[var(--status-rejected-border)]'
-                          : '',
-                      ]
-                        .filter(Boolean)
-                        .join(' ')}
-                    >
-                      <div className="text-xs text-[var(--muted)]">ОФИС</div>
-                      <div className="text-2xl font-semibold leading-tight tabular-nums truncate">
-                        {item.number}
-                      </div>
-                      <div className="text-xs text-[var(--muted)] break-words">
-                        {item.floor ? `${item.floor} эт. · ` : ''}
-                        {centerName}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+              {tenantOffices.length > 6 ? (
+                <SearchableSelect
+                  id="officeId"
+                  label="Офис"
+                  required
+                  officeWords
+                  placeholder="Выберите офис"
+                  searchPlaceholder="Номер офиса или название БЦ"
+                  invalid={!!fieldErrors.officeId}
+                  describedBy={
+                    fieldErrors.officeId ? 'officeId-error' : undefined
+                  }
+                  value={officeId}
+                  onChange={(id) => {
+                    handleOfficeSelect(id);
+                    clearFieldError('officeId');
+                  }}
+                  options={tenantOffices.map((item) => ({
+                    value: item.id,
+                    label: [
+                      'Офис ' + item.number,
+                      item.floor && item.floor + ' эт.',
+                      item.businessCenterName ||
+                        bcHoursById.get(item.propertyId)?.name,
+                    ]
+                      .filter(Boolean)
+                      .join(' · '),
+                  }))}
+                />
+              ) : (
+                <div
+                  className="grid grid-cols-2 sm:grid-cols-3 gap-2 w-full"
+                  role="radiogroup"
+                  aria-label="Офис"
+                >
+                  {tenantOffices.map((item) => {
+                    const selected = officeId === item.id;
+                    const centerName =
+                      item.businessCenterName ||
+                      bcHoursById.get(item.propertyId)?.name ||
+                      'Бизнес-центр';
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => {
+                          handleOfficeSelect(item.id);
+                          clearFieldError('officeId');
+                        }}
+                        className={[
+                          'min-w-0 rounded-xl border px-3 py-2.5 text-left transition-colors',
+                          selected
+                            ? 'border-[var(--status-approved-border)] bg-[var(--status-approved-soft)]'
+                            : 'border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-muted)]',
+                          fieldErrors.officeId && !selected
+                            ? 'border-[var(--status-rejected-border)]'
+                            : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ')}
+                      >
+                        <div className="text-xs text-[var(--muted)]">ОФИС</div>
+                        <div className="text-2xl font-semibold leading-tight tabular-nums truncate">
+                          {item.number}
+                        </div>
+                        <div className="text-xs text-[var(--muted)] break-words">
+                          {item.floor ? `${item.floor} эт. · ` : ''}
+                          {centerName}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
               {selectedOfficeHours && (
                 <p className="text-xs text-[var(--muted)] mt-2">
                   Рабочие часы {selectedOfficeHours.name}:{' '}

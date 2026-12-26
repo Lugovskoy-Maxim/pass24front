@@ -3,6 +3,10 @@
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const WEEKDAY_SHORT_RU = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
 
+export function getMoscowDate() {
+  return new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Moscow' });
+}
+
 export function getLocalDateString(now = new Date()): string {
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, '0');

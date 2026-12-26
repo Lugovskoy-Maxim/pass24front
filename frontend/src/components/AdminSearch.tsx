@@ -1,13 +1,20 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { Search, X } from 'lucide-react';
+import Link from 'next/link';
+import { Search, X, ArrowUpRight } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
 import { operations } from '@/lib/operations';
 import { hasPermission, canViewAllPasses } from '@/lib/permissions';
 
 type Match = { label: string; href: string; group: string };
-export function AdminSearch({ compact }: { compact: boolean }) {
+export function AdminSearch({
+  compact,
+  links,
+}: {
+  compact: boolean;
+  links: { href: string; label: string; section: string }[];
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   const { user } = useAuth();
   const [value, setValue] = useState(''),
@@ -15,6 +22,14 @@ export function AdminSearch({ compact }: { compact: boolean }) {
     [loading, setLoading] = useState(false),
     [partial, setPartial] = useState(false);
   const query = value.trim();
+  const matches = links
+    .filter((item) => item.label.toLowerCase().includes(query.toLowerCase()))
+    .map((item) => ({ ...item, group: item.section }));
+  const options = [...matches, ...results];
+  function open() {
+    ref.current?.showModal();
+    ref.current?.querySelector('input')?.focus();
+  }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (
@@ -23,7 +38,7 @@ export function AdminSearch({ compact }: { compact: boolean }) {
         !document.querySelector('dialog[open]')
       ) {
         e.preventDefault();
-        ref.current?.showModal();
+        open();
       }
     };
     window.addEventListener('keydown', key);
@@ -145,7 +160,7 @@ export function AdminSearch({ compact }: { compact: boolean }) {
         setPartial(settled.some((s) => s.status === 'rejected'));
         setLoading(false);
       }
-    }, 450);
+    }, 300);
     return () => {
       alive = false;
       clearTimeout(timer);
@@ -161,7 +176,7 @@ export function AdminSearch({ compact }: { compact: boolean }) {
         type="button"
         aria-label="Поиск по админке"
         title="Поиск (Ctrl+K)"
-        onClick={() => ref.current?.showModal()}
+        onClick={open}
       >
         <Search size={18} />
         {!compact && (
@@ -172,15 +187,49 @@ export function AdminSearch({ compact }: { compact: boolean }) {
       </button>
       <dialog
         ref={ref}
-        className="m-auto w-[min(94vw,640px)] rounded-xl bg-[var(--surface)] text-[var(--foreground)] p-4 backdrop:bg-black/50"
+        className="admin-search-dialog m-auto w-[min(94vw,640px)] rounded-xl bg-[var(--surface)] text-[var(--foreground)] p-4 backdrop:bg-black/50"
         aria-label="Поиск по админке"
         onClose={() => setValue('')}
+        onKeyDown={(event) => {
+          if (
+            event.nativeEvent.isComposing ||
+            event.altKey ||
+            event.ctrlKey ||
+            event.metaKey
+          )
+            return;
+          const rows = Array.from(
+            event.currentTarget.querySelectorAll<HTMLAnchorElement>('a'),
+          );
+          if (!rows.length) return;
+          const index = rows.indexOf(event.target as HTMLAnchorElement);
+          if (
+            event.key === 'Enter' &&
+            event.target instanceof HTMLInputElement
+          ) {
+            event.preventDefault();
+            rows[0].click();
+          }
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            if (index === 0 && event.key === 'ArrowUp')
+              event.currentTarget.querySelector('input')?.focus();
+            else
+              rows[
+                event.key === 'ArrowDown'
+                  ? (index + 1) % rows.length
+                  : index < 0
+                    ? rows.length - 1
+                    : index - 1
+              ].focus();
+          }
+        }}
       >
         <div className="flex items-center gap-2">
           <input
             type="search"
             className="input"
-            placeholder="Действие, ФИО, компания или номер"
+            placeholder="Раздел, действие, имя или номер"
             aria-label="Поиск"
             maxLength={100}
             value={value}
@@ -199,24 +248,26 @@ export function AdminSearch({ compact }: { compact: boolean }) {
           aria-live="polite"
         >
           {partial && <p>Некоторые разделы недоступны.</p>}
-          {query.length < 2
-            ? 'Введите хотя бы два символа'
-            : loading
-              ? 'Ищем…'
-              : !results.length
-                ? 'Совпадений нет'
-                : results.map((r) => (
-                    <a
-                      key={r.href}
-                      href={r.href}
-                      className="block p-3 break-words hover:bg-[var(--surface-muted)] rounded-lg"
-                    >
-                      <span className="block text-xs text-[var(--muted)]">
-                        {r.group}
-                      </span>
-                      {r.label}
-                    </a>
-                  ))}
+          {options.map((r) => (
+            <Link
+              key={r.group + r.href}
+              href={r.href}
+              onClick={() => ref.current?.close()}
+              className="admin-search-row"
+            >
+              <span>{r.label}</span>
+              <small>{r.group}</small>
+              <ArrowUpRight size={15} />
+            </Link>
+          ))}
+          {loading && <p role="status">Ищем…</p>}
+          {!options.length && !loading && (
+            <p>
+              {query.length < 2
+                ? 'Введите ещё один символ для поиска по данным'
+                : 'Совпадений нет'}
+            </p>
+          )}
           {query.length >= 2 && (
             <a
               className="block p-3 underline"

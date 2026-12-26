@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Download, Search, X } from 'lucide-react';
+import { Download, Search, SlidersHorizontal, X } from 'lucide-react';
 import { AdminLayout } from '@/components/AdminLayout';
 import { useToast } from '@/components/Toast';
 import {
@@ -47,6 +47,13 @@ export default function AdminAuditPage() {
   };
   const [filters, setFilters] = useState<AuditFilters>(initial);
   const [appliedFilters, setAppliedFilters] = useState<AuditFilters>(initial);
+  const [expanded, setExpanded] = useState(false);
+  const filterCount = [
+    filters.dateFrom,
+    filters.dateTo,
+    filters.action,
+    filters.entityType,
+  ].filter(Boolean).length;
 
   const fetchAudit = useCallback(
     (
@@ -98,6 +105,7 @@ export default function AdminAuditPage() {
 
   const applyFilters = () => {
     setAppliedFilters({ ...filters });
+    setExpanded(false);
     setOffset(0);
   };
 
@@ -142,8 +150,21 @@ export default function AdminAuditPage() {
         />
       )}
 
-      <div className="card p-4 mb-4 space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-end gap-3">
+      <div className="card audit-tools p-4 mb-4 space-y-4">
+        <button
+          type="button"
+          className="btn btn-secondary sm:hidden"
+          aria-controls="audit-filters"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          <SlidersHorizontal size={16} /> Фильтры
+          {filterCount ? ' · ' + filterCount : ''}
+        </button>
+        <div
+          id="audit-filters"
+          className={`${expanded ? 'flex' : 'hidden sm:flex'} flex-col lg:flex-row lg:items-end gap-3`}
+        >
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 flex-1">
             <div>
               <label className="label" htmlFor="audit-from">
@@ -278,7 +299,7 @@ export default function AdminAuditPage() {
       </div>
 
       <div className="card overflow-hidden">
-        <table className="w-full text-sm">
+        <table className="audit-table w-full text-sm">
           <thead className="surface-muted text-[var(--muted)]">
             <tr>
               <th className="text-left p-3 font-medium">Время</th>

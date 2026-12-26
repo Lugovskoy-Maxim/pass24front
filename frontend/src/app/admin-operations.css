@@ -1019,3 +1019,61 @@ button.booking-number:hover {
 .booking-calendar-slot:disabled {
   opacity: 0.64;
 }
+
+.booking-calendar-toolbar .booking-room-choice {
+  flex: 1 1 255px;
+  width: 0;
+  min-width: 0;
+  font-weight: 600;
+  color: var(--foreground);
+}
+.booking-date-choice,
+.booking-calendar-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.booking-date-choice .input {
+  width: 148px;
+  min-width: 0;
+}
+.booking-calendar-summary {
+  flex-wrap: wrap;
+  font-size: 13px;
+  font-weight: 600;
+  gap: 8px 16px;
+}
+.booking-calendar-summary button:last-child {
+  margin-left: auto;
+}
+.booking-calendar-slot[data-state='past'] {
+  color: var(--muted);
+  background: transparent;
+  opacity: 1;
+  border-style: dashed;
+}
+.booking-calendar-slot[data-state='blocked'] {
+  opacity: 1;
+  background: var(--status-pending-soft);
+  border-style: dashed;
+}
+.booking-calendar-slot[data-nearest='true'] {
+  border-color: var(--accent);
+}
+.booking-calendar-slot:not(:disabled):hover {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+@media (max-width: 640px) {
+  .booking-calendar-grid {
+    grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+    gap: 5px;
+  }
+  .booking-calendar-slot {
+    padding: 7px 5px;
+    font-size: 12px;
+    min-height: 48px;
+  }
+  .booking-calendar-summary button:last-child {
+    margin-left: 0;
+  }
+}

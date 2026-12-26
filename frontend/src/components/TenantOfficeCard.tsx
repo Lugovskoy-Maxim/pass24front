@@ -14,6 +14,7 @@ import { useAuth } from '@/lib/auth';
 import { useConfig } from '@/hooks/useConfig';
 import {
   canCreateTenantServiceRequests,
+  canBookMeetingRoom,
   canManageBookings,
 } from '@/lib/permissions';
 
@@ -33,7 +34,7 @@ export function TenantOfficeCard({
   const { user } = useAuth();
   const config = useConfig();
   const requestsEnabled = canCreateTenantServiceRequests(user, config);
-  const bookingEnabled = canManageBookings(user);
+  const bookingEnabled = canBookMeetingRoom(user) || canManageBookings(user);
   const [expanded, setExpanded] = useState(false);
   const [selected, setSelected] = useState<OfficeService | null>(null);
   const [quantity, setQuantity] = useState(1);
@@ -85,6 +86,14 @@ export function TenantOfficeCard({
       </div>
       {office.details?.packageName && (
         <p className="text-sm">{office.details.packageName}</p>
+      )}
+      {!preview && canBookMeetingRoom(user) && (
+        <Link
+          href={`/meeting-rooms?officeId=${encodeURIComponent(office.id)}`}
+          className="btn btn-secondary text-sm mr-2"
+        >
+          Забронировать переговорную
+        </Link>
       )}
       {(fields.length > 0 || !!office.services?.length) && (
         <button
@@ -145,7 +154,7 @@ export function TenantOfficeCard({
                         </Link>
                       ) : (
                         <p className="mt-2 text-sm text-[var(--muted)]">
-                          Бронирование скоро станет доступно.
+                          Бронирование недоступно для этого профиля.
                         </p>
                       )
                     ) : (

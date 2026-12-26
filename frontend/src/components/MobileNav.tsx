@@ -109,10 +109,13 @@ export function MobileNav() {
         more,
       ]
     : user.role === 'security'
-      ? [...base].sort(
-          (a, b) =>
-            Number(b.href === '/control') - Number(a.href === '/control'),
-        )
+      ? [
+          home,
+          ...base.sort(
+            (a, b) =>
+              Number(b.href === '/control') - Number(a.href === '/control'),
+          ),
+        ]
       : [
           home,
           ...base

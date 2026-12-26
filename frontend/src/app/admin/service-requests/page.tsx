@@ -35,6 +35,7 @@ import {
   RequestChatPlaceholder,
   RequestDetailHeader,
   RequestListItem,
+  requestWaitTime,
   RequestMessages,
   RequestServiceOrder,
   RequestOfficeSummary,
@@ -64,6 +65,19 @@ export default function ServiceRequestsPage() {
     null,
   );
   const [checkingCrm, setCheckingCrm] = useState(false);
+  const listPanel = useRef<HTMLDivElement>(null);
+  const scrollPosition = useRef(0);
+  const [search, setSearch] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(
+      () =>
+        setFilters((f) =>
+          f.search === search ? f : { ...f, search, page: 1 },
+        ),
+      300,
+    );
+    return () => clearTimeout(timer);
+  }, [search]);
   const [filters, setFilters] = useState({
     status: '',
     topic: '',
@@ -170,26 +184,29 @@ export default function ServiceRequestsPage() {
       setDetailLoading(false);
     }
   }, []);
-  const load = useCallback(async () => {
-    const sequence = ++listRequest.current;
-    const query = filtersRef.current;
-    try {
-      const next = await operations.tickets(query);
-      if (sequence !== listRequest.current || query !== filtersRef.current)
-        return;
-      const lastPage = Math.max(1, Math.ceil(next.total / next.per_page));
-      if (query.page > lastPage) {
-        setFilters((current) => ({ ...current, page: lastPage }));
-        return;
+  const load = useCallback(
+    async (withConversation = true) => {
+      const sequence = ++listRequest.current;
+      const query = filtersRef.current;
+      try {
+        const next = await operations.tickets(query);
+        if (sequence !== listRequest.current || query !== filtersRef.current)
+          return;
+        const lastPage = Math.max(1, Math.ceil(next.total / next.per_page));
+        if (query.page > lastPage) {
+          setFilters((current) => ({ ...current, page: lastPage }));
+          return;
+        }
+        setList(next);
+        if (withConversation && selection.current && !busyRef.current)
+          await refreshDetail(selection.current);
+        setError('');
+      } catch (e) {
+        if (sequence === listRequest.current) setError(getErrorMessage(e));
       }
-      setList(next);
-      if (selection.current && !busyRef.current)
-        await refreshDetail(selection.current);
-      setError('');
-    } catch (e) {
-      if (sequence === listRequest.current) setError(getErrorMessage(e));
-    }
-  }, [refreshDetail]);
+    },
+    [refreshDetail],
+  );
   useEffect(() => {
     const media = window.matchMedia('(max-width: 1279px)');
     let width = window.innerWidth;
@@ -217,7 +234,8 @@ export default function ServiceRequestsPage() {
     };
   }, [mobileDetail, detailLoading]);
   useEffect(() => {
-    void load();
+    void load(false);
+    if (listPanel.current) listPanel.current.scrollTop = 0;
   }, [load, filters]);
   useEffect(() => {
     void officeServices
@@ -400,7 +418,8 @@ export default function ServiceRequestsPage() {
     filters.category ||
     filters.booking_id
   );
-  const resetFilters = () =>
+  const resetFilters = () => {
+    setSearch('');
     setFilters((current) => ({
       ...current,
       search: '',
@@ -410,6 +429,7 @@ export default function ServiceRequestsPage() {
       booking_id: '',
       page: 1,
     }));
+  };
   const ticket = detail?.ticket;
   const office = {
     office: ticket?.office,
@@ -424,6 +444,22 @@ export default function ServiceRequestsPage() {
   ].filter(Boolean);
   const backToList = () => {
     saveDraft();
+    const id = selection.current;
+    setListCollapsed(false);
+    requestAnimationFrame(() => {
+      const panel = listPanel.current;
+      if (!panel || selection.current) return;
+      panel.scrollTop = scrollPosition.current;
+      const item = panel.querySelector<HTMLButtonElement>(
+        '[data-ticket="' + id + '"]',
+      );
+      item?.focus({ preventScroll: true });
+      item?.scrollIntoView({ block: 'nearest' });
+    });
+    const url = new URL(location.href);
+    url.searchParams.delete('id');
+    if (url.href !== location.href)
+      history.replaceState(history.state, '', url);
     selection.current = 0;
     ++selectionVersion.current;
     ++detailRequest.current;
@@ -497,7 +533,11 @@ export default function ServiceRequestsPage() {
                       label: 'Требуют ответа',
                       count: counts?.support,
                     },
-                    { value: 'overdue', label: 'Более суток' },
+                    {
+                      value: 'overdue',
+                      label: 'Более суток',
+                      count: counts?.overdue,
+                    },
                   ]}
                   onChange={(needs_action) =>
                     setFilters((f) => ({ ...f, needs_action, page: 1 }))
@@ -519,14 +559,8 @@ export default function ServiceRequestsPage() {
                         aria-label="Поиск обращений"
                         className="input"
                         placeholder="Номер, тема или автор"
-                        value={filters.search}
-                        onChange={(e) =>
-                          setFilters((f) => ({
-                            ...f,
-                            search: e.target.value,
-                            page: 1,
-                          }))
-                        }
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
                       />
                     </span>
                   </OperationsFilter>
@@ -617,17 +651,32 @@ export default function ServiceRequestsPage() {
               )}
             </section>
 
-            <div className="request-list__items">
+            <div ref={listPanel} className="request-list__items">
               {!list ? (
                 <p className="p-5 text-sm text-[var(--muted)]" role="status">
                   Загрузка…
                 </p>
               ) : !list.items.length ? (
-                <OperationsEmptyState
-                  title="Обращений пока нет"
-                  description="Попробуйте другую очередь или измените фильтры."
-                  onReset={hasFilters ? resetFilters : undefined}
-                />
+                <>
+                  <OperationsEmptyState
+                    title="Обращений пока нет"
+                    description="Попробуйте другую очередь или измените фильтры."
+                    onReset={hasFilters ? resetFilters : undefined}
+                  />
+                  {filters.needs_action && (
+                    <div className="flex justify-center pb-4">
+                      <button
+                        className="btn btn-secondary"
+                        onClick={() => {
+                          resetFilters();
+                          setFilters((f) => ({ ...f, needs_action: '' }));
+                        }}
+                      >
+                        Все обращения
+                      </button>
+                    </div>
+                  )}
+                </>
               ) : (
                 list.items.map((ticket) => (
                   <RequestListItem
@@ -648,13 +697,16 @@ export default function ServiceRequestsPage() {
                     attention={
                       ticket.needs_action &&
                       !['completed', 'cancelled'].includes(ticket.status)
-                        ? filters.needs_action === 'overdue'
-                          ? 'Более суток'
-                          : 'Ждёт ответа'
+                        ? requestWaitTime(ticket.last_message_at)
                         : undefined
                     }
                     selected={selection.current === ticket.id}
-                    onClick={() => void open(ticket.id)}
+                    onClick={() => {
+                      if (!mobileDetail)
+                        scrollPosition.current =
+                          listPanel.current?.scrollTop || 0;
+                      void open(ticket.id);
+                    }}
                   />
                 ))
               )}
@@ -676,10 +728,10 @@ export default function ServiceRequestsPage() {
           >
             <button
               type="button"
-              className="request-back support-mobile-back"
+              className="request-back support-return"
               onClick={backToList}
             >
-              <ArrowLeft size={16} /> Все обращения
+              <ArrowLeft size={16} /> К списку
             </button>
             {detailLoading ? (
               <RequestChatPlaceholder loading />

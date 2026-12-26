@@ -233,6 +233,12 @@ function AdminUsersPageContent() {
   const [businessCenters, setBusinessCenters] = useState<BusinessCenter[]>([]);
   const [filters, setFilters, appliedFilters, setAppliedFilters] =
     useRegisterFilters('users.' + category, EMPTY_FILTERS);
+  const [userPane, setUserPane] = useState('main');
+  function updateFilters(change: (prev: typeof filters) => typeof filters) {
+    const next = change(filters);
+    setFilters(next);
+    setAppliedFilters(next);
+  }
   const [filtersExpanded, setFiltersExpanded] = useState(false);
   // Всегда string — иначе useDebounce(string | undefined) ломает production typecheck
   const debouncedSearch = useDebounce(filters.search ?? '');
@@ -477,8 +483,6 @@ function AdminUsersPageContent() {
     }
   };
 
-  const applyFilters = () => setAppliedFilters({ ...filters });
-
   const resetFilters = () => {
     setFilters(EMPTY_FILTERS);
     setAppliedFilters(EMPTY_FILTERS);
@@ -521,6 +525,7 @@ function AdminUsersPageContent() {
     setResidentPrivateDirty(false);
     setMstyleEditPolicyDirty(false);
     setMstyleProfileLoading(false);
+    setUserPane('main');
     setShowForm(true);
     setError('');
   }, [category, rememberPosition]);
@@ -583,7 +588,7 @@ function AdminUsersPageContent() {
           api.admin.getUsers({ category: 'tenants' }),
         ])
           .then(([{ profile }, { users: tenantOptions }]) => {
-            setMstyleProfile(profile);
+            setMstyleProfile({ ...EMPTY_MSTYLE_PROFILE, ...profile });
             setMstyleTenantOptions(
               tenantOptions.filter((item) => !item.parentTenantId),
             );
@@ -595,6 +600,7 @@ function AdminUsersPageContent() {
           )
           .finally(() => setMstyleProfileLoading(false));
       }
+      setUserPane('main');
       setShowForm(true);
       setError('');
     },
@@ -603,14 +609,14 @@ function AdminUsersPageContent() {
 
   useEffect(() => {
     if (loading || showForm) return;
-    const target = users.find((u) => u.id === searchParams.get('user'));
-    if (target) openEdit(target);
-    else if (searchParams.get('new') === '1') openCreate();
-    else return;
     const url = new URL(location.href);
+    const target = users.find((u) => u.id === url.searchParams.get('user'));
+    if (target) openEdit(target);
+    else if (url.searchParams.get('new') === '1') openCreate();
+    else return;
     url.searchParams.delete('user');
     url.searchParams.delete('new');
-    history.replaceState(history.state, '', url);
+    history.replaceState(null, '', url);
   }, [loading, showForm, users, searchParams, openCreate, openEdit]);
   const toggleOffice = (id: string) => {
     setOfficeIds((prev) =>
@@ -783,13 +789,12 @@ function AdminUsersPageContent() {
       (!currentEditUser || !currentEditUser.isActive)
     ) {
       setError('Для включения доступа выберите помещение арендатора.');
-      document
-        .getElementById('tenant-rooms')
-        ?.scrollIntoView({ block: 'center' });
+      setUserPane('rooms');
       toast('Выберите помещение арендатора', 'error');
       return;
     }
     if (!isPersonNameValid(nameParts)) {
+      setUserPane('main');
       setError('Укажите фамилию и имя');
       return;
     }
@@ -943,6 +948,21 @@ function AdminUsersPageContent() {
         .flatMap((item) => item.employees || [])
         .find((item) => item.id === editId)
     : null;
+
+  const tenantOwner =
+    form.role === 'tenant' && !currentEditUser?.parentTenantId;
+  const userSections = [
+    ['main', 'Контакты и роль'],
+    ...(tenantOwner
+      ? [
+          ['company', 'Компания и реквизиты'],
+          ['rooms', 'Помещения · ' + officeIds.length],
+        ]
+      : form.role === 'security' || form.role === 'bc_admin'
+        ? [['rooms', 'Бизнес-центры']]
+        : []),
+    ['access', 'Доступ'],
+  ];
   const chosen = users.filter((u) => selectedIds.includes(u.id));
   const contactCounts = new Map<string, number>();
   const keys = (u: AdminUser) =>
@@ -1000,11 +1020,7 @@ function AdminUsersPageContent() {
   return (
     <AdminLayout
       title={showForm ? formTitle : 'Арендаторы и сотрудники'}
-      description={
-        showForm
-          ? undefined
-          : 'Арендаторы и сотрудники компаний, охрана и администраторы бизнес-центров.'
-      }
+      compactHeader
       actions={
         showForm ? undefined : (
           <button
@@ -1031,9 +1047,10 @@ function AdminUsersPageContent() {
           />
         )}
 
-        <div className="flex flex-wrap gap-2 mb-6">
+        <div className="admin-people-tabs flex flex-wrap gap-2 mb-4">
           <button
             type="button"
+            aria-pressed={category === 'tenants'}
             onClick={() => switchCategory('tenants')}
             className={`btn text-sm ${category === 'tenants' ? 'btn-primary' : 'btn-secondary'}`}
           >
@@ -1043,6 +1060,7 @@ function AdminUsersPageContent() {
           </button>
           <button
             type="button"
+            aria-pressed={category === 'staff'}
             onClick={() => switchCategory('staff')}
             className={`btn text-sm ${category === 'staff' ? 'btn-primary' : 'btn-secondary'}`}
           >
@@ -1053,7 +1071,7 @@ function AdminUsersPageContent() {
         </div>
 
         <section
-          className="card admin-users-toolbar p-4 mb-6 space-y-4"
+          className="card admin-users-toolbar p-3 mb-3"
           aria-label="Поиск и фильтры пользователей"
           data-expanded={filtersExpanded}
           data-active={hasActiveFilters}
@@ -1072,9 +1090,6 @@ function AdminUsersPageContent() {
                 onChange={(e) =>
                   setFilters((prev) => ({ ...prev, search: e.target.value }))
                 }
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') applyFilters();
-                }}
               />
             </label>
 
@@ -1115,7 +1130,7 @@ function AdminUsersPageContent() {
                     className="input"
                     value={filters.isActive}
                     onChange={(e) =>
-                      setFilters((prev) => ({
+                      updateFilters((prev) => ({
                         ...prev,
                         isActive: e.target.value as UserFilters['isActive'],
                       }))
@@ -1137,7 +1152,7 @@ function AdminUsersPageContent() {
                     className="input"
                     value={filters.propertyId}
                     onChange={(e) =>
-                      setFilters((prev) => ({
+                      updateFilters((prev) => ({
                         ...prev,
                         propertyId: e.target.value,
                         officeId: '',
@@ -1164,7 +1179,7 @@ function AdminUsersPageContent() {
                     label="Офис для фильтра пользователей"
                     value={filters.officeId || ''}
                     onChange={(officeId) =>
-                      setFilters((prev) => ({ ...prev, officeId }))
+                      updateFilters((prev) => ({ ...prev, officeId }))
                     }
                     placeholder="Все офисы"
                     searchPlaceholder="102 офис, БЦ или компания"
@@ -1186,7 +1201,7 @@ function AdminUsersPageContent() {
                       className="input"
                       value={filters.role}
                       onChange={(e) =>
-                        setFilters((prev) => ({
+                        updateFilters((prev) => ({
                           ...prev,
                           role: e.target.value,
                         }))
@@ -1206,13 +1221,6 @@ function AdminUsersPageContent() {
           </div>
 
           <div className="admin-users-toolbar__actions flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              className="btn btn-secondary text-sm admin-users-toolbar__apply"
-              onClick={applyFilters}
-            >
-              Применить
-            </button>
             {hasActiveFilters && (
               <button
                 type="button"
@@ -1409,27 +1417,37 @@ function AdminUsersPageContent() {
       </div>
 
       {showForm && (
-        <section className="space-y-4">
-          <button
-            type="button"
-            className="btn btn-secondary text-sm"
-            onClick={() => setShowForm(false)}
-            disabled={saving}
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Назад к пользователям
-          </button>
+        <section className="people-editor space-y-3">
+          <div className="people-heading">
+            <button
+              type="button"
+              className="btn btn-secondary text-sm"
+              onClick={() => setShowForm(false)}
+              disabled={saving}
+            >
+              <ArrowLeft size={16} />К списку
+            </button>
+            <div>
+              <strong>{buildFullName(nameParts) || formTitle}</strong>
+              <p>
+                {[form.company, form.email, form.phone]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+            </div>
+            {currentEditUser && statusBadge(currentEditUser)}
+          </div>
           {currentEditUser?.role === 'tenant' &&
             !currentEditUser.parentTenantId && (
-              <section className="card p-4 space-y-2">
-                <h2 className="font-semibold">
-                  {currentEditUser.company || currentEditUser.fullName}
-                </h2>
-                <p className="text-sm">
-                  {[currentEditUser.email, currentEditUser.phone]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </p>
+              <details className="people-brief card">
+                <summary>
+                  Доступ и сотрудники · {currentEditUser.offices?.length || 0}{' '}
+                  помещ. ·{' '}
+                  {currentEditUser.employeesCount ??
+                    currentEditUser.employees?.length ??
+                    0}{' '}
+                  сотр.
+                </summary>
                 <p>
                   Пропусков · {currentEditUser.passesCount ?? 0}　Сотрудников ·{' '}
                   {currentEditUser.employeesCount ??
@@ -1465,12 +1483,16 @@ function AdminUsersPageContent() {
                 ) : (
                   <p>Заказ пропусков недоступен без помещения.</p>
                 )}
-                <a className="btn btn-secondary" href="#tenant-rooms">
+                <button
+                  className="btn btn-secondary"
+                  type="button"
+                  onClick={() => setUserPane('rooms')}
+                >
                   {currentEditUser.offices?.length
                     ? 'Изменить помещения'
                     : 'Назначить помещение'}
-                </a>
-              </section>
+                </button>
+              </details>
             )}
           {currentEditUser && (
             <CompanyDossier
@@ -1483,883 +1505,625 @@ function AdminUsersPageContent() {
               }}
             />
           )}
-          <div className="admin-user-summary card">
-            <span className="admin-user-summary__avatar" aria-hidden="true">
-              {nameParts.firstName?.[0] || form.email?.[0]?.toUpperCase() || (
-                <User size={20} />
-              )}
-            </span>
-            <div className="min-w-0">
-              <strong>{buildFullName(nameParts) || formTitle}</strong>
-              <p>{form.email || 'Укажите email и данные пользователя'}</p>
+          <div className="card people-fields p-4">
+            <div
+              className="workspace-switch"
+              role="group"
+              aria-label="Разделы пользователя"
+            >
+              {userSections.map(([id, label]) => (
+                <button
+                  type="button"
+                  key={id}
+                  aria-pressed={userPane === id}
+                  onClick={() => setUserPane(id)}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
-            <span className="admin-user-summary__role">
-              {getRoleLabel(form.role)}
-            </span>
-          </div>
-          <div className="card p-4 sm:p-5">
             <form
               id="admin-user-form"
               onSubmit={handleSubmit}
               className="admin-user-form space-y-3"
               autoComplete="off"
+              onInvalidCapture={(event) => {
+                const input = event.target as HTMLInputElement;
+                const pane =
+                  input.closest<HTMLElement>('[data-user-pane]')?.dataset
+                    .userPane;
+                if (pane && pane !== userPane) {
+                  event.preventDefault();
+                  if (input === event.currentTarget.querySelector(':invalid')) {
+                    setUserPane(pane);
+                    requestAnimationFrame(() => input.reportValidity());
+                  }
+                }
+              }}
             >
-              <div className="admin-user-form__section-heading">
-                <div>
-                  <span>
-                    <User size={14} />
-                  </span>
-                  <h2>Данные и доступ</h2>
+              {error && (
+                <p role="alert" className="text-sm text-[var(--alert-text)]">
+                  {error}
+                </p>
+              )}
+              <div data-user-pane="main" hidden={userPane !== 'main'}>
+                <div className="admin-user-form__section-heading">
+                  <div>
+                    <span>
+                      <User size={14} />
+                    </span>
+                    <h2>Данные и доступ</h2>
+                  </div>
+                  <p>Контакты, роль и параметры учётной записи</p>
                 </div>
-                <p>Контакты, роль и параметры учётной записи</p>
-              </div>
-              <div className="admin-user-form__grid grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                <div>
-                  <label className="label" htmlFor="admin-user-email">
-                    Email{editId ? '' : ' *'}
-                  </label>
-                  <input
-                    id="admin-user-email"
-                    className="input"
-                    type="email"
-                    value={form.email}
-                    onChange={(e) =>
-                      setForm({ ...form, email: e.target.value })
-                    }
-                    required={!editId}
-                    autoComplete="off"
-                  />
-                </div>
-                <div>
-                  <label className="label" htmlFor="admin-user-password">
-                    {editId ? 'Новый пароль' : 'Пароль *'}
-                  </label>
-                  <input
-                    id="admin-user-password"
-                    className="input"
-                    type="password"
-                    value={form.password}
-                    onChange={(e) =>
-                      setForm({ ...form, password: e.target.value })
-                    }
-                    required={!editId}
-                    minLength={6}
-                    autoComplete="new-password"
-                    placeholder={
-                      editId ? 'Оставьте пустым, чтобы не менять' : undefined
-                    }
-                  />
-                </div>
-                <div>
-                  <label className="label" htmlFor="admin-user-username">
-                    Логин
-                  </label>
-                  <input
-                    id="admin-user-username"
-                    className="input"
-                    value={form.username || ''}
-                    onChange={(e) =>
-                      setForm({ ...form, username: e.target.value })
-                    }
-                    placeholder="необязательно"
-                    autoComplete="off"
-                  />
-                </div>
-                <div>
-                  <label className="label" htmlFor="admin-user-display-name">
-                    Отображаемое имя
-                  </label>
-                  <input
-                    id="admin-user-display-name"
-                    className="input"
-                    value={form.displayName || ''}
-                    onChange={(e) =>
-                      setForm({ ...form, displayName: e.target.value })
-                    }
-                    placeholder="по умолчанию ФИО"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <PersonNameFields
-                    value={nameParts}
-                    labels={getUserNameLabels(
-                      form.role === 'tenant' || form.role === 'tenant_employee'
-                        ? 'tenant'
-                        : form.role,
-                    )}
-                    onChange={setNameParts}
-                  />
-                </div>
-                <div>
-                  <label className="label" htmlFor="admin-user-role">
-                    Роль *
-                  </label>
-                  <div className="select-wrap">
-                    <select
-                      id="admin-user-role"
+                <div className="admin-user-form__grid grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  <div>
+                    <label className="label" htmlFor="admin-user-email">
+                      Email{editId ? '' : ' *'}
+                    </label>
+                    <input
+                      id="admin-user-email"
                       className="input"
-                      value={form.role}
+                      type="email"
+                      value={form.email}
                       onChange={(e) =>
-                        setForm({ ...form, role: e.target.value as UserRole })
+                        setForm({ ...form, email: e.target.value })
                       }
-                      disabled={
-                        !!editId &&
-                        !!users
-                          .flatMap((x) => x.employees || [])
-                          .some((e) => e.id === editId)
+                      required={!editId}
+                      autoComplete="off"
+                    />
+                  </div>
+                  <div>
+                    <label className="label" htmlFor="admin-user-password">
+                      {editId ? 'Новый пароль' : 'Пароль *'}
+                    </label>
+                    <input
+                      id="admin-user-password"
+                      className="input"
+                      type="password"
+                      value={form.password}
+                      onChange={(e) =>
+                        setForm({ ...form, password: e.target.value })
                       }
-                    >
-                      {form.role === 'tenant_employee' && (
-                        <option value="tenant_employee">
-                          {getRoleLabel('tenant_employee')}
-                        </option>
+                      required={!editId}
+                      minLength={6}
+                      autoComplete="new-password"
+                      placeholder={
+                        editId ? 'Оставьте пустым, чтобы не менять' : undefined
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label className="label" htmlFor="admin-user-username">
+                      Логин
+                    </label>
+                    <input
+                      id="admin-user-username"
+                      className="input"
+                      value={form.username || ''}
+                      onChange={(e) =>
+                        setForm({ ...form, username: e.target.value })
+                      }
+                      placeholder="необязательно"
+                      autoComplete="off"
+                    />
+                  </div>
+                  <div>
+                    <label className="label" htmlFor="admin-user-display-name">
+                      Отображаемое имя
+                    </label>
+                    <input
+                      id="admin-user-display-name"
+                      className="input"
+                      value={form.displayName || ''}
+                      onChange={(e) =>
+                        setForm({ ...form, displayName: e.target.value })
+                      }
+                      placeholder="по умолчанию ФИО"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <PersonNameFields
+                      value={nameParts}
+                      labels={getUserNameLabels(
+                        form.role === 'tenant' ||
+                          form.role === 'tenant_employee'
+                          ? 'tenant'
+                          : form.role,
                       )}
-                      {category === 'tenants' &&
-                      form.role !== 'tenant_employee' ? (
-                        <option value="tenant">{ROLE_LABELS.tenant}</option>
-                      ) : null}
-                      {category === 'staff' &&
-                        form.role !== 'tenant_employee' &&
-                        STAFF_ROLES.map((role) => (
-                          <option key={role} value={role}>
-                            {getRoleLabel(role)}
+                      onChange={setNameParts}
+                    />
+                  </div>
+                  <div>
+                    <label className="label" htmlFor="admin-user-role">
+                      Роль *
+                    </label>
+                    <div className="select-wrap">
+                      <select
+                        id="admin-user-role"
+                        className="input"
+                        value={form.role}
+                        onChange={(e) =>
+                          setForm({ ...form, role: e.target.value as UserRole })
+                        }
+                        disabled={
+                          !!editId &&
+                          !!users
+                            .flatMap((x) => x.employees || [])
+                            .some((e) => e.id === editId)
+                        }
+                      >
+                        {form.role === 'tenant_employee' && (
+                          <option value="tenant_employee">
+                            {getRoleLabel('tenant_employee')}
                           </option>
-                        ))}
-                      {category === 'staff' &&
-                        form.role !== 'tenant_employee' && (
+                        )}
+                        {category === 'tenants' &&
+                        form.role !== 'tenant_employee' ? (
                           <option value="tenant">{ROLE_LABELS.tenant}</option>
-                        )}
-                      {category === 'tenants' &&
-                        form.role !== 'tenant_employee' &&
-                        form.role !== 'tenant' && (
-                          <option value={form.role}>
-                            {getRoleLabel(form.role)}
-                          </option>
-                        )}
-                    </select>
+                        ) : null}
+                        {category === 'staff' &&
+                          form.role !== 'tenant_employee' &&
+                          STAFF_ROLES.map((role) => (
+                            <option key={role} value={role}>
+                              {getRoleLabel(role)}
+                            </option>
+                          ))}
+                        {category === 'staff' &&
+                          form.role !== 'tenant_employee' && (
+                            <option value="tenant">{ROLE_LABELS.tenant}</option>
+                          )}
+                        {category === 'tenants' &&
+                          form.role !== 'tenant_employee' &&
+                          form.role !== 'tenant' && (
+                            <option value={form.role}>
+                              {getRoleLabel(form.role)}
+                            </option>
+                          )}
+                      </select>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="label" htmlFor="admin-user-company">
+                      Компания
+                    </label>
+                    <input
+                      id="admin-user-company"
+                      className="input"
+                      value={form.company}
+                      onChange={(e) =>
+                        setForm({ ...form, company: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label className="label" htmlFor="admin-user-phone">
+                      Телефон
+                    </label>
+                    <input
+                      id="admin-user-phone"
+                      className="input"
+                      type="tel"
+                      value={form.phone}
+                      onChange={(e) =>
+                        setForm({ ...form, phone: e.target.value })
+                      }
+                      autoComplete="off"
+                    />
+                  </div>
+                  <div>
+                    <label className="label" htmlFor="admin-user-birthdate">
+                      Дата рождения
+                    </label>
+                    <input
+                      id="admin-user-birthdate"
+                      className="input"
+                      type="date"
+                      value={form.birthDate || ''}
+                      onChange={(e) =>
+                        setForm({ ...form, birthDate: e.target.value })
+                      }
+                    />
                   </div>
                 </div>
-                <div>
-                  <label className="label" htmlFor="admin-user-company">
-                    Компания
-                  </label>
-                  <input
-                    id="admin-user-company"
-                    className="input"
-                    value={form.company}
-                    onChange={(e) =>
-                      setForm({ ...form, company: e.target.value })
-                    }
-                  />
-                </div>
-                <div>
-                  <label className="label" htmlFor="admin-user-phone">
-                    Телефон
-                  </label>
-                  <input
-                    id="admin-user-phone"
-                    className="input"
-                    type="tel"
-                    value={form.phone}
-                    onChange={(e) =>
-                      setForm({ ...form, phone: e.target.value })
-                    }
-                    autoComplete="off"
-                  />
-                </div>
-                <div>
-                  <label className="label" htmlFor="admin-user-birthdate">
-                    Дата рождения
-                  </label>
-                  <input
-                    id="admin-user-birthdate"
-                    className="input"
-                    type="date"
-                    value={form.birthDate || ''}
-                    onChange={(e) =>
-                      setForm({ ...form, birthDate: e.target.value })
-                    }
-                  />
-                </div>
-                {editId &&
-                  form.role === 'tenant' &&
-                  !users
-                    .flatMap((user) => user.employees || [])
-                    .some((employee) => employee.id === editId) && (
-                    <TenantBitrixCompany key={editId} userId={editId} />
-                  )}
-                {form.role === 'tenant' &&
-                  !users
-                    .flatMap((x) => x.employees || [])
-                    .some((e) => e.id === editId) && (
-                    <>
-                      <div className="admin-user-form__section-heading admin-user-form__section-heading--grid">
-                        <div>
-                          <span>
-                            <Building2 size={14} />
-                          </span>
-                          <h2>Компания и профиль резидента</h2>
+              </div>
+              <div data-user-pane="company" hidden={userPane !== 'company'}>
+                <div className="admin-user-form__grid grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {editId &&
+                    form.role === 'tenant' &&
+                    !users
+                      .flatMap((user) => user.employees || [])
+                      .some((employee) => employee.id === editId) && (
+                      <TenantBitrixCompany key={editId} userId={editId} />
+                    )}
+                  {form.role === 'tenant' &&
+                    !users
+                      .flatMap((x) => x.employees || [])
+                      .some((e) => e.id === editId) && (
+                      <>
+                        <div className="admin-user-form__section-heading admin-user-form__section-heading--grid">
+                          <div>
+                            <span>
+                              <Building2 size={14} />
+                            </span>
+                            <h2>Компания и профиль резидента</h2>
+                          </div>
+                          <p>Тип профиля, документы и резидентские часы</p>
                         </div>
-                        <p>Тип профиля, документы и резидентские часы</p>
-                      </div>
-                      <div>
-                        <label className="label">Тип профиля</label>
-                        <div className="select-wrap">
-                          <select
-                            className="input"
-                            value={form.profileType || 'individual'}
-                            onChange={(e) =>
-                              setForm({
-                                ...form,
-                                profileType: e.target.value as
-                                  'individual' | 'company',
-                                legalForm:
-                                  e.target.value === 'company'
-                                    ? form.legalForm || 'ooo'
-                                    : null,
-                              })
-                            }
-                          >
-                            <option value="individual">Физлицо</option>
-                            <option value="company">Компания</option>
-                          </select>
-                        </div>
-                      </div>
-                      {form.profileType === 'company' && (
                         <div>
-                          <label className="label">Правовая форма</label>
+                          <label className="label">Тип профиля</label>
                           <div className="select-wrap">
                             <select
                               className="input"
-                              value={form.legalForm || 'ooo'}
+                              value={form.profileType || 'individual'}
                               onChange={(e) =>
                                 setForm({
                                   ...form,
-                                  legalForm: e.target.value as 'ip' | 'ooo',
+                                  profileType: e.target.value as
+                                    'individual' | 'company',
+                                  legalForm:
+                                    e.target.value === 'company'
+                                      ? form.legalForm || 'ooo'
+                                      : null,
                                 })
                               }
                             >
-                              <option value="ooo">ООО</option>
-                              <option value="ip">ИП</option>
+                              <option value="individual">Физлицо</option>
+                              <option value="company">Компания</option>
                             </select>
                           </div>
                         </div>
-                      )}
-                      <div>
-                        <label className="label">Краткое название</label>
-                        <input
-                          className="input"
-                          value={form.companyShortName || ''}
-                          onChange={(e) =>
-                            setForm({
-                              ...form,
-                              companyShortName: e.target.value,
-                            })
-                          }
-                          placeholder="для документов и снимков"
-                        />
-                      </div>
-                      <div>
-                        <label className="label">Лимит сотрудников</label>
-                        <input
-                          className="input"
-                          type="number"
-                          min={0}
-                          max={200}
-                          value={form.employeeLimit ?? ''}
-                          onChange={(e) =>
-                            setForm({
-                              ...form,
-                              employeeLimit:
-                                e.target.value === ''
-                                  ? null
-                                  : Number(e.target.value),
-                            })
-                          }
-                          placeholder="по умолчанию 3"
-                        />
-                      </div>
-                      {editId && (
-                        <div className="sm:col-span-2 border border-[var(--border)] rounded-lg bg-[var(--surface-muted)]">
-                          <button
-                            type="button"
-                            className="w-full flex items-center justify-between gap-3 p-4 text-left"
-                            onClick={() =>
-                              setResidentDataExpanded((value) => !value)
-                            }
-                          >
-                            <span className="font-medium text-sm">
-                              Дополнительные данные резидента
-                            </span>
-                            {residentDataExpanded ? (
-                              <ChevronDown className="w-4 h-4" />
-                            ) : (
-                              <ChevronRight className="w-4 h-4" />
-                            )}
-                          </button>
-                          {residentDataExpanded && (
-                            <div className="border-t border-[var(--border)] p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                              <label
-                                className="sm:col-span-2 flex items-center gap-2 text-sm"
-                                title="Как правило, реквизиты профиля зафиксированы потому что на них заключён договор аренды. Проверьте нужно ли разрешать этому профилю редактирование своих данных"
+                        {form.profileType === 'company' && (
+                          <div>
+                            <label className="label">Правовая форма</label>
+                            <div className="select-wrap">
+                              <select
+                                className="input"
+                                value={form.legalForm || 'ooo'}
+                                onChange={(e) =>
+                                  setForm({
+                                    ...form,
+                                    legalForm: e.target.value as 'ip' | 'ooo',
+                                  })
+                                }
                               >
-                                <input
-                                  type="checkbox"
-                                  checked={
-                                    mstyleProfile.editPolicy === 'self_service'
-                                  }
-                                  disabled={
-                                    mstyleProfileLoading ||
-                                    mstyleProfile.editPolicy === 'locked'
-                                  }
-                                  onChange={(e) => {
-                                    setMstyleEditPolicyDirty(true);
-                                    setMstyleProfile((prev) => ({
-                                      ...prev,
-                                      editPolicy: e.target.checked
-                                        ? 'self_service'
-                                        : 'request_only',
-                                    }));
-                                  }}
-                                />
-                                Разрешено редактировать свой профиль
-                              </label>
-                              {residentPrivateFields(
-                                form.profileType,
-                                form.legalForm,
-                              ).map((field) => (
-                                <div key={field.path}>
-                                  <label className="label">{field.label}</label>
+                                <option value="ooo">ООО</option>
+                                <option value="ip">ИП</option>
+                              </select>
+                            </div>
+                          </div>
+                        )}
+                        <div>
+                          <label className="label">Краткое название</label>
+                          <input
+                            className="input"
+                            value={form.companyShortName || ''}
+                            onChange={(e) =>
+                              setForm({
+                                ...form,
+                                companyShortName: e.target.value,
+                              })
+                            }
+                            placeholder="для документов и снимков"
+                          />
+                        </div>
+                        <div>
+                          <label className="label">Лимит сотрудников</label>
+                          <input
+                            className="input"
+                            type="number"
+                            min={0}
+                            max={200}
+                            value={form.employeeLimit ?? ''}
+                            onChange={(e) =>
+                              setForm({
+                                ...form,
+                                employeeLimit:
+                                  e.target.value === ''
+                                    ? null
+                                    : Number(e.target.value),
+                              })
+                            }
+                            placeholder="по умолчанию 3"
+                          />
+                        </div>
+                        {editId && (
+                          <div className="sm:col-span-2 border border-[var(--border)] rounded-lg bg-[var(--surface-muted)]">
+                            <button
+                              type="button"
+                              className="w-full flex items-center justify-between gap-3 p-4 text-left"
+                              onClick={() =>
+                                setResidentDataExpanded((value) => !value)
+                              }
+                            >
+                              <span className="font-medium text-sm">
+                                Дополнительные данные резидента
+                              </span>
+                              {residentDataExpanded ? (
+                                <ChevronDown className="w-4 h-4" />
+                              ) : (
+                                <ChevronRight className="w-4 h-4" />
+                              )}
+                            </button>
+                            {residentDataExpanded && (
+                              <div className="border-t border-[var(--border)] p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <label
+                                  className="sm:col-span-2 flex items-center gap-2 text-sm"
+                                  title="Как правило, реквизиты профиля зафиксированы потому что на них заключён договор аренды. Проверьте нужно ли разрешать этому профилю редактирование своих данных"
+                                >
                                   <input
-                                    className="input"
-                                    type={field.type || 'text'}
-                                    value={privateString(
-                                      mstyleProfile.privateData,
-                                      field.path,
-                                    )}
+                                    type="checkbox"
+                                    checked={
+                                      mstyleProfile.editPolicy ===
+                                      'self_service'
+                                    }
+                                    disabled={
+                                      mstyleProfileLoading ||
+                                      mstyleProfile.editPolicy === 'locked'
+                                    }
                                     onChange={(e) => {
-                                      setResidentPrivateDirty(true);
+                                      setMstyleEditPolicyDirty(true);
                                       setMstyleProfile((prev) => ({
                                         ...prev,
-                                        privateData: setPrivateString(
-                                          prev.privateData,
-                                          field.path,
-                                          e.target.value,
-                                        ),
+                                        editPolicy: e.target.checked
+                                          ? 'self_service'
+                                          : 'request_only',
                                       }));
                                     }}
                                   />
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      <div className="sm:col-span-2">
-                        {mstyleProfile.resourceRole === 'secondary' ? (
-                          <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-sm">
-                            <div className="font-medium">
-                              Второстепенный профиль
-                            </div>
-                            <div className="text-xs text-[var(--muted)] mt-1">
-                              Основной профиль:{' '}
-                              {mstyleTenantOptions.find(
-                                (item) =>
-                                  item.id === mstyleProfile.resourceOwnerUserId,
-                              )?.companyShortName ||
-                                mstyleTenantOptions.find(
-                                  (item) =>
-                                    item.id ===
-                                    mstyleProfile.resourceOwnerUserId,
-                                )?.company ||
-                                mstyleTenantOptions.find(
-                                  (item) =>
-                                    item.id ===
-                                    mstyleProfile.resourceOwnerUserId,
-                                )?.fullName ||
-                                mstyleProfile.resourceOwnerProfileId ||
-                                'не найден'}
-                            </div>
-                            <div className="text-xs text-[var(--muted)] mt-1">
-                              Квота, дата сброса и Mstyle-офисы наследуются от
-                              основного профиля.
-                            </div>
-                          </div>
-                        ) : (
-                          <label className="flex items-center gap-2 text-sm">
-                            <input
-                              type="checkbox"
-                              checked={mstyleProfile.resourceRole === 'primary'}
-                              disabled={
-                                mstyleProfileLoading ||
-                                (mstyleProfile.resourceRole === 'primary' &&
-                                  mstyleProfile.secondaryUserIds.length > 0)
-                              }
-                              onChange={(e) =>
-                                setMstyleProfile((prev) => ({
-                                  ...prev,
-                                  resourceRole: e.target.checked
-                                    ? 'primary'
-                                    : 'standalone',
-                                  resourceOwnerProfileId: e.target.checked
-                                    ? prev.profileId
-                                    : null,
-                                }))
-                              }
-                            />
-                            Основной профиль
-                          </label>
-                        )}
-                        {mstyleProfile.resourceRole === 'primary' &&
-                          mstyleProfile.secondaryUserIds.length > 0 && (
-                            <p className="text-xs text-[var(--muted)] mt-1">
-                              Чтобы отключить основной профиль, сначала отвяжите
-                              все второстепенные профили и сохраните изменения.
-                            </p>
-                          )}
-                      </div>
-
-                      <div>
-                        <label className="label">
-                          Квота резидентских часов, ч/мес. (Mstyle)
-                        </label>
-                        <input
-                          className="input"
-                          type="number"
-                          min={0}
-                          step={0.5}
-                          value={
-                            mstyleProfile.residentHoursMonthlyQuotaMin / 60
-                          }
-                          disabled={
-                            mstyleProfileLoading ||
-                            mstyleProfile.resourceRole === 'secondary'
-                          }
-                          onChange={(e) => {
-                            const hours =
-                              e.target.value === ''
-                                ? 0
-                                : Number(e.target.value);
-                            setMstyleProfile((prev) => ({
-                              ...prev,
-                              residentHoursMonthlyQuotaMin: Math.max(
-                                0,
-                                Math.round(hours * 60),
-                              ),
-                            }));
-                          }}
-                          placeholder="0"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="label">
-                          Дата сброса квоты (Mstyle)
-                        </label>
-                        <input
-                          className="input"
-                          type="number"
-                          min={1}
-                          max={31}
-                          step={1}
-                          value={mstyleProfile.residentHoursMonthlyResetDay}
-                          disabled={
-                            mstyleProfileLoading ||
-                            mstyleProfile.resourceRole === 'secondary'
-                          }
-                          onChange={(e) => {
-                            const day =
-                              e.target.value === ''
-                                ? 1
-                                : Number(e.target.value);
-                            setMstyleProfile((prev) => ({
-                              ...prev,
-                              residentHoursMonthlyResetDay: Math.min(
-                                31,
-                                Math.max(1, Math.trunc(day)),
-                              ),
-                            }));
-                          }}
-                          placeholder="1"
-                        />
-                      </div>
-
-                      {mstyleProfile.resourceRole === 'primary' && (
-                        <div className="sm:col-span-2 border border-[var(--border)] rounded-lg bg-[var(--surface-muted)]">
-                          <button
-                            type="button"
-                            className="w-full flex items-center justify-between gap-3 p-4 text-left"
-                            onClick={() =>
-                              setSecondaryProfilesExpanded((value) => !value)
-                            }
-                          >
-                            <span className="flex items-center gap-2">
-                              <Link2 className="w-4 h-4 text-[var(--primary)]" />
-                              <span className="font-medium text-sm">
-                                Привязать второстепенные профили
-                              </span>
-                              {mstyleProfile.secondaryUserIds.length > 0 && (
-                                <span className="text-xs text-[var(--muted)]">
-                                  ({mstyleProfile.secondaryUserIds.length})
-                                </span>
-                              )}
-                            </span>
-                            {secondaryProfilesExpanded ? (
-                              <ChevronDown className="w-4 h-4" />
-                            ) : (
-                              <ChevronRight className="w-4 h-4" />
+                                  Разрешено редактировать свой профиль
+                                </label>
+                                {residentPrivateFields(
+                                  form.profileType,
+                                  form.legalForm,
+                                ).map((field) => (
+                                  <div key={field.path}>
+                                    <label className="label">
+                                      {field.label}
+                                    </label>
+                                    <input
+                                      className="input"
+                                      type={field.type || 'text'}
+                                      value={privateString(
+                                        mstyleProfile.privateData,
+                                        field.path,
+                                      )}
+                                      onChange={(e) => {
+                                        setResidentPrivateDirty(true);
+                                        setMstyleProfile((prev) => ({
+                                          ...prev,
+                                          privateData: setPrivateString(
+                                            prev.privateData,
+                                            field.path,
+                                            e.target.value,
+                                          ),
+                                        }));
+                                      }}
+                                    />
+                                  </div>
+                                ))}
+                              </div>
                             )}
-                          </button>
-
-                          {secondaryProfilesExpanded && (
-                            <div className="border-t border-[var(--border)] p-4 space-y-3">
-                              <p className="text-xs text-[var(--muted)]">
-                                Второстепенные профили сохраняют собственные
-                                реквизиты и доступы Pass, но используют
-                                Mstyle-ресурсы основного профиля.
-                              </p>
-                              <div className="relative">
-                                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--muted)]" />
-                                <input
-                                  className="input input--icon-left text-sm"
-                                  value={secondaryProfileSearch}
-                                  onChange={(e) =>
-                                    setSecondaryProfileSearch(e.target.value)
-                                  }
-                                  placeholder="Поиск профиля..."
-                                />
-                              </div>
-                              <div className="border border-[var(--border)] rounded-lg divide-y divide-[var(--border)] max-h-64 overflow-y-auto bg-[var(--surface)]">
-                                {mstyleTenantOptions
-                                  .filter((item) => item.id !== editId)
-                                  .filter((item) => {
-                                    const needle = secondaryProfileSearch
-                                      .trim()
-                                      .toLowerCase();
-                                    if (!needle) return true;
-                                    return [
-                                      item.companyShortName,
-                                      item.company,
-                                      item.fullName,
-                                      item.email,
-                                      item.phone,
-                                    ]
-                                      .filter(Boolean)
-                                      .some((value) =>
-                                        String(value)
-                                          .toLowerCase()
-                                          .includes(needle),
-                                      );
-                                  })
-                                  .map((item) => {
-                                    const checked =
-                                      mstyleProfile.secondaryUserIds.includes(
-                                        item.id,
-                                      );
-                                    const label =
-                                      item.companyShortName ||
-                                      item.company ||
-                                      item.fullName ||
-                                      item.email;
-                                    return (
-                                      <label
-                                        key={item.id}
-                                        className={`flex items-start gap-2.5 text-sm cursor-pointer px-3 py-2 ${
-                                          checked
-                                            ? 'bg-[var(--status-approved-soft)]'
-                                            : 'hover:bg-[var(--surface-muted)]'
-                                        }`}
-                                      >
-                                        <input
-                                          type="checkbox"
-                                          className="mt-0.5"
-                                          checked={checked}
-                                          onChange={() =>
-                                            setMstyleProfile((prev) => ({
-                                              ...prev,
-                                              secondaryUserIds: checked
-                                                ? prev.secondaryUserIds.filter(
-                                                    (id) => id !== item.id,
-                                                  )
-                                                : [
-                                                    ...prev.secondaryUserIds,
-                                                    item.id,
-                                                  ],
-                                            }))
-                                          }
-                                        />
-                                        <span className="min-w-0">
-                                          <span className="font-medium">
-                                            {label}
-                                          </span>
-                                          {item.email &&
-                                            label !== item.email && (
-                                              <span className="block text-[11px] text-[var(--muted)]">
-                                                {item.email}
-                                              </span>
-                                            )}
-                                        </span>
-                                      </label>
-                                    );
-                                  })}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </>
-                  )}
-                {form.role === 'tenant' &&
-                  !users
-                    .flatMap((x) => x.employees || [])
-                    .some((e) => e.id === editId) && (
-                    <div className="sm:col-span-2 space-y-2">
-                      <label className="label">Логотип компании</label>
-                      <div className="flex flex-wrap items-center gap-3">
-                        {form.companyLogo ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={form.companyLogo}
-                            alt="Логотип"
-                            className="w-16 h-16 object-contain"
-                          />
-                        ) : (
-                          <div className="w-16 h-16 rounded-lg border border-dashed border-[var(--border)] bg-[var(--surface-muted)] flex items-center justify-center text-[10px] text-[var(--muted)]">
-                            нет
                           </div>
                         )}
-                        <label className="btn btn-secondary text-xs cursor-pointer">
-                          Загрузить
-                          <input
-                            type="file"
-                            accept="image/*"
-                            className="sr-only"
-                            onChange={(e) => {
-                              const file = e.target.files?.[0];
-                              if (!file) return;
-                              if (!file.type.startsWith('image/')) {
-                                toast(
-                                  'Загрузите изображение (PNG, JPG, SVG)',
-                                  'error',
-                                );
-                                return;
-                              }
-                              if (file.size > MAX_COMPANY_LOGO_BYTES) {
-                                toast(
-                                  'Файл слишком большой. Максимум 80 КБ',
-                                  'error',
-                                );
-                                return;
-                              }
-                              const reader = new FileReader();
-                              reader.onload = () =>
-                                setForm((prev) => ({
-                                  ...prev,
-                                  companyLogo: String(reader.result || ''),
-                                }));
-                              reader.readAsDataURL(file);
-                              e.target.value = '';
-                            }}
-                          />
-                        </label>
-                        {form.companyLogo ? (
-                          <button
-                            type="button"
-                            className="btn btn-secondary text-xs"
-                            onClick={() =>
-                              setForm((prev) => ({ ...prev, companyLogo: '' }))
-                            }
-                          >
-                            Убрать
-                          </button>
-                        ) : null}
-                      </div>
-                      <p className="text-xs text-[var(--muted)]">
-                        Показывается на карточке и странице пропуска вместо
-                        иконки типа
-                      </p>
-                    </div>
-                  )}
-              </div>
 
-              {editId &&
-                users
-                  .flatMap((x) => x.employees || [])
-                  .some((e) => e.id === editId) && (
-                  <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-sm text-[var(--muted)]">
-                    Сотрудник компании
-                    {users.find((x) =>
-                      x.employees?.some((e) => e.id === editId),
-                    )?.fullName
-                      ? ` «${users.find((x) => x.employees?.some((e) => e.id === editId))?.fullName}»`
-                      : ''}
-                    . Офисы наследуются от владельца; приглашения отправляет
-                    владелец из профиля.
-                  </div>
-                )}
-
-              {form.role === 'tenant' &&
-                !users
-                  .flatMap((x) => x.employees || [])
-                  .some((e) => e.id === editId) && (
-                  <div
-                    className="admin-office-assignment space-y-3"
-                    id="user-office-assignment"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <Link2 className="w-4 h-4 text-[var(--primary)]" />
-                        <div>
-                          <h2
-                            id="tenant-rooms"
-                            className="font-semibold scroll-mt-24"
-                          >
-                            Офисы арендатора
-                          </h2>
-                          <p className="text-xs text-[var(--muted)]">
-                            Выбрано: {officeIds.length} из {allOffices.length}
-                          </p>
-                        </div>
-                      </div>
-                      {officeIds.length > 0 && (
-                        <button
-                          type="button"
-                          className="text-xs text-[var(--muted)] hover:text-[var(--primary)]"
-                          onClick={() => setOfficeIds([])}
-                        >
-                          Снять все
-                        </button>
-                      )}
-                    </div>
-                    <p className="text-sm text-[var(--muted)]">
-                      Офисы определяют доступ к пропускам. При выборе занятого
-                      офиса другой арендатор сохранит доступ.
-                    </p>
-
-                    {selectedOfficeChips.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {selectedOfficeChips.map((o) => (
-                          <button
-                            key={o.id}
-                            type="button"
-                            className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded-full bg-[var(--status-approved-soft)] text-[var(--status-approved)] border border-[var(--status-approved-border)]"
-                            onClick={() => toggleOffice(o.id)}
-                            title="Убрать"
-                          >
-                            {o.businessCenterName
-                              ? `${o.businessCenterName}: `
-                              : ''}
-                            оф. {o.number}
-                            <X className="w-3 h-3" />
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    {allOffices.length === 0 ? (
-                      <p className="text-sm text-amber-700 bg-amber-50 p-3 rounded-md">
-                        Сначала добавьте офисы в реестре или создайте тестовые
-                        данные.
-                      </p>
-                    ) : (
-                      <>
-                        <div
-                          className="admin-office-assignment__filters"
-                          role="group"
-                          aria-label="Показать офисы"
-                        >
-                          {(
-                            [
-                              ['all', `Все · ${allOffices.length}`],
-                              [
-                                'available',
-                                `Свободные · ${availableOfficeCount}`,
-                              ],
-                              ['selected', `Выбраны · ${officeIds.length}`],
-                            ] as const
-                          ).map(([scope, label]) => (
-                            <button
-                              key={scope}
-                              type="button"
-                              aria-pressed={officePickerScope === scope}
-                              onClick={() => setOfficePickerScope(scope)}
-                            >
-                              {label}
-                            </button>
-                          ))}
-                        </div>
-                        <label htmlFor="user-office-search" className="label">
-                          Поиск по офисам
-                        </label>
-                        <div className="relative">
-                          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--muted)]" />
-                          <input
-                            id="user-office-search"
-                            className="input input--icon-left text-sm"
-                            value={officePickerSearch}
-                            type="search"
-                            onChange={(e) =>
-                              setOfficePickerSearch(e.target.value)
-                            }
-                            placeholder="102 офис, БЦ или компания"
-                            aria-label="Поиск офиса для назначения"
-                            aria-controls="user-office-options"
-                          />
-                        </div>
-                        <p
-                          className="text-xs text-[var(--muted)]"
-                          role="status"
-                          aria-live="polite"
-                        >
-                          Найдено: {matchingOfficeCount}. Поиск не снимает
-                          выбранные офисы.
-                        </p>
-                        <div
-                          className="admin-office-assignment__list"
-                          id="user-office-options"
-                        >
-                          {Object.keys(filteredOfficesByBc).length === 0 ? (
-                            <div className="p-4 text-sm text-[var(--muted)] text-center">
-                              {officePickerScope === 'selected' &&
-                              !officeIds.length
-                                ? 'Выбранных офисов пока нет'
-                                : 'Офисы не найдены. Измените поиск или фильтр.'}
+                        <div className="sm:col-span-2">
+                          {mstyleProfile.resourceRole === 'secondary' ? (
+                            <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-sm">
+                              <div className="font-medium">
+                                Второстепенный профиль
+                              </div>
+                              <div className="text-xs text-[var(--muted)] mt-1">
+                                Основной профиль:{' '}
+                                {mstyleTenantOptions.find(
+                                  (item) =>
+                                    item.id ===
+                                    mstyleProfile.resourceOwnerUserId,
+                                )?.companyShortName ||
+                                  mstyleTenantOptions.find(
+                                    (item) =>
+                                      item.id ===
+                                      mstyleProfile.resourceOwnerUserId,
+                                  )?.company ||
+                                  mstyleTenantOptions.find(
+                                    (item) =>
+                                      item.id ===
+                                      mstyleProfile.resourceOwnerUserId,
+                                  )?.fullName ||
+                                  mstyleProfile.resourceOwnerProfileId ||
+                                  'не найден'}
+                              </div>
+                              <div className="text-xs text-[var(--muted)] mt-1">
+                                Квота, дата сброса и Mstyle-офисы наследуются от
+                                основного профиля.
+                              </div>
                             </div>
                           ) : (
-                            Object.entries(filteredOfficesByBc).map(
-                              ([bc, offices]) => (
-                                <div key={bc} className="p-3">
-                                  <div className="admin-office-assignment__group-title">
-                                    <span>{bc}</span>
-                                    <span>{offices.length}</span>
-                                  </div>
-                                  <div className="space-y-1.5">
-                                    {offices.map((office) => {
-                                      const checked = officeIds.includes(
-                                        office.id,
-                                      );
-                                      const occupants = officeTenantIds(office);
-                                      const currentlyAssigned =
-                                        !!editId && occupants.includes(editId);
-                                      const occupiedByOther = occupants.some(
-                                        (id) => id !== editId,
-                                      );
-                                      const otherNames =
-                                        office.tenants
-                                          ?.filter((t) => t.id !== editId)
-                                          .map((t) => t.name)
-                                          .join(', ') ||
-                                        (office.tenantId !== editId
-                                          ? office.tenantName
-                                          : '');
+                            <label className="flex items-center gap-2 text-sm">
+                              <input
+                                type="checkbox"
+                                checked={
+                                  mstyleProfile.resourceRole === 'primary'
+                                }
+                                disabled={
+                                  mstyleProfileLoading ||
+                                  (mstyleProfile.resourceRole === 'primary' &&
+                                    mstyleProfile.secondaryUserIds.length > 0)
+                                }
+                                onChange={(e) =>
+                                  setMstyleProfile((prev) => ({
+                                    ...prev,
+                                    resourceRole: e.target.checked
+                                      ? 'primary'
+                                      : 'standalone',
+                                    resourceOwnerProfileId: e.target.checked
+                                      ? prev.profileId
+                                      : null,
+                                  }))
+                                }
+                              />
+                              Основной профиль
+                            </label>
+                          )}
+                          {mstyleProfile.resourceRole === 'primary' &&
+                            mstyleProfile.secondaryUserIds.length > 0 && (
+                              <p className="text-xs text-[var(--muted)] mt-1">
+                                Чтобы отключить основной профиль, сначала
+                                отвяжите все второстепенные профили и сохраните
+                                изменения.
+                              </p>
+                            )}
+                        </div>
+
+                        <div>
+                          <label className="label">
+                            Квота резидентских часов, ч/мес. (Mstyle)
+                          </label>
+                          <input
+                            className="input"
+                            type="number"
+                            min={0}
+                            step={0.5}
+                            value={
+                              mstyleProfile.residentHoursMonthlyQuotaMin / 60
+                            }
+                            disabled={
+                              mstyleProfileLoading ||
+                              mstyleProfile.resourceRole === 'secondary'
+                            }
+                            onChange={(e) => {
+                              const hours =
+                                e.target.value === ''
+                                  ? 0
+                                  : Number(e.target.value);
+                              setMstyleProfile((prev) => ({
+                                ...prev,
+                                residentHoursMonthlyQuotaMin: Math.max(
+                                  0,
+                                  Math.round(hours * 60),
+                                ),
+                              }));
+                            }}
+                            placeholder="0"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="label">
+                            Дата сброса квоты (Mstyle)
+                          </label>
+                          <input
+                            className="input"
+                            type="number"
+                            min={1}
+                            max={31}
+                            step={1}
+                            value={mstyleProfile.residentHoursMonthlyResetDay}
+                            disabled={
+                              mstyleProfileLoading ||
+                              mstyleProfile.resourceRole === 'secondary'
+                            }
+                            onChange={(e) => {
+                              const day =
+                                e.target.value === ''
+                                  ? 1
+                                  : Number(e.target.value);
+                              setMstyleProfile((prev) => ({
+                                ...prev,
+                                residentHoursMonthlyResetDay: Math.min(
+                                  31,
+                                  Math.max(1, Math.trunc(day)),
+                                ),
+                              }));
+                            }}
+                            placeholder="1"
+                          />
+                        </div>
+
+                        {mstyleProfile.resourceRole === 'primary' && (
+                          <div className="sm:col-span-2 border border-[var(--border)] rounded-lg bg-[var(--surface-muted)]">
+                            <button
+                              type="button"
+                              className="w-full flex items-center justify-between gap-3 p-4 text-left"
+                              onClick={() =>
+                                setSecondaryProfilesExpanded((value) => !value)
+                              }
+                            >
+                              <span className="flex items-center gap-2">
+                                <Link2 className="w-4 h-4 text-[var(--primary)]" />
+                                <span className="font-medium text-sm">
+                                  Привязать второстепенные профили
+                                </span>
+                                {mstyleProfile.secondaryUserIds.length > 0 && (
+                                  <span className="text-xs text-[var(--muted)]">
+                                    ({mstyleProfile.secondaryUserIds.length})
+                                  </span>
+                                )}
+                              </span>
+                              {secondaryProfilesExpanded ? (
+                                <ChevronDown className="w-4 h-4" />
+                              ) : (
+                                <ChevronRight className="w-4 h-4" />
+                              )}
+                            </button>
+
+                            {secondaryProfilesExpanded && (
+                              <div className="border-t border-[var(--border)] p-4 space-y-3">
+                                <p className="text-xs text-[var(--muted)]">
+                                  Второстепенные профили сохраняют собственные
+                                  реквизиты и доступы Pass, но используют
+                                  Mstyle-ресурсы основного профиля.
+                                </p>
+                                <div className="relative">
+                                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--muted)]" />
+                                  <input
+                                    className="input input--icon-left text-sm"
+                                    value={secondaryProfileSearch}
+                                    onChange={(e) =>
+                                      setSecondaryProfileSearch(e.target.value)
+                                    }
+                                    placeholder="Поиск профиля..."
+                                  />
+                                </div>
+                                <div className="border border-[var(--border)] rounded-lg divide-y divide-[var(--border)] max-h-64 overflow-y-auto bg-[var(--surface)]">
+                                  {mstyleTenantOptions
+                                    .filter((item) => item.id !== editId)
+                                    .filter((item) => {
+                                      const needle = secondaryProfileSearch
+                                        .trim()
+                                        .toLowerCase();
+                                      if (!needle) return true;
+                                      return [
+                                        item.companyShortName,
+                                        item.company,
+                                        item.fullName,
+                                        item.email,
+                                        item.phone,
+                                      ]
+                                        .filter(Boolean)
+                                        .some((value) =>
+                                          String(value)
+                                            .toLowerCase()
+                                            .includes(needle),
+                                        );
+                                    })
+                                    .map((item) => {
+                                      const checked =
+                                        mstyleProfile.secondaryUserIds.includes(
+                                          item.id,
+                                        );
+                                      const label =
+                                        item.companyShortName ||
+                                        item.company ||
+                                        item.fullName ||
+                                        item.email;
                                       return (
                                         <label
-                                          key={office.id}
-                                          className={`admin-office-assignment__option ${
+                                          key={item.id}
+                                          className={`flex items-start gap-2.5 text-sm cursor-pointer px-3 py-2 ${
                                             checked
-                                              ? 'admin-office-assignment__option--selected'
-                                              : ''
+                                              ? 'bg-[var(--status-approved-soft)]'
+                                              : 'hover:bg-[var(--surface-muted)]'
                                           }`}
                                         >
                                           <input
@@ -2367,271 +2131,566 @@ function AdminUsersPageContent() {
                                             className="mt-0.5"
                                             checked={checked}
                                             onChange={() =>
-                                              toggleOffice(office.id)
+                                              setMstyleProfile((prev) => ({
+                                                ...prev,
+                                                secondaryUserIds: checked
+                                                  ? prev.secondaryUserIds.filter(
+                                                      (id) => id !== item.id,
+                                                    )
+                                                  : [
+                                                      ...prev.secondaryUserIds,
+                                                      item.id,
+                                                    ],
+                                              }))
                                             }
                                           />
                                           <span className="min-w-0">
                                             <span className="font-medium">
-                                              оф. {office.number}
+                                              {label}
                                             </span>
-                                            {office.floor ? (
-                                              <span className="text-[var(--muted)]">
-                                                {' '}
-                                                · {office.floor} эт.
-                                              </span>
-                                            ) : null}
-                                            <span
-                                              className={`admin-office-assignment__state ${occupiedByOther ? 'admin-office-assignment__state--shared' : ''}`}
-                                            >
-                                              {occupiedByOther
-                                                ? 'Есть арендатор'
-                                                : checked
-                                                  ? 'Выбран'
-                                                  : currentlyAssigned
-                                                    ? 'Будет снят'
-                                                    : 'Свободен'}
-                                            </span>
-                                            {occupiedByOther ? (
-                                              <span className="block text-[11px] text-amber-700 mt-0.5">
-                                                Уже есть:{' '}
-                                                {otherNames ||
-                                                  'другой арендатор'}
-                                                {office.company
-                                                  ? ` (${office.company})`
-                                                  : ''}{' '}
-                                                — будет добавлен ещё один
-                                              </span>
-                                            ) : office.company ? (
-                                              <span className="block text-[11px] text-[var(--muted)]">
-                                                {office.company}
-                                              </span>
-                                            ) : null}
+                                            {item.email &&
+                                              label !== item.email && (
+                                                <span className="block text-[11px] text-[var(--muted)]">
+                                                  {item.email}
+                                                </span>
+                                              )}
                                           </span>
                                         </label>
                                       );
                                     })}
-                                  </div>
                                 </div>
-                              ),
-                            )
-                          )}
-                        </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </>
                     )}
-                    <p className="text-xs text-[var(--muted)]" role="status">
-                      {officeIds.length > 0
-                        ? `Выбрано офисов: ${officeIds.length}`
-                        : 'Офисы не выбраны — заказ пропусков будет недоступен'}
-                      {(addedOfficeCount > 0 || removedOfficeCount > 0) && (
-                        <span className="block mt-1">
-                          При сохранении: добавить {addedOfficeCount}, снять{' '}
-                          {removedOfficeCount}. Изменения ещё не сохранены.
-                        </span>
-                      )}
-                    </p>
-                  </div>
-                )}
-
-              {(form.role === 'security' || form.role === 'bc_admin') && (
-                <div className="border border-[var(--border)] rounded-lg p-4 bg-[var(--surface-muted)]">
-                  <div className="flex items-center gap-2 mb-3">
-                    <Link2 className="w-4 h-4 text-[var(--primary)]" />
-                    <span className="font-medium text-sm">
-                      {form.role === 'bc_admin'
-                        ? 'Бизнес-центры под управлением'
-                        : 'Привязка к бизнес-центрам'}
-                    </span>
-                  </div>
-                  {businessCenters.length === 0 ? (
-                    <p className="text-sm text-amber-700 bg-amber-50 p-3 rounded-md">
-                      Сначала создайте бизнес-центры.
-                    </p>
-                  ) : (
-                    <div className="space-y-2 bg-[var(--surface)] border border-[var(--border)] rounded-lg p-3 max-h-48 overflow-y-auto">
-                      {businessCenters.map((bc) => (
-                        <label
-                          key={bc.id}
-                          className="flex items-center gap-2 text-sm cursor-pointer"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={propertyIds.includes(bc.id)}
-                            onChange={() => toggleProperty(bc.id)}
-                          />
-                          <span>
-                            {bc.name}
-                            {bc.address && (
-                              <span className="text-[var(--muted)]">
-                                {' '}
-                                · {bc.address}
-                              </span>
-                            )}
-                          </span>
-                        </label>
-                      ))}
+                  {form.role === 'tenant' &&
+                    !users
+                      .flatMap((x) => x.employees || [])
+                      .some((e) => e.id === editId) && (
+                      <div className="sm:col-span-2 space-y-2">
+                        <label className="label">Логотип компании</label>
+                        <div className="flex flex-wrap items-center gap-3">
+                          {form.companyLogo ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={form.companyLogo}
+                              alt="Логотип"
+                              className="w-16 h-16 object-contain"
+                            />
+                          ) : (
+                            <div className="w-16 h-16 rounded-lg border border-dashed border-[var(--border)] bg-[var(--surface-muted)] flex items-center justify-center text-[10px] text-[var(--muted)]">
+                              нет
+                            </div>
+                          )}
+                          <label className="btn btn-secondary text-xs cursor-pointer">
+                            Загрузить
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="sr-only"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (!file) return;
+                                if (!file.type.startsWith('image/')) {
+                                  toast(
+                                    'Загрузите изображение (PNG, JPG, SVG)',
+                                    'error',
+                                  );
+                                  return;
+                                }
+                                if (file.size > MAX_COMPANY_LOGO_BYTES) {
+                                  toast(
+                                    'Файл слишком большой. Максимум 80 КБ',
+                                    'error',
+                                  );
+                                  return;
+                                }
+                                const reader = new FileReader();
+                                reader.onload = () =>
+                                  setForm((prev) => ({
+                                    ...prev,
+                                    companyLogo: String(reader.result || ''),
+                                  }));
+                                reader.readAsDataURL(file);
+                                e.target.value = '';
+                              }}
+                            />
+                          </label>
+                          {form.companyLogo ? (
+                            <button
+                              type="button"
+                              className="btn btn-secondary text-xs"
+                              onClick={() =>
+                                setForm((prev) => ({
+                                  ...prev,
+                                  companyLogo: '',
+                                }))
+                              }
+                            >
+                              Убрать
+                            </button>
+                          ) : null}
+                        </div>
+                        <p className="text-xs text-[var(--muted)]">
+                          Показывается на карточке и странице пропуска вместо
+                          иконки типа
+                        </p>
+                      </div>
+                    )}
+                </div>
+              </div>
+              <div data-user-pane="rooms" hidden={userPane !== 'rooms'}>
+                {editId &&
+                  users
+                    .flatMap((x) => x.employees || [])
+                    .some((e) => e.id === editId) && (
+                    <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-sm text-[var(--muted)]">
+                      Сотрудник компании
+                      {users.find((x) =>
+                        x.employees?.some((e) => e.id === editId),
+                      )?.fullName
+                        ? ` «${users.find((x) => x.employees?.some((e) => e.id === editId))?.fullName}»`
+                        : ''}
+                      . Офисы наследуются от владельца; приглашения отправляет
+                      владелец из профиля.
                     </div>
                   )}
-                  <p className="text-xs text-[var(--muted)] mt-2">
-                    {propertyIds.length > 0
-                      ? `Выбрано БЦ: ${propertyIds.length}`
-                      : 'Бизнес-центры не выбраны'}
-                  </p>
-                </div>
-              )}
 
-              <div className="admin-user-form__section-heading">
-                <div>
-                  <span>
-                    <UserCog size={14} />
-                  </span>
-                  <h2>Состояние учётной записи</h2>
-                </div>
-                <p>Подтверждение данных и доступ к кабинету</p>
-              </div>
-              <div className="flex flex-col sm:flex-row flex-wrap gap-3">
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={form.emailVerified !== false}
-                    onChange={(e) =>
-                      setForm({ ...form, emailVerified: e.target.checked })
-                    }
-                  />
-                  Email подтверждён
-                </label>
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={!!form.privateDataComplete}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        privateDataComplete: e.target.checked,
-                      })
-                    }
-                  />
-                  Анкета полная
-                </label>
-                {editId && (
-                  <>
-                    <label className="flex items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={isActive}
-                        onChange={(e) => setIsActive(e.target.checked)}
-                      />
-                      Активен
-                    </label>
-                    <label className="flex items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={isBlocked}
-                        onChange={(e) => setIsBlocked(e.target.checked)}
-                      />
-                      Заблокировать вход и завершить текущие сеансы
-                    </label>
-                    {form.role === 'tenant' &&
-                      !users
-                        .flatMap((x) => x.employees || [])
-                        .some((e) => e.id === editId) && (
-                        <label className="flex items-center gap-2 text-sm">
-                          <span>Статус профиля (Mstyle)</span>
-                          <select
-                            className="input w-auto py-1"
-                            value={mstyleProfile.status ?? 'active'}
-                            disabled={
-                              mstyleProfileLoading ||
-                              mstyleProfile.status === 'closed' ||
-                              mstyleProfile.status === 'deleted'
-                            }
-                            title={
-                              mstyleProfile.exists
-                                ? 'Статус MstyleProfile'
-                                : 'Профиль Mstyle будет создан при сохранении'
-                            }
-                            onChange={(e) =>
-                              setMstyleProfile((prev) => ({
-                                ...prev,
-                                status: e.target
-                                  .value as AdminMstyleProfileState['status'],
-                              }))
-                            }
+                {form.role === 'tenant' &&
+                  !users
+                    .flatMap((x) => x.employees || [])
+                    .some((e) => e.id === editId) && (
+                    <div
+                      className="admin-office-assignment space-y-3"
+                      id="user-office-assignment"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Link2 className="w-4 h-4 text-[var(--primary)]" />
+                          <div>
+                            <h2
+                              id="tenant-rooms"
+                              className="font-semibold scroll-mt-24"
+                            >
+                              Офисы арендатора
+                            </h2>
+                            <p className="text-xs text-[var(--muted)]">
+                              Выбрано: {officeIds.length} из {allOffices.length}
+                            </p>
+                          </div>
+                        </div>
+                        {officeIds.length > 0 && (
+                          <button
+                            type="button"
+                            className="text-xs text-[var(--muted)] hover:text-[var(--primary)]"
+                            onClick={() => setOfficeIds([])}
                           >
-                            {mstyleProfile.status === 'draft' && (
-                              <option value="draft" disabled>
-                                Черновик
-                              </option>
-                            )}
-                            <option value="active">Активен</option>
-                            <option value="suspended">Приостановлен</option>
-                            <option value="closed">Закрыт</option>
-                            {mstyleProfile.status === 'deleted' && (
-                              <option value="deleted" disabled>
-                                Удалён
-                              </option>
-                            )}
-                          </select>
-                        </label>
+                            Снять все
+                          </button>
+                        )}
+                      </div>
+                      <p className="text-sm text-[var(--muted)]">
+                        Офисы определяют доступ к пропускам. При выборе занятого
+                        офиса другой арендатор сохранит доступ.
+                      </p>
+
+                      {selectedOfficeChips.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {selectedOfficeChips.map((o) => (
+                            <button
+                              key={o.id}
+                              type="button"
+                              className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded-full bg-[var(--status-approved-soft)] text-[var(--status-approved)] border border-[var(--status-approved-border)]"
+                              onClick={() => toggleOffice(o.id)}
+                              title="Убрать"
+                            >
+                              {o.businessCenterName
+                                ? `${o.businessCenterName}: `
+                                : ''}
+                              оф. {o.number}
+                              <X className="w-3 h-3" />
+                            </button>
+                          ))}
+                        </div>
                       )}
-                  </>
+
+                      {allOffices.length === 0 ? (
+                        <p className="text-sm text-amber-700 bg-amber-50 p-3 rounded-md">
+                          Сначала добавьте офисы в реестре или создайте тестовые
+                          данные.
+                        </p>
+                      ) : (
+                        <>
+                          <div
+                            className="admin-office-assignment__filters"
+                            role="group"
+                            aria-label="Показать офисы"
+                          >
+                            {(
+                              [
+                                ['all', `Все · ${allOffices.length}`],
+                                [
+                                  'available',
+                                  `Свободные · ${availableOfficeCount}`,
+                                ],
+                                ['selected', `Выбраны · ${officeIds.length}`],
+                              ] as const
+                            ).map(([scope, label]) => (
+                              <button
+                                key={scope}
+                                type="button"
+                                aria-pressed={officePickerScope === scope}
+                                onClick={() => setOfficePickerScope(scope)}
+                              >
+                                {label}
+                              </button>
+                            ))}
+                          </div>
+                          <label htmlFor="user-office-search" className="label">
+                            Поиск по офисам
+                          </label>
+                          <div className="relative">
+                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--muted)]" />
+                            <input
+                              id="user-office-search"
+                              className="input input--icon-left text-sm"
+                              value={officePickerSearch}
+                              type="search"
+                              onChange={(e) =>
+                                setOfficePickerSearch(e.target.value)
+                              }
+                              placeholder="102 офис, БЦ или компания"
+                              aria-label="Поиск офиса для назначения"
+                              aria-controls="user-office-options"
+                            />
+                          </div>
+                          <p
+                            className="text-xs text-[var(--muted)]"
+                            role="status"
+                            aria-live="polite"
+                          >
+                            Найдено: {matchingOfficeCount}. Поиск не снимает
+                            выбранные офисы.
+                          </p>
+                          <div
+                            className="admin-office-assignment__list"
+                            id="user-office-options"
+                          >
+                            {Object.keys(filteredOfficesByBc).length === 0 ? (
+                              <div className="p-4 text-sm text-[var(--muted)] text-center">
+                                {officePickerScope === 'selected' &&
+                                !officeIds.length
+                                  ? 'Выбранных офисов пока нет'
+                                  : 'Офисы не найдены. Измените поиск или фильтр.'}
+                              </div>
+                            ) : (
+                              Object.entries(filteredOfficesByBc).map(
+                                ([bc, offices]) => (
+                                  <div key={bc} className="p-3">
+                                    <div className="admin-office-assignment__group-title">
+                                      <span>{bc}</span>
+                                      <span>{offices.length}</span>
+                                    </div>
+                                    <div className="space-y-1.5">
+                                      {offices.map((office) => {
+                                        const checked = officeIds.includes(
+                                          office.id,
+                                        );
+                                        const occupants =
+                                          officeTenantIds(office);
+                                        const currentlyAssigned =
+                                          !!editId &&
+                                          occupants.includes(editId);
+                                        const occupiedByOther = occupants.some(
+                                          (id) => id !== editId,
+                                        );
+                                        const otherNames =
+                                          office.tenants
+                                            ?.filter((t) => t.id !== editId)
+                                            .map((t) => t.name)
+                                            .join(', ') ||
+                                          (office.tenantId !== editId
+                                            ? office.tenantName
+                                            : '');
+                                        return (
+                                          <label
+                                            key={office.id}
+                                            className={`admin-office-assignment__option ${
+                                              checked
+                                                ? 'admin-office-assignment__option--selected'
+                                                : ''
+                                            }`}
+                                          >
+                                            <input
+                                              type="checkbox"
+                                              className="mt-0.5"
+                                              checked={checked}
+                                              onChange={() =>
+                                                toggleOffice(office.id)
+                                              }
+                                            />
+                                            <span className="min-w-0">
+                                              <span className="font-medium">
+                                                оф. {office.number}
+                                              </span>
+                                              {office.floor ? (
+                                                <span className="text-[var(--muted)]">
+                                                  {' '}
+                                                  · {office.floor} эт.
+                                                </span>
+                                              ) : null}
+                                              <span
+                                                className={`admin-office-assignment__state ${occupiedByOther ? 'admin-office-assignment__state--shared' : ''}`}
+                                              >
+                                                {occupiedByOther
+                                                  ? 'Есть арендатор'
+                                                  : checked
+                                                    ? 'Выбран'
+                                                    : currentlyAssigned
+                                                      ? 'Будет снят'
+                                                      : 'Свободен'}
+                                              </span>
+                                              {occupiedByOther ? (
+                                                <span className="block text-[11px] text-amber-700 mt-0.5">
+                                                  Уже есть:{' '}
+                                                  {otherNames ||
+                                                    'другой арендатор'}
+                                                  {office.company
+                                                    ? ` (${office.company})`
+                                                    : ''}{' '}
+                                                  — будет добавлен ещё один
+                                                </span>
+                                              ) : office.company ? (
+                                                <span className="block text-[11px] text-[var(--muted)]">
+                                                  {office.company}
+                                                </span>
+                                              ) : null}
+                                            </span>
+                                          </label>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                ),
+                              )
+                            )}
+                          </div>
+                        </>
+                      )}
+                      <p className="text-xs text-[var(--muted)]" role="status">
+                        {officeIds.length > 0
+                          ? `Выбрано офисов: ${officeIds.length}`
+                          : 'Офисы не выбраны — заказ пропусков будет недоступен'}
+                        {(addedOfficeCount > 0 || removedOfficeCount > 0) && (
+                          <span className="block mt-1">
+                            При сохранении: добавить {addedOfficeCount}, снять{' '}
+                            {removedOfficeCount}. Изменения ещё не сохранены.
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                  )}
+
+                {(form.role === 'security' || form.role === 'bc_admin') && (
+                  <div className="border border-[var(--border)] rounded-lg p-4 bg-[var(--surface-muted)]">
+                    <div className="flex items-center gap-2 mb-3">
+                      <Link2 className="w-4 h-4 text-[var(--primary)]" />
+                      <span className="font-medium text-sm">
+                        {form.role === 'bc_admin'
+                          ? 'Бизнес-центры под управлением'
+                          : 'Привязка к бизнес-центрам'}
+                      </span>
+                    </div>
+                    {businessCenters.length === 0 ? (
+                      <p className="text-sm text-amber-700 bg-amber-50 p-3 rounded-md">
+                        Сначала создайте бизнес-центры.
+                      </p>
+                    ) : (
+                      <div className="space-y-2 bg-[var(--surface)] border border-[var(--border)] rounded-lg p-3 max-h-48 overflow-y-auto">
+                        {businessCenters.map((bc) => (
+                          <label
+                            key={bc.id}
+                            className="flex items-center gap-2 text-sm cursor-pointer"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={propertyIds.includes(bc.id)}
+                              onChange={() => toggleProperty(bc.id)}
+                            />
+                            <span>
+                              {bc.name}
+                              {bc.address && (
+                                <span className="text-[var(--muted)]">
+                                  {' '}
+                                  · {bc.address}
+                                </span>
+                              )}
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                    <p className="text-xs text-[var(--muted)] mt-2">
+                      {propertyIds.length > 0
+                        ? `Выбрано БЦ: ${propertyIds.length}`
+                        : 'Бизнес-центры не выбраны'}
+                    </p>
+                  </div>
                 )}
               </div>
-              {editId &&
-                (() => {
-                  const current =
-                    users.find((x) => x.id === editId) ||
-                    users
-                      .flatMap((x) => x.employees || [])
-                      .find((e) => e.id === editId);
-                  if (!current) return null;
-                  if (
-                    !current.lastLoginAt &&
-                    !current.invitePending &&
-                    !current.parentTenantName
-                  ) {
-                    return null;
-                  }
-                  return (
-                    <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-xs text-[var(--muted)] space-y-1">
-                      {current.lastLoginAt && (
-                        <div>
-                          Вход:{' '}
-                          {new Date(current.lastLoginAt).toLocaleString(
-                            'ru-RU',
-                          )}
-                        </div>
-                      )}
-                      {current.invitePending && (
-                        <div>
-                          Приглашение не принято
-                          {current.inviteExpiresAt
-                            ? ` до ${new Date(current.inviteExpiresAt).toLocaleString('ru-RU')}`
-                            : ''}
-                        </div>
-                      )}
-                      {current.parentTenantName && (
-                        <div>Владелец: {current.parentTenantName}</div>
-                      )}
-                    </div>
-                  );
-                })()}
-              {error && (
-                <div role="alert" className="text-sm text-red-600">
-                  {error}
+              <div data-user-pane="access" hidden={userPane !== 'access'}>
+                <div className="admin-user-form__section-heading">
+                  <div>
+                    <span>
+                      <UserCog size={14} />
+                    </span>
+                    <h2>Состояние учётной записи</h2>
+                  </div>
+                  <p>Подтверждение данных и доступ к кабинету</p>
                 </div>
-              )}
-              {currentEditUser && (
-                <div className="admin-user-form__danger">
-                  <button
-                    type="button"
-                    className="btn admin-user-form__delete"
-                    disabled={saving || deletingUserId === currentEditUser.id}
-                    onClick={() => void handleDeleteUser(currentEditUser)}
-                  >
-                    <Trash2 size={16} /> Удалить пользователя
-                  </button>
+                <div className="flex flex-col sm:flex-row flex-wrap gap-3">
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={form.emailVerified !== false}
+                      onChange={(e) =>
+                        setForm({ ...form, emailVerified: e.target.checked })
+                      }
+                    />
+                    Email подтверждён
+                  </label>
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={!!form.privateDataComplete}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          privateDataComplete: e.target.checked,
+                        })
+                      }
+                    />
+                    Анкета полная
+                  </label>
+                  {editId && (
+                    <>
+                      <label className="flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={isActive}
+                          onChange={(e) => setIsActive(e.target.checked)}
+                        />
+                        Активен
+                      </label>
+                      <label className="flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={isBlocked}
+                          onChange={(e) => setIsBlocked(e.target.checked)}
+                        />
+                        Заблокировать вход и завершить текущие сеансы
+                      </label>
+                      {form.role === 'tenant' &&
+                        !users
+                          .flatMap((x) => x.employees || [])
+                          .some((e) => e.id === editId) && (
+                          <label className="flex items-center gap-2 text-sm">
+                            <span>Статус профиля (Mstyle)</span>
+                            <select
+                              className="input w-auto py-1"
+                              value={mstyleProfile.status ?? 'active'}
+                              disabled={
+                                mstyleProfileLoading ||
+                                mstyleProfile.status === 'closed' ||
+                                mstyleProfile.status === 'deleted'
+                              }
+                              title={
+                                mstyleProfile.exists
+                                  ? 'Статус MstyleProfile'
+                                  : 'Профиль Mstyle будет создан при сохранении'
+                              }
+                              onChange={(e) =>
+                                setMstyleProfile((prev) => ({
+                                  ...prev,
+                                  status: e.target
+                                    .value as AdminMstyleProfileState['status'],
+                                }))
+                              }
+                            >
+                              {mstyleProfile.status === 'draft' && (
+                                <option value="draft" disabled>
+                                  Черновик
+                                </option>
+                              )}
+                              <option value="active">Активен</option>
+                              <option value="suspended">Приостановлен</option>
+                              <option value="closed">Закрыт</option>
+                              {mstyleProfile.status === 'deleted' && (
+                                <option value="deleted" disabled>
+                                  Удалён
+                                </option>
+                              )}
+                            </select>
+                          </label>
+                        )}
+                    </>
+                  )}
                 </div>
-              )}
+                {editId &&
+                  (() => {
+                    const current =
+                      users.find((x) => x.id === editId) ||
+                      users
+                        .flatMap((x) => x.employees || [])
+                        .find((e) => e.id === editId);
+                    if (!current) return null;
+                    if (
+                      !current.lastLoginAt &&
+                      !current.invitePending &&
+                      !current.parentTenantName
+                    ) {
+                      return null;
+                    }
+                    return (
+                      <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-xs text-[var(--muted)] space-y-1">
+                        {current.lastLoginAt && (
+                          <div>
+                            Вход:{' '}
+                            {new Date(current.lastLoginAt).toLocaleString(
+                              'ru-RU',
+                            )}
+                          </div>
+                        )}
+                        {current.invitePending && (
+                          <div>
+                            Приглашение не принято
+                            {current.inviteExpiresAt
+                              ? ` до ${new Date(current.inviteExpiresAt).toLocaleString('ru-RU')}`
+                              : ''}
+                          </div>
+                        )}
+                        {current.parentTenantName && (
+                          <div>Владелец: {current.parentTenantName}</div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                {currentEditUser && (
+                  <div className="admin-user-form__danger">
+                    <button
+                      type="button"
+                      className="btn admin-user-form__delete"
+                      disabled={saving || deletingUserId === currentEditUser.id}
+                      onClick={() => void handleDeleteUser(currentEditUser)}
+                    >
+                      <Trash2 size={16} /> Удалить пользователя
+                    </button>
+                  </div>
+                )}
+              </div>
               <div className="admin-user-form__actions">
                 <button
                   type="submit"
@@ -2660,21 +2719,10 @@ function AdminUsersPageContent() {
 
       {!showForm && (
         <div className="card admin-users-register overflow-hidden">
-          <div className="admin-users-register__heading">
-            <div>
-              <h2>
-                {category === 'tenants' ? 'Арендаторы' : 'Сотрудники'}{' '}
-                <span>{total}</span>
-              </h2>
-              <p>
-                {hasActiveFilters
-                  ? 'Результаты поиска и фильтров'
-                  : 'Учётные записи и назначенные помещения'}
-              </p>
-            </div>
-            <span>{loading ? 'Обновляем…' : `${users.length} показано`}</span>
-          </div>
-          <div className="flex flex-wrap gap-2 px-4 py-2 items-center">
+          <div className="people-bulk flex flex-wrap gap-2 px-4 py-2 items-center">
+            <span role="status">
+              {loading ? 'Обновляем…' : 'Найдено · ' + total}
+            </span>
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
@@ -2694,21 +2742,24 @@ function AdminUsersPageContent() {
                 Скачать CSV ({chosen.length})
               </button>
             )}
-            {category === 'tenants' && (
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() =>
-                  setExpandedOwners(
-                    users.every((u) => expandedOwners[u.id])
-                      ? {}
-                      : Object.fromEntries(users.map((u) => [u.id, true])),
-                  )
-                }
-              >
-                Развернуть или свернуть компании
-              </button>
-            )}
+            {category === 'tenants' &&
+              users.some((u) => u.employees?.length) && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() =>
+                    setExpandedOwners(
+                      users.every((u) => expandedOwners[u.id])
+                        ? {}
+                        : Object.fromEntries(users.map((u) => [u.id, true])),
+                    )
+                  }
+                >
+                  {users.every((u) => expandedOwners[u.id])
+                    ? 'Свернуть компании'
+                    : 'Показать сотрудников'}
+                </button>
+              )}
           </div>
           <div className="overflow-x-auto">
             <table

@@ -5,11 +5,17 @@ import {
   BookingPayerFields,
   validBookingPayer,
 } from '@/components/BookingPayerFields';
+import {
+  kioskApi,
+  type KioskPayment,
+  type KioskPaymentStatus,
+} from '@/lib/kiosk';
 import { BookingRules } from '@/components/BookingRules';
 import { ProtectedLayout } from '@/components/ProtectedLayout';
 import { useAuth } from '@/lib/auth';
 import { getErrorMessage, getErrorStatus } from '@/lib/api';
-import { canManageBookings } from '@/lib/permissions';
+import { canManageBookings, canBookMeetingRoom } from '@/lib/permissions';
+import { getMoscowDate, addDays } from '@/lib/local-date';
 import {
   BookingContext,
   BookingDraft,
@@ -26,15 +32,225 @@ const timeLabel = (n: number) =>
     .padStart(2, '0')}:${(n % 60).toString().padStart(2, '0')}`;
 export default function MeetingRoomsPage() {
   const { user } = useAuth();
-  if (canManageBookings(user)) return <MeetingRoomsForm />;
+  if (canManageBookings(user) || canBookMeetingRoom(user))
+    return <MeetingRoomsForm key={user?.id} />;
 
   return (
     <ProtectedLayout>
       <h1 className="text-2xl font-semibold">Бронирование переговорной</h1>
       <p className="mt-3 text-[var(--muted)]" role="status">
-        Скоро станет доступно.
+        {user?.offices?.length
+          ? 'Бронирование недоступно для этого профиля.'
+          : 'Для бронирования нужен закреплённый офис. Обратитесь к администратору.'}
       </p>
+      <Link href="/" className="btn btn-secondary mt-4">
+        На главную
+      </Link>
     </ProtectedLayout>
+  );
+}
+
+function ResidentHistory({
+  officeId,
+  remote,
+  revision,
+}: {
+  officeId: string;
+  remote: boolean;
+  revision: number;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [page, setPage] = useState(1);
+  const [refresh, setRefresh] = useState(0);
+  const [data, setData] =
+    useState<Awaited<ReturnType<typeof officeBookings.history>>>();
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (!expanded) return;
+    let active = true;
+    setError('');
+    setData(undefined);
+    void officeBookings
+      .history(officeId, page)
+      .then((result) => {
+        if (active) setData(result);
+      })
+      .catch((e) => {
+        if (active) setError(getErrorMessage(e));
+      });
+    return () => {
+      active = false;
+    };
+  }, [expanded, officeId, page, refresh, revision]);
+  return (
+    <details
+      className="card p-4"
+      onToggle={(e) => {
+        setExpanded(e.currentTarget.open);
+        setPage(1);
+      }}
+    >
+      <summary className="cursor-pointer font-semibold">
+        Мои бронирования
+      </summary>
+      {expanded && (
+        <div className="mt-3 text-sm space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[var(--muted)]">
+              {remote
+                ? 'Последние бронирования профиля'
+                : 'Бронирования профиля'}
+            </span>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setRefresh((n) => n + 1)}
+            >
+              Обновить
+            </button>
+          </div>
+          {error ? (
+            <p role="alert">{error}</p>
+          ) : !data ? (
+            <p role="status">Загрузка…</p>
+          ) : !data.items.length ? (
+            <p>Бронирований пока нет.</p>
+          ) : (
+            data.items.map((item) => (
+              <div
+                key={item.id}
+                className="border-t border-[var(--border)] pt-3"
+              >
+                <div className="flex flex-wrap gap-2 justify-between">
+                  <strong>
+                    {item.roomTitle || 'Бронь'} · {item.number || item.id}
+                  </strong>
+                  <span>{item.status}</span>
+                </div>
+                {item.segments.map((seg, i) => (
+                  <div key={i}>
+                    {seg.date?.split('-').reverse().join('.')} ·{' '}
+                    {timeLabel(seg.start_minute)}–{timeLabel(seg.end_minute)}{' '}
+                    МСК
+                  </div>
+                ))}
+                <p className="text-[var(--muted)]">
+                  {officeMoney(item.amountMinor)}
+                  {item.hoursDebitedMinutes > 0 &&
+                    ' · Списано ' + item.hoursDebitedMinutes + ' мин'}
+                  {item.paymentStatus === 'paid' &&
+                    item.amountMinor > 0 &&
+                    ' · Оплачено'}
+                </p>
+              </div>
+            ))
+          )}
+          {!remote && (page > 1 || (data?.total || 0) > 20) && (
+            <div className="flex gap-2">
+              <button
+                className="btn btn-secondary"
+                disabled={page <= 1}
+                onClick={() => setPage((n) => n - 1)}
+              >
+                Назад
+              </button>
+              <button
+                className="btn btn-secondary"
+                disabled={!data || page * 20 >= data.total}
+                onClick={() => setPage((n) => n + 1)}
+              >
+                Далее
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </details>
+  );
+}
+
+function ResidentPayment({ payment }: { payment: KioskPayment }) {
+  const [status, setStatus] = useState<KioskPaymentStatus>();
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let stopped = false;
+    let timer: number | undefined;
+    async function check() {
+      try {
+        const result = await kioskApi.paymentStatus(payment);
+        if (stopped) return;
+        setStatus(result);
+        setFailed(false);
+        if (
+          result.state === 'pending' &&
+          result.preparation !== 'expired' &&
+          result.preparation !== 'contact_required'
+        )
+          timer = window.setTimeout(check, 5000);
+      } catch {
+        if (!stopped) setFailed(true);
+      }
+    }
+    void check();
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [payment, retry]);
+  const pending =
+    status?.state === 'pending' &&
+    status.preparation !== 'expired' &&
+    status.preparation !== 'contact_required';
+  const link =
+    pending &&
+    status.confirmationUrl &&
+    /^https:\/\//i.test(status.confirmationUrl)
+      ? status.confirmationUrl
+      : null;
+  return (
+    <section className="card p-4 space-y-3">
+      <strong>
+        Бронь {payment.bookingNumber || payment.bookingId} ·{' '}
+        {officeMoney(payment.amount)}
+      </strong>
+      <p role="status">
+        {failed
+          ? 'Не удалось проверить оплату. Повторно бронировать не нужно.'
+          : status?.state === 'paid'
+            ? 'Оплата получена'
+            : status?.state === 'conflict'
+              ? 'Платёж требует проверки администратором.'
+              : status?.preparation === 'expired'
+                ? 'Время на оплату истекло.'
+                : status?.preparation === 'contact_required'
+                  ? 'Укажите телефон или почту в профиле для чека.'
+                  : status?.state === 'canceled'
+                    ? 'Оплата отменена.'
+                    : link
+                      ? 'После оплаты вернитесь на эту страницу. Статус обновится автоматически.'
+                      : 'Готовим ссылку для оплаты…'}
+      </p>
+      {failed ? (
+        <button
+          className="btn btn-secondary"
+          onClick={() => setRetry((r) => r + 1)}
+        >
+          Проверить оплату
+        </button>
+      ) : (
+        link && (
+          <a
+            className="btn btn-primary"
+            href={link}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Оплатить онлайн
+          </a>
+        )
+      )}
+    </section>
   );
 }
 
@@ -44,9 +260,11 @@ function MeetingRoomsForm() {
   const [officeId, setOfficeId] = useState('');
   const [context, setContext] = useState<BookingContext | null>(null);
   const [roomId, setRoomId] = useState(0);
-  const [date, setDate] = useState(
-    new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Moscow' }),
-  );
+  const [date, setDate] = useState(() => {
+    let day = getMoscowDate();
+    while (isBookingWeekend(day)) day = addDays(day, 1);
+    return day;
+  });
   const weekend = isBookingWeekend(date);
   const [slots, setSlots] = useState<
     { start_minute: number; end_minute: number; state: string }[]
@@ -55,6 +273,9 @@ function MeetingRoomsForm() {
   const [end, setEnd] = useState(-1);
   const [useHours, setUseHours] = useState(false);
   const [email, setEmail] = useState('');
+  const [historyRevision, setHistoryRevision] = useState(0);
+  const [payment, setPayment] = useState<KioskPayment>();
+  const [paymentChoice, setPaymentChoice] = useState('');
   const [payer, setPayer] = useState<BookingPayer>();
   const [rulesAccepted, setRulesAccepted] = useState(false);
   const [contactName, setContactName] = useState('');
@@ -67,9 +288,20 @@ function MeetingRoomsForm() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [receipt, setReceipt] = useState('');
+  const notice = useRef<HTMLParagraphElement>(null);
+  const [now, setNow] = useState(Date.now);
+  const dayStart = Date.parse(`${date}T00:00:00+03:00`);
+  const hasStarted = (minute: number) => dayStart + minute * 60000 <= now;
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30000);
+    return () => window.clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    notice.current?.scrollIntoView({ block: 'center' });
+  }, [error, receipt]);
   const [commandKey, setCommandKey] = useState('');
   useEffect(() => {
-    if (offices.length && !officeId) {
+    if (offices.length && !offices.some((o) => o.id === officeId)) {
       const preferred = new URLSearchParams(window.location.search).get(
         'officeId',
       );
@@ -81,6 +313,9 @@ function MeetingRoomsForm() {
     let active = true;
     setContextLoading(true);
     setContext(null);
+    setUseHours(false);
+    setPaymentChoice('');
+    setReceipt('');
     setRoomId(0);
     setQuote(null);
     setError('');
@@ -104,10 +339,11 @@ function MeetingRoomsForm() {
   }, [officeId]);
   useEffect(() => {
     setStart(-1);
+    setReceipt('');
     setEnd(-1);
     setSlots([]);
     setQuote(null);
-    if (!roomId || !officeId || !date || weekend) {
+    if (!roomId || !officeId || !date || date < getMoscowDate() || weekend) {
       setSlotsLoading(false);
       return;
     }
@@ -134,6 +370,7 @@ function MeetingRoomsForm() {
   useEffect(() => {
     ++quoteRequest.current;
     setQuote(null);
+    setRulesAccepted(false);
     setCommandKey(crypto.randomUUID());
   }, [
     start,
@@ -143,6 +380,7 @@ function MeetingRoomsForm() {
     email,
     contactName,
     payer,
+    paymentChoice,
     officeId,
     roomId,
     date,
@@ -153,23 +391,41 @@ function MeetingRoomsForm() {
     (!selectedRoom?.office_service ||
       selectedRoom.office_service.mode === 'quota');
   const step = selectedRoom?.config.slot_step_min || 30;
-  const needsEmail = context?.bookingContact?.hasEmail === false;
-  const needsName = context?.bookingContact?.hasName === false;
+  const needsEmail =
+    context?.mode !== 'mstyle' && context?.bookingContact?.hasEmail === false;
+  const needsName =
+    context?.mode !== 'mstyle' && context?.bookingContact?.hasName === false;
   const contactValid =
-    (!needsEmail || validBookingEmail(email)) && validBookingPayer(payer);
+    (!needsEmail || validBookingEmail(email)) &&
+    (!needsName || !!contactName.trim()) &&
+    validBookingPayer(payer);
+  const freeMinutes =
+    context && hoursAllowed
+      ? Math.floor(
+          Math.min(context.availableMinutes, Math.max(0, end - start)) / step,
+        ) * step
+      : 0;
+  const bookingEnabled =
+    context?.residentBookingEnabled ?? context?.mode === 'pass';
+  const methods = [
+    ...(context?.onlinePayment === 'configured'
+      ? [{ id: 'qr_code', label: 'Онлайн' }]
+      : []),
+    ...(context?.invoiceAvailable && payer?.type !== 'individual'
+      ? [{ id: 'invoice', label: 'По счёту' }]
+      : []),
+    { id: 'cash', label: 'На ресепшене' },
+  ];
+  const paymentMethod =
+    methods.find((m) => m.id === paymentChoice)?.id ?? methods[0].id;
   const draft: BookingDraft = {
     officeId,
     roomId,
     date,
     startMinute: start,
     endMinute: end,
-    writeoffMinutes:
-      useHours && hoursAllowed && context
-        ? Math.floor(
-            Math.min(context.availableMinutes, Math.max(0, end - start)) / step,
-          ) * step
-        : 0,
-    paymentMethod: 'cash',
+    writeoffMinutes: useHours ? freeMinutes : 0,
+    paymentMethod,
     comment,
     email: needsEmail ? email.trim() || undefined : undefined,
     contactName: needsName ? contactName.trim() || undefined : undefined,
@@ -182,9 +438,11 @@ function MeetingRoomsForm() {
     (s) => s.start_minute >= start && s.end_minute <= end,
   );
   const valid =
+    date >= getMoscowDate() &&
     !weekend &&
     start >= 0 &&
-    end > start &&
+    !hasStarted(start) &&
+    end - start >= 60 &&
     selectedSlots.length > 0 &&
     selectedSlots[0].start_minute === start &&
     selectedSlots[selectedSlots.length - 1].end_minute === end &&
@@ -212,9 +470,19 @@ function MeetingRoomsForm() {
     }
   }
   async function reserve() {
-    if (!currentQuote || !valid || !contactValid || !rulesAccepted || busy)
+    if (
+      !currentQuote ||
+      !valid ||
+      !contactValid ||
+      !rulesAccepted ||
+      busy ||
+      !bookingEnabled
+    )
       return;
-    const bookedDraft = { ...draft, payer };
+    const bookedDraft = {
+      ...draft,
+      payer: context?.mode === 'mstyle' ? undefined : payer,
+    };
     setBusy(true);
     setError('');
     try {
@@ -226,15 +494,28 @@ function MeetingRoomsForm() {
         },
         commandKey,
       );
+      setHistoryRevision((n) => n + 1);
+      if (result.booking.status === 'hold' && result.payment?.payment_token) {
+        setPayment({
+          bookingId: result.booking.id,
+          bookingNumber: result.booking.number,
+          amount: result.booking.total_amount_minor,
+          token: result.payment.payment_token,
+        });
+      }
       setReceipt(
-        `Бронирование ${result.booking.number || result.booking.id} создано: ${result.booking.status_label}`,
+        result.booking.status === 'hold'
+          ? 'Время зарезервировано. Статус оплаты указан ниже.'
+          : `Бронирование ${result.booking.number || result.booking.id} создано · ${result.booking.status_label}`,
       );
       setQuote(null);
       setPayer(undefined);
       setRulesAccepted(false);
       setStart(-1);
       setEnd(-1);
-      const [nextSlots, nextContext] = await Promise.all([
+      setComment('');
+      setUseHours(false);
+      const [nextSlots, nextContext] = await Promise.allSettled([
         officeBookings.slots(
           bookedDraft.officeId,
           bookedDraft.roomId,
@@ -242,10 +523,25 @@ function MeetingRoomsForm() {
         ),
         officeBookings.context(bookedDraft.officeId),
       ]);
-      setSlots(nextSlots.slots);
-      setContext(nextContext);
+      if (
+        nextSlots.status === 'fulfilled' &&
+        nextContext.status === 'fulfilled'
+      ) {
+        setSlots(nextSlots.value.slots);
+        setContext(nextContext.value);
+      } else {
+        setSlots([]);
+        setReceipt(
+          (message) =>
+            message +
+            '. Обновите страницу, чтобы увидеть актуальное расписание и остаток минут.',
+        );
+      }
     } catch (e) {
-      if (getErrorStatus(e) === 409) setQuote(null);
+      if (getErrorStatus(e) === 409) {
+        setQuote(null);
+        setRulesAccepted(false);
+      }
       setError(getErrorMessage(e));
     } finally {
       setBusy(false);
@@ -253,21 +549,34 @@ function MeetingRoomsForm() {
   }
   return (
     <ProtectedLayout>
-      <div className="space-y-5">
+      <div className="meeting-booking max-w-4xl mx-auto space-y-4">
         <h1 className="text-2xl font-semibold">Переговорные</h1>
         <p className="text-sm text-[var(--muted)]">
           Выберите офис, переговорную и свободное время. Перед созданием брони
           проверьте расчёт.
         </p>
         {error && (
-          <p role="alert" className="card p-4 text-[var(--danger)]">
+          <p
+            ref={notice}
+            role="alert"
+            className="card p-4 text-[var(--danger)]"
+          >
             {error}
           </p>
         )}
         {receipt && (
-          <p role="status" className="card p-4">
+          <p ref={notice} role="status" className="card p-4 font-medium">
             {receipt}
           </p>
+        )}
+        {payment && <ResidentPayment key={payment.token} payment={payment} />}
+        {officeId && context?.residentBookingEnabled && (
+          <ResidentHistory
+            key={officeId}
+            officeId={officeId}
+            remote={context.mode === 'mstyle'}
+            revision={historyRevision}
+          />
         )}
         <div className="card p-5 grid sm:grid-cols-2 gap-4">
           <label>
@@ -291,14 +600,12 @@ function MeetingRoomsForm() {
               className="input mt-1"
               type="date"
               value={date}
-              min={new Date().toLocaleDateString('sv-SE', {
-                timeZone: 'Europe/Moscow',
-              })}
+              min={getMoscowDate()}
               disabled={busy}
               onChange={(e) => setDate(e.target.value)}
             />
           </label>
-          {context && (
+          {context && context.rooms.length > 0 && (
             <>
               <label>
                 Переговорная
@@ -332,25 +639,34 @@ function MeetingRoomsForm() {
             <p className="text-[var(--muted)]">
               Для бронирования от своего имени нужен назначенный офис.
             </p>
-            <Link href="/admin/booking-requests" className="btn btn-secondary">
-              Открыть управление бронированиями
-            </Link>
+            {canManageBookings(user) && (
+              <Link
+                href="/admin/booking-requests"
+                className="btn btn-secondary"
+              >
+                Открыть управление бронированиями
+              </Link>
+            )}
           </div>
         )}
         {context && context.rooms.length === 0 && (
           <p className="card p-5">Доступных переговорных для офиса пока нет.</p>
         )}
-        {roomId > 0 && weekend && (
+        {roomId > 0 && date < getMoscowDate() && (
+          <p role="status" className="card p-5">
+            Выберите сегодняшнюю или будущую дату.
+          </p>
+        )}
+        {roomId > 0 && date >= getMoscowDate() && weekend && (
           <p role="status" className="card p-5">
             Бронь на выходные оформляет администратор. Выберите будний день.
           </p>
         )}
-        {roomId > 0 && !weekend && (
+        {roomId > 0 && date >= getMoscowDate() && !weekend && (
           <section className="card p-5 space-y-4">
             <h2 className="font-semibold">Свободные интервалы</h2>
             <p className="text-sm text-[var(--muted)]">
-              Нажмите начало, затем последний интервал. Занятые интервалы
-              недоступны.
+              Выберите начало и последний интервал брони. Минимум — 1 час.
             </p>
             {slotsLoading && (
               <p role="status" className="text-sm text-[var(--muted)]">
@@ -362,16 +678,20 @@ function MeetingRoomsForm() {
                 На выбранную дату интервалов нет.
               </p>
             )}
-            <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))] gap-2">
               {slots.map((s) => (
                 <button
                   key={s.start_minute}
                   type="button"
-                  disabled={busy || s.state !== 'free'}
+                  disabled={
+                    busy || s.state !== 'free' || hasStarted(s.start_minute)
+                  }
                   aria-pressed={s.start_minute >= start && s.end_minute <= end}
                   className={`btn whitespace-nowrap ${s.start_minute >= start && s.end_minute <= end ? 'btn-primary' : 'btn-secondary'}`}
                   style={{ padding: '0.5rem 0.25rem', fontSize: '0.75rem' }}
                   onClick={() => {
+                    setReceipt('');
+                    setError('');
                     if (
                       start < 0 ||
                       s.start_minute < start ||
@@ -385,14 +705,18 @@ function MeetingRoomsForm() {
                   }}
                 >
                   {timeLabel(s.start_minute)}–{timeLabel(s.end_minute)}
-                  {s.state !== 'free' && (
-                    <span className="sr-only"> · занято</span>
+                  {hasStarted(s.start_minute) ? (
+                    <span className="sr-only"> · прошло</span>
+                  ) : (
+                    s.state !== 'free' && (
+                      <span className="sr-only"> · занято</span>
+                    )
                   )}
                 </button>
               ))}
             </div>
             <p className="text-xs text-[var(--muted)]">
-              Серые интервалы заняты. Время московское.
+              Серые интервалы заняты или уже прошли. Время московское.
             </p>
             {start >= 0 && (
               <div className="rounded-lg bg-[var(--surface-muted)] p-3">
@@ -401,27 +725,26 @@ function MeetingRoomsForm() {
                 </p>
                 {!valid && (
                   <p role="alert" className="text-sm text-[var(--danger)] mt-1">
-                    В выбранном промежутке есть занятое время. Выберите
-                    непрерывный свободный интервал.
+                    {hasStarted(start)
+                      ? 'Начало уже прошло. Выберите более позднее время.'
+                      : end - start < 60
+                        ? 'Добавьте время до полного часа.'
+                        : 'В выбранном промежутке есть занятое время. Выберите непрерывный свободный интервал.'}
                   </p>
                 )}
               </div>
             )}
-            {start >= 0 &&
-              hoursAllowed &&
-              context &&
-              context.availableMinutes > 0 && (
-                <label className="flex gap-2">
-                  <input
-                    type="checkbox"
-                    checked={useHours}
-                    onChange={(e) => setUseHours(e.target.checked)}
-                  />
-                  Использовать бесплатные минуты (до{' '}
-                  {Math.min(context.availableMinutes, Math.max(0, end - start))}{' '}
-                  мин)
-                </label>
-              )}
+            {valid && freeMinutes > 0 && (
+              <label className="flex gap-2">
+                <input
+                  type="checkbox"
+                  checked={useHours}
+                  disabled={busy}
+                  onChange={(e) => setUseHours(e.target.checked)}
+                />
+                Использовать бесплатные минуты ({freeMinutes} мин)
+              </label>
+            )}
             {needsEmail && (
               <label className="block text-sm">
                 Электронная почта для бронирования
@@ -450,17 +773,45 @@ function MeetingRoomsForm() {
                 />
               </label>
             )}
-            <BookingPayerFields
-              payer={payer}
-              onChange={setPayer}
-              disabled={busy}
-            />
+            {methods.length > 1 && (
+              <label className="block text-sm">
+                Способ оплаты
+                <select
+                  className="input mt-1"
+                  disabled={busy}
+                  value={paymentMethod}
+                  onChange={(event) => setPaymentChoice(event.target.value)}
+                >
+                  {methods.map((method) => (
+                    <option key={method.id} value={method.id}>
+                      {method.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {context?.mode === 'mstyle' ? (
+              <p className="text-sm text-[var(--muted)]">
+                Контакты и реквизиты берутся из{' '}
+                <Link className="underline" href="/profile">
+                  профиля
+                </Link>
+                .
+              </p>
+            ) : (
+              <BookingPayerFields
+                payer={payer}
+                onChange={setPayer}
+                disabled={busy}
+              />
+            )}
             <label className="block text-sm">
               Комментарий
               <textarea
                 className="input mt-1"
                 maxLength={4000}
                 value={comment}
+                disabled={busy}
                 onChange={(e) => setComment(e.target.value)}
               />
             </label>
@@ -475,6 +826,15 @@ function MeetingRoomsForm() {
                   К оплате: {officeMoney(currentQuote.total_amount_minor)} ·
                   Списание: {currentQuote.writeoff_min} мин
                 </p>
+                {currentQuote.total_amount_minor > 0 && (
+                  <p className="text-sm">
+                    Оплата ·{' '}
+                    {
+                      methods.find((method) => method.id === paymentMethod)
+                        ?.label
+                    }
+                  </p>
+                )}
                 <BookingRules
                   date={date}
                   startMinute={start}
@@ -482,38 +842,45 @@ function MeetingRoomsForm() {
                   onChange={setRulesAccepted}
                   disabled={busy}
                 />
-                <button
-                  className="btn btn-primary"
-                  disabled={
-                    busy ||
-                    !valid ||
-                    !contactValid ||
-                    !rulesAccepted ||
-                    context?.mode !== 'pass'
-                  }
-                  onClick={() => void reserve()}
-                >
-                  Подтвердить бронирование
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary ml-2"
-                  disabled={busy}
-                  onClick={() => void calculate()}
-                >
-                  Пересчитать
-                </button>
+                {!contactValid && (
+                  <p role="alert" className="text-sm text-[var(--alert-text)]">
+                    Проверьте контактные данные и сведения о плательщике.
+                  </p>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    className="btn btn-primary"
+                    disabled={
+                      busy ||
+                      !valid ||
+                      !contactValid ||
+                      !rulesAccepted ||
+                      !bookingEnabled
+                    }
+                    onClick={() => void reserve()}
+                  >
+                    Подтвердить бронирование
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={busy}
+                    onClick={() => void calculate()}
+                  >
+                    Пересчитать
+                  </button>
+                </div>
               </div>
             ) : (
               <button
                 className="btn btn-primary"
-                disabled={!valid || busy}
+                disabled={!valid || busy || !bookingEnabled}
                 onClick={() => void calculate()}
               >
                 {busy ? 'Расчёт…' : 'Рассчитать стоимость'}
               </button>
             )}
-            {context?.mode !== 'pass' && (
+            {!bookingEnabled && (
               <p className="text-sm text-[var(--muted)]">
                 Приём бронирований пока выключен администратором.
               </p>

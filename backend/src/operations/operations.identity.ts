@@ -83,6 +83,15 @@ export class OperationsIdentity {
     @Optional() private readonly kioskAuth?: MstyleAuthService,
   ) {}
 
+  async residentBookingAuthentication(actor: OperationsActor) {
+    if (actor.kind !== 'resident' || !actor.subject || !this.kioskAuth)
+      fail('forbidden', 'Не удалось подтвердить профиль арендатора.', 403);
+    return this.kioskAuth.issueKioskAuthentication(
+      actor.subject,
+      'pass-resident-booking',
+    );
+  }
+
   async kioskAuthentication(user: any) {
     const actor = await this.residentActor(user);
     if (!actor.subject || !this.kioskAuth)

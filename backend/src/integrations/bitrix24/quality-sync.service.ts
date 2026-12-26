@@ -3,7 +3,13 @@ import {
   Logger,
   OnModuleDestroy,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import type { Model } from 'mongoose';
+import { AUTH_CONNECTION } from '../../database/auth-database.constants';
+import { User, type UserDocument } from '../../schemas';
+import { loadQualityDirectory, type QualityMatch } from './quality-tenants';
 import { ConfigService } from '@nestjs/config';
 import { isEmail } from 'class-validator';
 import { randomBytes } from 'node:crypto';
@@ -40,6 +46,9 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
     private readonly config?: ConfigService,
     private readonly mail?: MailService,
     private readonly sms?: SmsService,
+    @Optional()
+    @InjectModel(User.name, AUTH_CONNECTION)
+    private readonly users?: Model<UserDocument>,
   ) {}
 
   async onModuleInit() {
@@ -73,24 +82,12 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
       const funnel = await this.client.funnel();
       const stages = new Map(funnel.stages.map(({ id, name }) => [id, name]));
       const tickets = this.store.collection('quality_tickets');
-      const offices = await this.store.connection
-        .db!.collection('offices')
-        .find({}, { projection: { number: 1, company: 1, property: 1 } })
-        .toArray();
-      const normalize = (value: unknown) =>
-        String(value ?? '')
-          .trim()
-          .toLocaleLowerCase('ru');
-      const properties = await this.store.connection
-        .db!.collection('properties')
-        .find({}, { projection: { name: 1 } })
-        .toArray();
-      const propertyNames = new Map(
-        properties.map(({ _id, name }) => [
-          String(_id),
-          String(name ?? '').replace(/^БЦ\s+/i, ''),
-        ]),
-      );
+      const resolveTenant = await loadQualityDirectory(this.store, this.users);
+      const field = this.config
+        ?.get<string>('BITRIX_QUALITY_EMAIL_FIELD')
+        ?.trim();
+      const emailField =
+        field && /^UF_CRM_[A-Z0-9_]+$/i.test(field) ? field : undefined;
       const companies = new Map<number, string>();
       let afterId = 0;
       while (true) {
@@ -102,7 +99,7 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
             filter: {
               CATEGORY_ID: funnel.id,
               '>ID': afterId,
-              ...(checkpoint?.officeFormat === 4 &&
+              ...(checkpoint?.officeFormat === 5 &&
               checkpoint.categoryId === funnel.id &&
               checkpoint.scannedAt
                 ? {
@@ -123,6 +120,7 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
               'ASSIGNED_BY_ID',
               'COMPANY_ID',
               'CONTACT_ID',
+              ...(emailField ? [emailField] : []),
               'SOURCE_ID',
               'ORIGINATOR_ID',
               'ORIGIN_ID',
@@ -151,12 +149,16 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
               ? String(deal.ORIGIN_ID || '')
               : '';
           const passTicket = passTicketId
-            ? await this.store
-                .collection('tickets')
-                .findOne(
-                  { id: Number(passTicketId), 'bitrix.deal_id': dealId },
-                  { projection: { requester_name: 1 } },
-                )
+            ? await this.store.collection('tickets').findOne(
+                { id: Number(passTicketId), 'bitrix.deal_id': dealId },
+                {
+                  projection: {
+                    requester_name: 1,
+                    office_id: 1,
+                    owner_subject: 1,
+                  },
+                },
+              )
             : null;
           // A ticket can be rated locally before Bitrix assigns its deal.
           const localReview =
@@ -173,7 +175,7 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
                 'crm.company.get',
                 { id: companyId },
               );
-              companies.set(companyId, normalize(result?.TITLE));
+              companies.set(companyId, String(result?.TITLE ?? '').trim());
             } catch (error) {
               if (
                 !(error instanceof Bitrix24Error) ||
@@ -190,48 +192,27 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
             }
           }
           const company = companyId ? companies.get(companyId) : '';
-          const companyOffices = company
-            ? offices.filter((office) => normalize(office.company) === company)
-            : [];
-          const words = (value: unknown) =>
-            normalize(value)
-              .replace(/[^\p{L}\p{N}-]+/gu, ' ')
-              .trim();
-          const title = ` ${words(deal.TITLE)} `;
-          const qualified = [
-            ...String(deal.TITLE ?? '')
-              .replace(/-\d+(?:[.,]\d+)?\s*м(?:²|2)?(?=$|[^\p{L}\p{N}])/giu, '')
-              .matchAll(
-                /(?:^|[^\p{L}\p{N}])д(?:\s*[-–—]?\s*([12]))?\s*[\\/]\s*([\p{L}\p{N}-]+)/giu,
-              ),
-          ];
-          const titleOffices = offices.filter((office) => {
-            const label = words(office.number);
-            if (qualified.length) {
-              const property = normalize(
-                propertyNames.get(String(office.property)),
-              ).replace(/[\s–—-]+/g, '');
-              return qualified.some(
-                ([, building, number]) =>
-                  property ===
-                    (building === '2' ? 'добрынинский2' : 'добрынинский') &&
-                  label === words(number),
-              );
-            }
-            return label && title.includes(` ${label} `);
-          });
-          const office =
-            companyOffices.length === 1
-              ? companyOffices[0]
-              : titleOffices.length === 1
-                ? titleOffices[0]
-                : undefined;
+          const input = {
+            title: deal.TITLE,
+            company,
+            companyId,
+            officeId: passTicket?.office_id,
+            subject: passTicket?.owner_subject,
+          };
+          const auto = resolveTenant(input);
+          const id = localReview ? localReview._id : String(dealId);
+          const existing = await tickets.findOne(
+            { _id: id },
+            { projection: { officeId: 1 } },
+          );
+          const manual = existing?.officeId;
+          const match = manual ? resolveTenant({ ...input, manual }) : auto;
           const creatorId = String(deal.CREATED_BY_ID || '');
           const creatorName =
             passTicket?.requester_name ||
             (creatorId ? await this.client.author(creatorId) : '');
           await tickets.updateOne(
-            { _id: localReview ? localReview._id : String(dealId) },
+            { _id: id },
             {
               $set: {
                 title: deal.TITLE,
@@ -246,11 +227,11 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
                   ? await this.client.author(String(deal.ASSIGNED_BY_ID))
                   : undefined,
                 companyId,
-                autoOfficeId: office
-                  ? [propertyNames.get(String(office.property)), office.number]
-                      .filter(Boolean)
-                      .join(' · ')
-                  : '',
+                autoOfficeId: auto.office,
+                tenantName: match.tenant?.name || '',
+                tenantId: match.tenant?.id || null,
+                tenantMatch: match.reason,
+                companyName: company || '',
                 passTicketId,
               },
             },
@@ -259,14 +240,21 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
           if (
             !localReview &&
             checkpoint?.scannedAt &&
-            closedAt &&
+            Number.isFinite(movedAt.getTime()) &&
             checkpoint.categoryId === funnel.id &&
-            closedAt.getTime() >= checkpoint.scannedAt.getTime() - 1000 &&
+            movedAt.getTime() >= checkpoint.scannedAt.getTime() - 1000 &&
+            movedAt <= startedAt &&
             /^\s*(Можно закрывать|Сделка успешна)\s*$/i.test(
               stages.get(deal.STAGE_ID) ?? '',
             )
           ) {
-            await this.sendRating(String(dealId), Number(deal.CONTACT_ID));
+            await this.sendRating(
+              String(dealId),
+              deal,
+              match,
+              manual,
+              emailField,
+            );
           }
           afterId = dealId;
         }
@@ -274,7 +262,7 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
       await state.updateOne(
         { _id: 'deals' },
         {
-          $set: { categoryId: funnel.id, officeFormat: 4 },
+          $set: { categoryId: funnel.id, officeFormat: 5 },
           $max: { scannedAt: startedAt, completedAt: new Date() },
         },
         { upsert: true },
@@ -289,94 +277,166 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async sendRating(id: string, contactId: number) {
-    const origin = this.config?.get<string>('PUBLIC_APP_URL')?.trim();
-    if (!origin || !Number.isSafeInteger(contactId) || contactId <= 0) return;
-    const url = URL.parse(origin);
-    if (!url || !['http:', 'https:'].includes(url.protocol)) return;
+  private async sendRating(
+    id: string,
+    deal: QualityDeal,
+    match: QualityMatch,
+    manual: string | undefined,
+    formField?: string,
+  ) {
     const tickets = this.store.collection<{
       _id: string;
-      excluded?: boolean;
       requests: {
         token: string;
         createdAt: Date;
         deliveryChannel: string;
         deliveryStatus: string;
+        recipientSource: string;
+        emailFailed?: boolean;
+        answer?: unknown;
       }[];
     }>('quality_tickets');
     const eligible = {
       _id: id,
       excluded: { $ne: true },
+      portalRated: { $ne: true },
       'requests.0': { $exists: false },
+      officeId: manual || { $in: ['', null] },
+      stageId: deal.STAGE_ID,
+      tenantId: match.tenant?.id || null,
     };
+    const skip = async (reason: string) => {
+      await tickets.updateOne(eligible, { $set: { deliverySkipped: reason } });
+    };
+    if (!match.tenant && match.reason !== 'none') return skip('match');
+    const origin = this.config?.get<string>('PUBLIC_APP_URL')?.trim();
+    const url = origin ? URL.parse(origin) : null;
+    if (!url || !['http:', 'https:'].includes(url.protocol)) return skip('url');
     if (!(await tickets.findOne(eligible, { projection: { _id: 1 } }))) return;
 
-    type ContactValue = { VALUE?: string };
-    type Contact = {
-      EMAIL?: ContactValue[];
-      PHONE?: ContactValue[];
+    const validEmail = (value: unknown) =>
+      typeof value === 'string' &&
+      value.trim().length <= 254 &&
+      isEmail(value.trim())
+        ? value.trim()
+        : '';
+    const validPhone = (value: unknown) => {
+      if (typeof value !== 'string' || !/^\+?[\d ()-]+$/.test(value.trim()))
+        return '';
+      const digits = value.replace(/\D/g, '').replace(/^8(?=\d{10}$)/, '7');
+      return /^7\d{10}$/.test(digits) ? digits : '';
     };
-    let contact: Contact;
-    try {
-      ({ result: contact } = await this.client.call<Contact>(
-        'crm.contact.get',
-        {
-          id: contactId,
-        },
-      ));
-    } catch (error) {
-      if (
-        error instanceof Bitrix24Error &&
-        /^(not_found|error_not_found|access_denied|http_403|http_404)$/i.test(
-          error.code,
-        )
-      ) {
-        this.logger.warn(`Контакт для оценки заявки №${id} недоступен`);
-        return;
+    let email = validEmail(match.tenant?.email);
+    let phone = validPhone(match.tenant?.phone);
+    // Keep both channels on the same tenant. CRM is the fallback for deals without a PASS recipient.
+    if (!match.tenant) {
+      const field = formField
+        ? (deal as unknown as Record<string, unknown>)[formField]
+        : undefined;
+      email =
+        (Array.isArray(field) ? field : [field])
+          .map(validEmail)
+          .find(Boolean) || '';
+      const contactId = Number(deal.CONTACT_ID);
+      if (Number.isSafeInteger(contactId) && contactId > 0) {
+        type Contact = {
+          EMAIL?: { VALUE?: string }[];
+          PHONE?: { VALUE?: string }[];
+        };
+        try {
+          const { result } = await this.client.call<Contact>(
+            'crm.contact.get',
+            { id: contactId },
+          );
+          email ||=
+            result?.EMAIL?.map((v) => validEmail(v.VALUE)).find(Boolean) || '';
+          phone =
+            result?.PHONE?.map((v) => validPhone(v.VALUE)).find(Boolean) || '';
+        } catch (error) {
+          if (
+            !email &&
+            (!(error instanceof Bitrix24Error) ||
+              !/^(not_found|error_not_found|access_denied|http_403|http_404)$/i.test(
+                error.code,
+              ))
+          )
+            throw error;
+        }
       }
-      throw error;
     }
-    const email = contact?.EMAIL?.map(({ VALUE }) => VALUE?.trim() ?? '').find(
-      (value) => isEmail(value),
-    );
-    const phone = contact?.PHONE?.map(({ VALUE }) =>
-      (VALUE ?? '').replace(/\D/g, '').replace(/^8(?=\d{10}$)/, '7'),
-    ).find((value) => /^7\d{10}$/.test(value));
-    if (email ? !this.mail?.isConfigured() : !phone || !this.sms?.textEnabled())
-      return;
-
+    if (!email && !phone) return skip('contact');
+    const mail = email && this.mail?.isConfigured() ? this.mail : null;
+    const sms = phone && this.sms?.textEnabled() ? this.sms : null;
+    if (!mail && !sms) return skip('channel');
     const token = randomBytes(16).toString('base64url');
     const link = new URL('/q/' + token, url).href;
+    let channel = mail ? 'email' : 'sms';
     const claimed = await tickets.updateOne(eligible, {
+      $unset: { deliverySkipped: '' },
       $push: {
         requests: {
           token,
           createdAt: new Date(),
-          deliveryChannel: email ? 'email' : 'sms',
+          deliveryChannel: channel,
           deliveryStatus: 'sending',
+          recipientSource: match.tenant ? 'pass' : 'bitrix',
         },
       },
     });
     if (!claimed.modifiedCount) return;
-
-    let deliveryStatus = 'sent';
-    try {
-      if (email) {
-        await this.mail!.sendServiceRequestEmail(
+    const request = { _id: id, 'requests.token': token };
+    let sent = false;
+    if (mail) {
+      try {
+        await mail.sendServiceRequestEmail(
           email,
-          `Оцените работу по заявке №${id}`,
-          `Здравствуйте! Заявка №${id} завершена. Пожалуйста, оцените нашу работу: ${link}`,
+          'Оцените работу по заявке №' + id,
+          'Здравствуйте! Пожалуйста, оцените работу по заявке №' +
+            id +
+            '. Ссылка для оценки ' +
+            link,
         );
-      } else {
-        await this.sms!.sendText(phone!, `Оцените заявку №${id}: ${link}`);
+        sent = true;
+      } catch {
+        this.logger.warn('Не удалось отправить письмо об оценке заявки №' + id);
       }
-    } catch {
-      deliveryStatus = 'failed';
-      this.logger.warn(`Не удалось отправить запрос оценки по заявке №${id}`);
     }
-    await tickets.updateOne(
-      { _id: id, 'requests.token': token },
-      { $set: { 'requests.$.deliveryStatus': deliveryStatus } },
-    );
+    if (!sent && sms) {
+      if (mail) {
+        const fallback = await tickets.updateOne(
+          {
+            ...request,
+            excluded: { $ne: true },
+            portalRated: { $ne: true },
+            requests: { $elemMatch: { token, answer: { $exists: false } } },
+          },
+          {
+            $set: {
+              'requests.$.deliveryChannel': 'sms',
+              'requests.$.emailFailed': true,
+            },
+          },
+        );
+        if (!fallback.modifiedCount) {
+          await tickets.updateOne(request, {
+            $set: { 'requests.$.deliveryStatus': 'failed' },
+          });
+          return;
+        }
+      }
+      channel = 'sms';
+      try {
+        await sms.sendText(phone, 'Оцените заявку №' + id + ' ' + link);
+        sent = true;
+      } catch {
+        this.logger.warn('Не удалось отправить СМС об оценке заявки №' + id);
+      }
+    }
+    await tickets.updateOne(request, {
+      $set: {
+        'requests.$.deliveryStatus': sent ? 'sent' : 'failed',
+        'requests.$.deliveryChannel': channel,
+      },
+    });
   }
 }

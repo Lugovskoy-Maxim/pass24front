@@ -337,7 +337,7 @@ describe('meeting room kiosk access', () => {
     },
   );
 
-  it('disables web booking for residents, including requests marked as kiosk', async () => {
+  it('keeps web booking closed to users outside tenant companies', async () => {
     const residentActor = jest.fn();
     const api = new ResidentBookingsController(
       { residentActor } as unknown as OperationsIdentity,
@@ -350,7 +350,7 @@ describe('meeting room kiosk access', () => {
     };
     const unavailable = {
       status: 403,
-      response: { error: { message: 'Бронирование скоро станет доступно.' } },
+      response: { error: { code: 'forbidden' } },
     };
 
     await expect(api.rooms(req, 'office')).rejects.toMatchObject(unavailable);
@@ -366,6 +366,250 @@ describe('meeting room kiosk access', () => {
     );
     expect(residentActor).not.toHaveBeenCalled();
   });
+
+  it.each([
+    { role: 'tenant' },
+    { role: 'tenant_employee', parentTenantId: 'owner' },
+  ])(
+    'allows active $role to reserve a meeting room for an assigned office only',
+    async (account) => {
+      const user = {
+        ...account,
+        isActive: true,
+        permissions: ['passes.view_own'],
+      };
+      const req = { user };
+      const actor = { kind: 'resident', subject: 'member' };
+      const catalog = {
+        rooms: [
+          { id: 301, type: 'meeting' },
+          { id: 302, type: 'meeting', active: false },
+          { id: 303, type: 'office' },
+        ],
+      };
+      const profile = {
+        profileId: 'profile',
+        officeIds: ['own'],
+        type: 'individual',
+      };
+      let mode = 'pass';
+      const siteRequest = jest.fn(async (path: string, _body?: unknown) => {
+        if (path === 'kiosk-payment-setup') return 'configured';
+        if (path === 'kiosk-slots')
+          return {
+            slots: [
+              {
+                start_minute: 600,
+                end_minute: 660,
+                state: 'hold',
+                booking_id: 999,
+              },
+            ],
+          };
+        if (path === 'kiosk-history') return { items: [] };
+        if (path === 'kiosk-hold')
+          return {
+            booking: { id: 99, status: 'hold', total_amount_minor: 5000 },
+            payment: { payment_token: 'mstyle:payment' },
+          };
+        throw new Error(path);
+      });
+      const identities = {
+        store: { ownership: async () => ({ mode }) },
+        residentBookingAuthentication: jest.fn().mockResolvedValue({
+          subject: 'member',
+          authenticationId: 'trusted',
+        }),
+        residentActor: jest.fn().mockResolvedValue(actor),
+        profileIds: jest.fn().mockResolvedValue(['profile']),
+        profile: jest.fn().mockResolvedValue({ profile, resource: {} }),
+        assertCanSpendHours: jest.fn().mockResolvedValue(undefined),
+        bookingContactStatus: jest
+          .fn()
+          .mockResolvedValue({ hasEmail: true, hasName: true }),
+      };
+      const service = {
+        officeForProfile: jest.fn(async (p, id) =>
+          p.officeIds.includes(id) ? { _id: id } : null,
+        ),
+        bookingCatalog: jest.fn().mockResolvedValue(catalog),
+        hourlyMeetingCatalog: jest.fn().mockResolvedValue(catalog),
+        monthlyHours: jest.fn().mockResolvedValue(60),
+      };
+      const sessions = new Map();
+      const sessionStore = {
+        findOne: async ({ _id }: any) => sessions.get(_id),
+        findOneAndUpdate: async ({ _id }: any, { $setOnInsert }: any) => {
+          sessions.set(_id, $setOnInsert);
+          return $setOnInsert;
+        },
+      };
+      const create = jest.fn().mockResolvedValue({ booking: { id: 5 } });
+      const quote = jest.fn().mockResolvedValue({ total_amount_minor: 0 });
+      const api = new ResidentBookingsController(
+        identities as unknown as OperationsIdentity,
+        {
+          ...bookings,
+          store: { collection: () => sessionStore },
+          create,
+          quote,
+          pricedCatalog: jest.fn().mockResolvedValue(catalog),
+          catalog: { siteRequest, get: jest.fn().mockResolvedValue(catalog) },
+          hours: { read: jest.fn().mockResolvedValue({}) },
+        } as unknown as OperationsBookings,
+        {
+          finishCreate: jest.fn().mockResolvedValue({ booking: { id: 5 } }),
+          kioskSetupStatus: async () => 'configured',
+        } as unknown as OperationsPayments,
+        service as unknown as OfficeServicesService,
+      );
+      const draft = {
+        officeId: 'own',
+        roomId: 301,
+        date: '2099-10-20',
+        startMinute: 600,
+        endMinute: 660,
+        rulesAccepted: true,
+      };
+      const denied = { status: 403 };
+      await expect(
+        api.rooms({ user: { ...user, isActive: false } }, 'own'),
+      ).rejects.toMatchObject(denied);
+      await expect(
+        api.rooms({ user: { ...user, permissions: [] } }, 'own'),
+      ).rejects.toMatchObject(denied);
+      await expect(api.rooms(req)).rejects.toMatchObject(denied);
+      await expect(api.rooms(req, 'other')).rejects.toMatchObject(denied);
+      await expect(api.quote(req, draft, '1')).rejects.toMatchObject(denied);
+      await expect(api.createKiosk(req, draft, 'key')).rejects.toMatchObject(
+        denied,
+      );
+      await expect(
+        api.create(req, { ...draft, officeId: 'other' }, 'key'),
+      ).rejects.toMatchObject(denied);
+      await expect(api.rooms(req, 'own')).resolves.toMatchObject({
+        rooms: [{ id: 301 }],
+        availableMinutes: 60,
+      });
+      await expect(api.slots(req, '301', draft.date, 'own')).resolves.toEqual({
+        slots: [
+          { start_minute: 600, end_minute: 630, state: 'free' },
+          { start_minute: 630, end_minute: 660, state: 'busy' },
+        ],
+      });
+      for (const roomId of [302, 303, 999]) {
+        await expect(
+          api.quote(req, { ...draft, roomId }),
+        ).rejects.toMatchObject({ status: 404 });
+        await expect(
+          api.create(req, { ...draft, roomId }, 'key'),
+        ).rejects.toMatchObject({ status: 404 });
+      }
+      expect(create).not.toHaveBeenCalled();
+      await expect(api.quote(req, draft)).resolves.toEqual({
+        total_amount_minor: 0,
+      });
+      await expect(api.create(req, draft, 'key')).resolves.toMatchObject({
+        booking: { id: 5 },
+      });
+      expect(create).toHaveBeenCalledWith(
+        actor,
+        expect.objectContaining({
+          office_id: 'own',
+          profile_id: 'profile',
+          room_id: 301,
+        }),
+        'key',
+        undefined,
+        undefined,
+      );
+      await expect(
+        api.create(req, { ...draft, endMinute: 630 }, 'short'),
+      ).rejects.toMatchObject({ status: 422 });
+      await expect(
+        api.create(req, { ...draft, paymentMethod: 'invoice' }, 'invoice'),
+      ).rejects.toMatchObject({ status: 422 });
+      await api.create(req, { ...draft, paymentMethod: 'qr_code' }, 'online');
+      expect(create).toHaveBeenLastCalledWith(
+        actor,
+        expect.objectContaining({ payment_method: 'qr_code' }),
+        'online',
+        expect.any(Function),
+        undefined,
+      );
+      create.mockClear();
+      mode = 'paused';
+      await expect(api.create(req, draft, 'paused')).rejects.toMatchObject({
+        status: 409,
+      });
+      mode = 'mstyle';
+      quote.mockResolvedValue({
+        pricing_fingerprint: 'price',
+        total_amount_minor: 5000,
+      });
+      const remote = {
+        ...draft,
+        pricingFingerprint: 'price',
+        paymentMethod: 'qr_code',
+        profileId: 'fake',
+        services: [{ id: 2 }],
+      };
+      await expect(api.rooms(req, 'own')).resolves.toMatchObject({
+        residentBookingEnabled: true,
+        onlinePayment: 'configured',
+      });
+      await expect(api.slots(req, '301', draft.date, 'own')).resolves.toEqual({
+        slots: [{ start_minute: 600, end_minute: 660, state: 'busy' }],
+      });
+      await expect(
+        api.create(req, { ...remote, officeId: 'other' }, 'key'),
+      ).rejects.toMatchObject(denied);
+      await expect(
+        api.create(req, { ...remote, pricingFingerprint: 'old' }, 'key'),
+      ).rejects.toMatchObject({ status: 409 });
+      await expect(api.createKiosk(req, remote, 'key')).rejects.toMatchObject(
+        denied,
+      );
+      expect(identities.residentBookingAuthentication).not.toHaveBeenCalled();
+      const key = '215574ad-c36b-4344-8977-392e66534a41';
+      await expect(api.create(req, remote, key)).resolves.toMatchObject({
+        booking: { id: 99 },
+        payment: { payment_token: 'mstyle:payment' },
+      });
+      await api.create(req, remote, key);
+      const holds = siteRequest.mock.calls.filter(
+        ([path]) => path === 'kiosk-hold',
+      );
+      expect(holds).toHaveLength(2);
+      expect(holds[0][1]).toMatchObject({
+        subject: 'member',
+        authentication: { authenticationId: 'trusted' },
+        kiosk_session_id: expect.stringMatching(/^[a-f0-9]{64}$/),
+        operation_key: expect.stringMatching(/^[a-f0-9]{64}$/),
+        booking: {
+          profile_id: 'profile',
+          room_id: 301,
+          duration_min: 60,
+          services: [],
+          payment_method: 'qr_code',
+        },
+      });
+      expect(identities.residentBookingAuthentication).toHaveBeenCalledTimes(1);
+      expect((holds[0][1] as any).kiosk_session_id).toBe(
+        (holds[1][1] as any).kiosk_session_id,
+      );
+      await expect(api.history(req, '1', 'other')).rejects.toMatchObject(
+        denied,
+      );
+      await expect(api.history(req, '1', 'own')).resolves.toEqual({
+        items: [],
+      });
+      expect((holds[0][1] as any).operation_key).toBe(
+        (holds[1][1] as any).operation_key,
+      );
+      expect(create).not.toHaveBeenCalled();
+    },
+  );
 
   it('requires administrator access and rejects rooms outside the scoped catalog', async () => {
     identity.nativeActor.mockResolvedValueOnce({

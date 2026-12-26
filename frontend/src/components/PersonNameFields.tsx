@@ -8,6 +8,7 @@ interface PersonNameFieldsProps {
   value: PersonNameParts;
   labels: PersonNameLabels;
   onChange: (value: PersonNameParts) => void;
+  idPrefix?: string;
   compact?: boolean;
   required?: boolean;
   className?: string;
@@ -19,6 +20,7 @@ export function PersonNameFields({
   value,
   labels,
   onChange,
+  idPrefix = 'person',
   compact = false,
   required = true,
   className = '',
@@ -45,13 +47,13 @@ export function PersonNameFields({
         }
       >
         <FormField
-          id="person-lastName"
+          id={idPrefix + '-lastName'}
           label={labels.lastName}
           required={required}
           error={errors?.lastName}
         >
           <FormInput
-            id="person-lastName"
+            id={idPrefix + '-lastName'}
             value={value.lastName}
             onChange={(e) => set('lastName', e.target.value)}
             invalid={!!errors?.lastName}
@@ -59,13 +61,13 @@ export function PersonNameFields({
           />
         </FormField>
         <FormField
-          id="person-firstName"
+          id={idPrefix + '-firstName'}
           label={labels.firstName}
           required={required}
           error={errors?.firstName}
         >
           <FormInput
-            id="person-firstName"
+            id={idPrefix + '-firstName'}
             value={value.firstName}
             onChange={(e) => set('firstName', e.target.value)}
             invalid={!!errors?.firstName}
@@ -73,9 +75,9 @@ export function PersonNameFields({
           />
         </FormField>
         {!compact && (
-          <FormField id="person-middleName" label={labels.middleName}>
+          <FormField id={idPrefix + '-middleName'} label={labels.middleName}>
             <FormInput
-              id="person-middleName"
+              id={idPrefix + '-middleName'}
               value={value.middleName}
               onChange={(e) => set('middleName', e.target.value)}
               autoComplete="additional-name"

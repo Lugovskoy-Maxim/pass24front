@@ -1,0 +1,246 @@
+.profile {
+  --pad: clamp(1rem, 3vw, 1.5rem);
+  --subtle: color-mix(in srgb, var(--muted) 76%, var(--text));
+  max-width: 52rem;
+  margin-inline: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.profile :is([id], details) {
+  scroll-margin-block: 6rem 7rem;
+}
+.profile :global(.btn) {
+  border-radius: 0.7rem;
+  min-height: 44px;
+  white-space: normal;
+}
+.profile :global(.input) {
+  border-radius: 0.6rem;
+  min-height: 44px;
+}
+.profile :global(.label) {
+  text-transform: none;
+  letter-spacing: normal;
+  color: var(--text);
+  font-size: 0.875rem;
+}
+.heading,
+.company,
+.name,
+.verified,
+.info,
+.fold summary {
+  display: flex;
+  align-items: center;
+}
+.heading {
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.heading h1 {
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+.heading button {
+  padding-inline: 0.85rem;
+}
+.identity,
+.organization,
+.fold {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+}
+.name {
+  border-radius: 1rem 1rem 0 0;
+  background:
+    linear-gradient(112deg, var(--accent-soft), transparent 80%),
+    var(--surface-elevated);
+  gap: 1rem;
+  padding: var(--pad);
+  border-bottom: 1px solid var(--border);
+}
+.avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: clamp(3.2rem, 10vw, 4rem);
+  aspect-ratio: 1;
+  border: 1px solid var(--accent-border);
+  background: var(--surface);
+  color: color-mix(in srgb, var(--accent) 56%, var(--text));
+  font-weight: 750;
+  font-size: 1.25rem;
+  border-radius: 32%;
+}
+.name h2 {
+  font-size: clamp(1.1rem, 3.8vw, 1.38rem);
+  font-weight: 680;
+  line-height: 1.25;
+}
+.name p,
+.caption,
+.company p {
+  color: var(--subtle);
+}
+.name p {
+  margin-top: 0.25rem;
+  font-size: 0.875rem;
+}
+.contacts {
+  display: grid;
+  padding: var(--pad);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.1rem 0.75rem;
+}
+.contacts > div:first-child {
+  grid-column: 1/-1;
+}
+.info {
+  align-items: flex-start;
+  gap: 0.6rem;
+  font-size: 0.92rem;
+}
+.info svg {
+  flex: none;
+  margin-top: 0.15rem;
+  color: var(--subtle);
+}
+.caption {
+  font-size: 0.78rem;
+  margin-bottom: 0.12rem;
+}
+.verified {
+  gap: 0.3rem;
+  font-size: 0.79rem;
+  margin: 0.3rem 0 0 1.64rem;
+  color: var(--alert-text);
+}
+.verified[data-confirmed='true'] {
+  color: color-mix(in srgb, var(--status-active) 82%, var(--text));
+}
+.company {
+  gap: 1rem;
+  align-items: flex-start;
+}
+.company p {
+  font-size: 0.76rem;
+}
+.company label:focus-within,
+.fold summary:focus-visible {
+  outline: 2px solid var(--focus-border);
+  outline-offset: 2px;
+}
+.organization {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: var(--pad);
+  gap: 1rem;
+}
+.offices {
+  display: grid;
+  gap: 0.65rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.offices h2 {
+  font-weight: 650;
+}
+.offices article {
+  background: color-mix(in srgb, var(--surface-muted) 50%, var(--surface));
+  padding: 0.85rem;
+}
+.offices article h3 + p {
+  font-size: 0.85rem;
+  color: var(--subtle);
+}
+.fold > summary {
+  gap: 0.7rem;
+  list-style: none;
+  padding: 1rem var(--pad);
+  cursor: pointer;
+  font-weight: 600;
+  min-height: 3.75rem;
+  border-radius: calc(1rem - 1px);
+  transition: background-color 160ms ease;
+}
+.fold[open] > summary {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.fold summary::-webkit-details-marker {
+  display: none;
+}
+.fold > summary:is(:hover, :focus-visible) {
+  background-color: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+.fold > summary:focus-visible {
+  outline-offset: -3px;
+}
+.fold > summary:is(:hover, :focus-visible) svg {
+  color: var(--accent);
+}
+.fold summary svg {
+  flex: none;
+  color: var(--subtle);
+  transition:
+    color 160ms ease,
+    transform 180ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fold > summary,
+  .fold > summary svg {
+    transition: none;
+  }
+}
+.fold summary svg:last-child {
+  margin-left: auto;
+}
+.fold[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.fold summary small {
+  color: var(--subtle);
+  font-size: 0.82rem;
+  font-weight: 500;
+}
+.fold > :is(form, div) {
+  padding: var(--pad);
+  border-top: 1px solid var(--border);
+}
+@media (min-width: 720px) {
+  .contacts {
+    grid-template-columns: 1.5fr 1fr 1fr;
+  }
+  .contacts > div:first-child {
+    grid-column: auto;
+  }
+  .offices:has(article + article) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .offices h2 {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 440px) {
+  .contacts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.9rem;
+  }
+  .offices article :global(.btn) {
+    width: 100%;
+    margin-inline: 0;
+  }
+  .company {
+    gap: 0.65rem;
+  }
+  .company :global(.btn) {
+    font-size: 0.82rem;
+    padding-inline: 0.65rem;
+  }
+  .fold > form > button {
+    width: 100%;
+  }
+}

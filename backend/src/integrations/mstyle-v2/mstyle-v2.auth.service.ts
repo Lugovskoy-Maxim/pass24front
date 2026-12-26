@@ -74,7 +74,12 @@ export class MstyleAuthService {
    * must have already authenticated the approving PASS user and bound the
    * approval to a kiosk device.
    */
-  async issueKioskAuthentication(subject: string) {
+  async issueKioskAuthentication(
+    subject: string,
+    method:
+      | 'pass-kiosk-approval'
+      | 'pass-resident-booking' = 'pass-kiosk-approval',
+  ) {
     const identity = await this.identities.findIdentityBySubject(subject);
     if (!identity || identity.identityStatus !== 'active') {
       problem(401, 'INVALID_CREDENTIALS');
@@ -82,7 +87,7 @@ export class MstyleAuthService {
     return this.issueAuthentication(
       identity.subject,
       identity.authVersion,
-      'pass-kiosk-approval',
+      method,
     );
   }
 

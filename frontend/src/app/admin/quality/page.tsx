@@ -3,6 +3,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAutoRefresh } from '@/hooks/useAutoRefresh';
 import './quality.css';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Search,
+  SlidersHorizontal,
+  RotateCcw,
+  Link2,
+  Star,
+} from 'lucide-react';
+import { AdminModal } from '@/components/AdminModal';
+import { addDays, getMoscowDate } from '@/lib/local-date';
 import { AdminLayout } from '@/components/AdminLayout';
 import { downloadFileResponse, getToken, request } from '@/lib/api';
 import { getRatingLink, QualityEmailForm } from './quality-email-form';
@@ -17,6 +29,10 @@ interface RatingRequest {
   token: string;
   createdAt: string;
   answer?: Answer;
+  deliveryStatus?: 'sending' | 'sent' | 'failed';
+  deliveryChannel?: 'email' | 'sms';
+  emailFailed?: boolean;
+  recipientSource?: 'bitrix' | 'pass';
 }
 
 interface Ticket {
@@ -30,6 +46,9 @@ interface Ticket {
   creatorId?: string;
   chatAvailable?: boolean;
   creatorName?: string;
+  tenantName?: string;
+  tenantMatch?: string;
+  deliverySkipped?: string;
   officeId?: string;
   officeCategory?: { name: string; color: string } | null;
   ratingAvailable: boolean;
@@ -37,6 +56,32 @@ interface Ticket {
   important?: boolean;
   excluded?: boolean;
   requests?: RatingRequest[];
+}
+
+const matchNotes: Record<string, string> = {
+  owner: 'Автор заявки PASS',
+  linked: 'Связь с компанией Битрикс24',
+  office: 'Совпадение по офису',
+  company: 'Совпадение по названию компании',
+  ambiguous: 'Несколько совпадений',
+  conflict: 'Офис и компания не совпадают',
+  unavailable: 'Нет доступного арендатора',
+};
+const deliveryNotes: Record<string, string> = {
+  match: 'Проверьте арендатора и офис',
+  url: 'Не задан адрес сайта',
+  contact: 'Нет почты и телефона',
+  channel: 'Канал отправки не настроен',
+};
+function deliveryLabel(request: RatingRequest) {
+  if (!request.deliveryChannel) return '';
+  const channel = request.deliveryChannel === 'sms' ? 'СМС' : 'Письмо';
+  if (request.deliveryStatus === 'failed')
+    return channel + ' · ошибка отправки';
+  if (request.deliveryStatus === 'sending') return channel + ' · отправка';
+  return request.emailFailed
+    ? 'СМС после ошибки почты'
+    : channel + ' · отправлено';
 }
 
 interface QualityData {
@@ -79,6 +124,10 @@ export default function QualityPage() {
   const [week, setWeek] = useState(() =>
     mondayOf(new Date(Date.now() + 10800000).toISOString().slice(0, 10)),
   );
+  const [exportOpen, setExportOpen] = useState(false);
+  const [extra, setExtra] = useState(false);
+  const [queryInput, setQueryInput] = useState('');
+  const [officeInput, setOfficeInput] = useState('');
   const [officeId, setOfficeId] = useState('');
   const [search, setSearch] = useState('');
   const [importantOnly, setImportantOnly] = useState(false);
@@ -95,6 +144,31 @@ export default function QualityPage() {
   const [editingOffice, setEditingOffice] = useState<string>();
   const [exporting, setExporting] = useState(false);
   const loadSequence = useRef(0);
+  const [loadError, setLoadError] = useState(false);
+  const [exportError, setExportError] = useState('');
+  const additionalCount = [officeInput.trim(), importantOnly, hideOpen].filter(
+    Boolean,
+  ).length;
+  const filtered = !!additionalCount || !!queryInput || rating !== 'all';
+  function reset() {
+    setOfficeInput('');
+    setQueryInput('');
+    setSearch('');
+    setOfficeId('');
+    setRating('all');
+    setImportantOnly(false);
+    setHideOpen(false);
+    setPage(1);
+  }
+  useEffect(() => {
+    if (officeInput.trim() === officeId && queryInput.trim() === search) return;
+    const timer = setTimeout(() => {
+      setOfficeId(officeInput.trim());
+      setSearch(queryInput.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [officeInput, queryInput, officeId, search]);
 
   const load = useCallback(
     async (signal?: AbortSignal) => {
@@ -112,8 +186,10 @@ export default function QualityPage() {
       const result = await request<QualityData>('/admin/quality?' + query, {
         signal,
       });
-      if (!signal?.aborted && sequence === loadSequence.current)
+      if (!signal?.aborted && sequence === loadSequence.current) {
+        setLoadError(false);
         setData(result);
+      }
     },
     [week, officeId, search, importantOnly, hideOpen, rating, page, pageSize],
   );
@@ -123,7 +199,7 @@ export default function QualityPage() {
   useEffect(() => {
     const controller = new AbortController();
     void load(controller.signal).catch(() => {
-      if (!controller.signal.aborted) setError('Не удалось загрузить заявки.');
+      if (!controller.signal.aborted) setLoadError(true);
     });
     return () => controller.abort();
   }, [load]);
@@ -187,7 +263,7 @@ export default function QualityPage() {
 
   async function exportPeriod(form: HTMLFormElement) {
     setExporting(true);
-    setError('');
+    setExportError('');
     try {
       const fields = new FormData(form);
       const query = new URLSearchParams({
@@ -206,85 +282,259 @@ export default function QualityPage() {
         cache: 'no-store',
       });
       await downloadFileResponse(response, 'quality.csv');
+      setExportOpen(false);
     } catch {
-      setError('Не удалось выгрузить заявки. Проверьте период.');
+      setExportError('Не удалось выгрузить заявки. Проверьте период.');
     } finally {
       setExporting(false);
     }
   }
   const largestRatingGroup = Math.max(1, ...(report?.distribution ?? []));
   return (
-    <AdminLayout title="Отзывы и оценки">
-      <div className="quality-workspace">
-        <fieldset disabled={busy} className="quality-filters">
-          <legend className="sr-only">Фильтры заявок</legend>
-          <label className="grid gap-1">
-            Неделя с понедельника
+    <AdminLayout
+      title="Отзывы и оценки"
+      actions={
+        <button
+          className="btn btn-secondary text-sm"
+          disabled={
+            busy ||
+            officeInput.trim() !== officeId ||
+            queryInput.trim() !== search
+          }
+          onClick={() => {
+            setExportError('');
+            setExportOpen(true);
+          }}
+        >
+          <Download size={16} />
+          Выгрузить CSV
+        </button>
+      }
+    >
+      <AdminModal
+        open={exportOpen}
+        title="Выгрузка заявок"
+        onClose={() => {
+          if (!exporting) setExportOpen(false);
+        }}
+      >
+        <p className="text-sm mb-3">
+          В файл попадут заявки за выбранный период с текущими фильтрами.
+        </p>
+        <form
+          className="quality-export"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void exportPeriod(event.currentTarget);
+          }}
+        >
+          <label>
+            Созданы с{' '}
+            <input type="date" name="from" defaultValue={week} required />
+          </label>
+          <label>
+            По{' '}
             <input
               type="date"
-              value={week}
-              onChange={(event) => {
-                if (event.target.value) setWeek(mondayOf(event.target.value));
-              }}
+              name="to"
+              defaultValue={
+                addDays(week, 6) < getMoscowDate()
+                  ? addDays(week, 6)
+                  : week > getMoscowDate()
+                    ? addDays(week, 6)
+                    : getMoscowDate()
+              }
+              required
             />
           </label>
-          <form
-            className="quality-field-action"
-            onSubmit={(event) => {
-              event.preventDefault();
+          {exportError && <p role="alert">{exportError}</p>}
+          <button className="btn btn-primary" disabled={exporting}>
+            {exporting ? 'Подготовка…' : 'Скачать CSV для Excel'}
+          </button>
+        </form>
+      </AdminModal>
+      <div className="quality-workspace">
+        {loadError && (
+          <p role="alert">
+            Не удалось обновить заявки.{' '}
+            <button onClick={() => void load().catch(() => setLoadError(true))}>
+              Повторить
+            </button>
+          </p>
+        )}
+        {error && <p role="alert">{error}</p>}
+        {!data && !error && !loadError && <p role="status">Загрузка…</p>}
+        {notice && <p role="status">{notice}</p>}
+        {link && (
+          <input
+            className="my-2 w-full"
+            aria-label="Ссылка на оценку"
+            readOnly
+            value={link}
+            onFocus={(event) => event.currentTarget.select()}
+          />
+        )}
+
+        {report && data && (
+          <section className="quality-week" aria-labelledby="quality-weekly">
+            <div className="week-heading">
+              <h2 id="quality-weekly">Итоги недели</h2>
+              <div className="week-switch">
+                <button
+                  aria-label="Предыдущая неделя"
+                  disabled={busy}
+                  onClick={() => setWeek(addDays(week, -7))}
+                >
+                  <ChevronLeft size={16} />
+                </button>
+                <input
+                  aria-label="Неделя с понедельника"
+                  type="date"
+                  disabled={busy}
+                  value={week}
+                  onChange={(e) => {
+                    if (e.target.value) setWeek(mondayOf(e.target.value));
+                  }}
+                />
+                <button
+                  disabled={busy}
+                  aria-label="Следующая неделя"
+                  onClick={() => setWeek(addDays(week, 7))}
+                >
+                  <ChevronRight size={16} />
+                </button>
+              </div>
+              {week !== mondayOf(getMoscowDate()) && (
+                <button
+                  disabled={busy}
+                  onClick={() => setWeek(mondayOf(getMoscowDate()))}
+                >
+                  Текущая
+                </button>
+              )}
+            </div>
+            <dl>
+              {Object.entries({
+                Заявки: report.created,
+                Запросы: report.requested,
+                Ответы: report.answered,
+                'Средний балл':
+                  report.average?.toLocaleString('ru-RU', {
+                    maximumFractionDigits: 2,
+                  }) ?? '—',
+                Исключено: report.excluded,
+              }).map(([label, value]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
+            <details className="week-more">
+              <summary>Распределение оценок и сравнение</summary>
+              <p>
+                Ответы учитываются по дате оценки, включая прошлые заказы. Офис
+                и отметка «Только важные» влияют и на сводку, и на список.
+              </p>
+              {data.previous && (
+                <p className="my-3 text-sm">
+                  Предыдущая неделя · ответов {data.previous.answered} · средняя
+                  оценка {data.previous.average?.toFixed(2) ?? '—'}
+                </p>
+              )}
+              {!!data.performers?.length && (
+                <details>
+                  <summary className="cursor-pointer">
+                    Рейтинг ответственных по оценённым заявкам
+                  </summary>
+                  {data.performers.map((p) => (
+                    <p key={p.name}>
+                      {p.name} · {p.average.toFixed(2)} из 5 · оценок {p.count}
+                    </p>
+                  ))}
+                </details>
+              )}
+              <ul
+                aria-label="Распределение оценок"
+                className="quality-distribution"
+              >
+                {report.distribution.map((count, index) => (
+                  <li key={index}>
+                    <span aria-label={`Оценка ${index + 1}`}>{index + 1}</span>
+                    <meter
+                      min={0}
+                      max={largestRatingGroup}
+                      value={count}
+                      aria-label={`Количество оценок ${index + 1}`}
+                    />
+                    <strong>{count}</strong>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </section>
+        )}
+
+        <fieldset disabled={busy} className="quality-filters">
+          <legend className="sr-only">Фильтры заявок</legend>
+          <label className="quality-query">
+            <Search size={16} />
+            <input
+              aria-label="Поиск заявок"
+              type="search"
+              maxLength={100}
+              placeholder="Офис, компания, номер или тема"
+              value={queryInput}
+              onChange={(e) => setQueryInput(e.target.value)}
+            />
+          </label>
+          <select
+            aria-label="Оценки в таблице"
+            value={rating}
+            onChange={(e) => {
+              setRating(e.target.value);
               setPage(1);
-              setOfficeId(
-                String(
-                  new FormData(event.currentTarget).get('office') ?? '',
-                ).trim(),
-              );
             }}
           >
-            <label className="grid gap-1">
-              Офис
-              <input name="office" defaultValue={officeId} />
-            </label>
-            <button className="btn btn-secondary">Применить</button>
-          </form>
-          <form
-            className="quality-field-action"
-            onSubmit={(event) => {
-              event.preventDefault();
-              setPage(1);
-              setSearch(
-                String(new FormData(event.currentTarget).get('q') ?? '').trim(),
-              );
-            }}
+            <option value="all">Все заявки</option>
+            <option value="pending">Без оценки</option>
+            <option value="answered">С оценкой</option>
+            <option value="low">Оценки 1–3</option>
+            <option value="pass">Пропуска из приложения</option>
+            <option value="service">Обращения из приложения</option>
+          </select>
+
+          <button
+            aria-expanded={extra}
+            aria-controls="quality-more"
+            onClick={() => setExtra(!extra)}
+          >
+            <SlidersHorizontal size={15} />
+            Фильтры{additionalCount ? ' · ' + additionalCount : ''}
+          </button>
+          {filtered && (
+            <button
+              title="Сбросить фильтры"
+              aria-label="Сбросить фильтры"
+              onClick={reset}
+            >
+              <RotateCcw size={16} />
+            </button>
+          )}
+          <div
+            id="quality-more"
+            className="quality-filter-options"
+            hidden={!extra}
           >
             <label>
-              Поиск заявок
+              Офис{' '}
               <input
-                type="search"
-                name="q"
-                placeholder="Офис, номер или тема"
-                maxLength={100}
+                placeholder="Номер офиса"
+                name="office"
+                value={officeInput}
+                onChange={(e) => setOfficeInput(e.target.value)}
               />
             </label>
-            <button className="btn btn-secondary">Найти</button>
-          </form>
-          <label className="grid gap-1">
-            Оценки в таблице
-            <select
-              value={rating}
-              onChange={(e) => {
-                setRating(e.target.value);
-                setPage(1);
-              }}
-            >
-              <option value="all">Все заявки</option>
-              <option value="pending">Без оценки</option>
-              <option value="answered">С оценкой</option>
-              <option value="low">Оценки 1–3</option>
-              <option value="pass">Пропуска из приложения</option>
-              <option value="service">Обращения из приложения</option>
-            </select>
-          </label>
-          <div className="quality-filter-options">
             <label className="flex items-center gap-2">
               <input
                 type="checkbox"
@@ -305,127 +555,17 @@ export default function QualityPage() {
                   setHideOpen(event.target.checked);
                 }}
               />
-              Скрыть незакрытые
+              Только закрытые
             </label>
           </div>
         </fieldset>
-        {error && <p role="alert">{error}</p>}
-        {!data && !error && <p role="status">Загрузка…</p>}
-        {notice && <p role="status">{notice}</p>}
-        {link && (
-          <input
-            className="my-2 w-full"
-            aria-label="Ссылка на оценку"
-            readOnly
-            value={link}
-            onFocus={(event) => event.currentTarget.select()}
-          />
-        )}
-        <details className="quality-export">
-          <summary>Выгрузка заявок</summary>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              void exportPeriod(event.currentTarget);
-            }}
-          >
-            <label>
-              Созданы с{' '}
-              <input type="date" name="from" defaultValue={week} required />
-            </label>
-            <label>
-              По{' '}
-              <input
-                type="date"
-                name="to"
-                defaultValue={new Date(Date.now() + 10800000)
-                  .toISOString()
-                  .slice(0, 10)}
-                required
-              />
-            </label>
-            <button className="btn btn-secondary" disabled={exporting}>
-              {exporting ? 'Подготовка…' : 'Скачать CSV для Excel'}
-            </button>
-          </form>
-        </details>
-        {report && data && (
-          <section className="my-4" aria-labelledby="quality-weekly">
-            <h2 id="quality-weekly" className="font-semibold">
-              Недельный срез
-            </h2>
-            <p className="text-sm text-[var(--muted)] mb-3">
-              Ответы учитываются по дате оценки, включая отзывы о прошлых
-              заказах. Поиск и фильтр оценок влияют на таблицу и выгрузку.
-            </p>
-            <dl className="flex flex-wrap gap-4">
-              {Object.entries({
-                Заявки: report.created,
-                Запросы: report.requested,
-                Ответы: report.answered,
-                'Средний балл':
-                  report.average?.toLocaleString('ru-RU', {
-                    maximumFractionDigits: 2,
-                  }) ?? '—',
-                Исключено: report.excluded,
-              }).map(([label, value]) => (
-                <div key={label}>
-                  <dt>{label}</dt>
-                  <dd>{value}</dd>
-                </div>
-              ))}
-            </dl>
-            {data.previous && (
-              <p className="my-3 text-sm">
-                Предыдущая неделя · ответов {data.previous.answered} · средняя
-                оценка {data.previous.average?.toFixed(2) ?? '—'}
-              </p>
-            )}
-            {!!data.performers?.length && (
-              <details>
-                <summary className="cursor-pointer">
-                  Рейтинг ответственных по оценённым заявкам
-                </summary>
-                {data.performers.map((p) => (
-                  <p key={p.name}>
-                    {p.name} · {p.average.toFixed(2)} из 5 · оценок {p.count}
-                  </p>
-                ))}
-              </details>
-            )}
-            <ul
-              aria-label="Распределение оценок"
-              className="quality-distribution"
-            >
-              {report.distribution.map((count, index) => (
-                <li key={index}>
-                  <span aria-label={`Оценка ${index + 1}`}>{index + 1}</span>
-                  <meter
-                    min={0}
-                    max={largestRatingGroup}
-                    value={count}
-                    aria-label={`Количество оценок ${index + 1}`}
-                  />
-                  <strong>{count}</strong>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-        {data && (
-          <p className="quality-sync" role="status">
-            {data.lastSyncedAt
-              ? `Последний успешный импорт: ${formatter.format(new Date(data.lastSyncedAt))}`
-              : 'Данные из Битрикс24 ещё не загружены. Оценки из приложения учитываются независимо от импорта.'}
-          </p>
-        )}
         {data?.tickets.length === 0 && (
           <p className="quality-sync">Заявок по выбранным фильтрам нет.</p>
         )}
         {!!data?.tickets.length && (
           <div className="quality-table">
             <div className="quality-table-heading">
-              <h2>Заявки</h2>
+              <h2>Заявки за всё время</h2>
               <span>
                 {data.pagination.total.toLocaleString('ru-RU')} найдено
               </span>
@@ -436,13 +576,9 @@ export default function QualityPage() {
                   <tr>
                     {[
                       'Заявка',
-                      'Источник',
-                      'Создана / закрыта',
                       'Статус',
-                      'Автор',
-                      'Офис',
-                      'Последний запрос',
-                      'Последняя оценка',
+                      'Автор и офис',
+                      'Оценка',
                       'Действия',
                     ].map((label) => (
                       <th key={label} scope="col">
@@ -482,23 +618,36 @@ export default function QualityPage() {
                               {ticket.excluded && <span>Вне отчёта</span>}
                             </div>
                           )}
-                        </th>
-                        <td>{ticket.source}</td>
-                        <td className="quality-dates">
-                          <span>
-                            <span className="sr-only">Создана </span>
+                          <small>
+                            {ticket.source} ·{' '}
                             {dateFormatter.format(new Date(ticket.createdAt))}
-                          </span>
+                          </small>
+                        </th>
+                        <td>
+                          {ticket.stageName || ticket.stageId}
                           {ticket.closedAt && (
-                            <span>
-                              <span className="sr-only">Закрыта </span>
+                            <small>
+                              Закрыта{' '}
                               {dateFormatter.format(new Date(ticket.closedAt))}
-                            </span>
+                            </small>
                           )}
                         </td>
-                        <td>{ticket.stageName || ticket.stageId}</td>
-                        <td>{ticket.creatorName || ticket.creatorId || '—'}</td>
                         <td>
+                          <div>
+                            {ticket.creatorName || ticket.creatorId || '—'}
+                            {ticket.tenantName ? (
+                              <small
+                                title={matchNotes[ticket.tenantMatch || '']}
+                              >
+                                PASS · {ticket.tenantName}
+                              </small>
+                            ) : ticket.tenantMatch &&
+                              matchNotes[ticket.tenantMatch] ? (
+                              <small className="text-[var(--alert-text)]">
+                                {matchNotes[ticket.tenantMatch]}
+                              </small>
+                            ) : null}
+                          </div>
                           <button
                             type="button"
                             className="quality-office-trigger"
@@ -564,20 +713,51 @@ export default function QualityPage() {
                           )}
                         </td>
                         <td>
-                          {latest
-                            ? dateFormatter.format(new Date(latest.createdAt))
-                            : '—'}
-                        </td>
-                        <td>
                           {answer ? (
                             <>
-                              {answer.score} из 5 ·{' '}
-                              {formatter.format(new Date(answer.receivedAt))}
-                              <br />
+                              <strong
+                                className="quality-score"
+                                data-low={answer.score <= 3}
+                              >
+                                <Star size={14} fill="currentColor" />
+                                {answer.score} из 5
+                              </strong>
+                              <small>
+                                {formatter.format(new Date(answer.receivedAt))}
+                              </small>
                               {answer.comment}
                             </>
                           ) : (
-                            '—'
+                            <span className="text-[var(--muted)]">
+                              {latest?.deliveryStatus === 'failed'
+                                ? 'Не отправлено'
+                                : latest
+                                  ? 'Ждём ответ'
+                                  : 'Без оценки'}
+                            </span>
+                          )}
+                          {latest && (
+                            <small>
+                              Запрос{' '}
+                              {dateFormatter.format(new Date(latest.createdAt))}
+                            </small>
+                          )}
+                          {latest?.deliveryChannel && (
+                            <small
+                              title={
+                                latest.recipientSource === 'pass'
+                                  ? 'Контакт из PASS'
+                                  : 'Контакт из Битрикс24'
+                              }
+                            >
+                              {deliveryLabel(latest)}
+                            </small>
+                          )}
+                          {!latest && ticket.deliverySkipped && (
+                            <small>
+                              Без отправки ·{' '}
+                              {deliveryNotes[ticket.deliverySkipped]}
+                            </small>
                           )}
                           {answers.length > 1 && (
                             <details>
@@ -601,164 +781,220 @@ export default function QualityPage() {
                               type="button"
                               className="btn-secondary"
                               disabled={busy}
+                              title="Скопировать ссылку на оценку"
                               aria-label={`Скопировать ссылку на оценку заявки №${ticket._id}`}
                               onClick={() => void copyLink(ticket._id, false)}
                             >
-                              Скопировать ссылку
+                              <Link2 size={16} />
                             </button>
                           )}
                           <button
                             type="button"
-                            popoverTarget={`quality-actions-${ticket._id}`}
+                            aria-haspopup="dialog"
+                            onClick={() => {
+                              setNotice('');
+                              setError('');
+                              setLink('');
+                              (
+                                document.getElementById(
+                                  'quality-actions-' + ticket._id,
+                                ) as HTMLDialogElement
+                              )?.showModal();
+                            }}
                             aria-label={`Действия по заявке №${ticket._id}`}
                           >
                             Действия
                           </button>
-                          <div
-                            className="quality-actions-popover"
-                            popover="auto"
+                          <dialog
+                            className="review-dialog"
                             id={`quality-actions-${ticket._id}`}
+                            aria-labelledby={'review-title-' + ticket._id}
                           >
                             <header>
-                              <strong>Заявка №{ticket._id}</strong>
+                              <div>
+                                <h2 id={'review-title-' + ticket._id}>
+                                  Заявка №
+                                  {ticket._id.replace(/^(pass|service):/, '')}
+                                </h2>
+                                <p>{ticket.title}</p>
+                              </div>
                               <button
                                 type="button"
-                                popoverTarget={`quality-actions-${ticket._id}`}
-                                popoverTargetAction="hide"
                                 aria-label="Закрыть действия"
+                                onClick={(e) =>
+                                  e.currentTarget.closest('dialog')?.close()
+                                }
                               >
                                 ×
                               </button>
                             </header>
-                            {ticket.ratingAvailable && data.emailAvailable && (
-                              <QualityEmailForm
-                                id={ticket._id}
-                                busy={busy}
-                                crmAvailable={Boolean(ticket.crmUrl)}
-                                ratingLinkAvailable={!latest?.answer}
-                                onLinkCreated={() =>
-                                  void load().catch(() => undefined)
-                                }
-                              />
-                            )}
-                            {ticket.ratingAvailable && data.smsAvailable && (
-                              <details className="quality-row-settings">
-                                <summary>Отправить СМС</summary>
-                                <form
-                                  className="quality-office-editor"
-                                  onSubmit={(event) => {
-                                    event.preventDefault();
-                                    const form = event.currentTarget;
-                                    const fields = new FormData(form);
-                                    void change(async () => {
-                                      await request(
-                                        '/admin/quality/' + ticket._id + '/sms',
-                                        {
-                                          method: 'POST',
-                                          body: JSON.stringify({
-                                            phone: fields.get('phone'),
-                                            text: fields.get('text'),
-                                          }),
-                                        },
-                                      );
-                                      form.reset();
-                                      setNotice('СМС принято оператором.');
-                                    });
-                                  }}
-                                >
-                                  <label>
-                                    Телефон
-                                    <input
-                                      type="tel"
-                                      name="phone"
-                                      placeholder="+7"
-                                      maxLength={30}
-                                      required
-                                      disabled={busy}
-                                    />
-                                  </label>
-                                  <label>
-                                    Сообщение
-                                    <textarea
-                                      name="text"
-                                      maxLength={160}
-                                      rows={3}
-                                      required
-                                      disabled={busy}
-                                    />
-                                  </label>
-                                  <button type="submit" disabled={busy}>
-                                    Отправить СМС
-                                  </button>
-                                </form>
-                              </details>
-                            )}
-                            <label className="block">
-                              <input
-                                type="checkbox"
-                                checked={!!ticket.important}
-                                disabled={busy}
-                                onChange={(event) =>
-                                  void patch(ticket._id, {
-                                    important: event.target.checked,
-                                  })
-                                }
-                              />{' '}
-                              Важная
-                            </label>
-                            <label className="block">
-                              <input
-                                type="checkbox"
-                                checked={!!ticket.excluded}
-                                disabled={busy}
-                                onChange={(event) =>
-                                  void patch(ticket._id, {
-                                    excluded: event.target.checked,
-                                  })
-                                }
-                              />{' '}
-                              Исключить из отчёта
-                            </label>
-                            {ticket.ratingAvailable && (
-                              <>
-                                {latest && (
-                                  <button
-                                    className="btn-secondary mt-2"
+                            <div className="review-content">
+                              <p className="review-context">
+                                {[
+                                  ticket.stageName || ticket.stageId,
+                                  ticket.officeId && 'Офис ' + ticket.officeId,
+                                  ticket.creatorName,
+                                  ticket.tenantName &&
+                                    'PASS · ' + ticket.tenantName,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </p>
+                              <div className="review-flags">
+                                <label className="block">
+                                  <input
+                                    type="checkbox"
+                                    checked={!!ticket.important}
                                     disabled={busy}
-                                    onClick={() =>
-                                      void copyLink(ticket._id, true)
+                                    onChange={(event) =>
+                                      void patch(ticket._id, {
+                                        important: event.target.checked,
+                                      })
                                     }
-                                  >
-                                    Запросить повторную оценку
-                                  </button>
+                                  />{' '}
+                                  Важная
+                                </label>
+                                <label className="block">
+                                  <input
+                                    type="checkbox"
+                                    checked={!!ticket.excluded}
+                                    disabled={busy}
+                                    onChange={(event) =>
+                                      void patch(ticket._id, {
+                                        excluded: event.target.checked,
+                                      })
+                                    }
+                                  />{' '}
+                                  Исключить из отчёта
+                                </label>
+                              </div>
+                              {ticket.ratingAvailable &&
+                                data.emailAvailable && (
+                                  <QualityEmailForm
+                                    id={ticket._id}
+                                    busy={busy}
+                                    crmAvailable={Boolean(ticket.crmUrl)}
+                                    ratingLinkAvailable={!latest?.answer}
+                                    onLinkCreated={() =>
+                                      void load().catch(() => undefined)
+                                    }
+                                  />
                                 )}
-                                {ticket.chatAvailable && (
-                                  <>
-                                    <button
-                                      className="btn-secondary mt-2"
-                                      disabled={busy}
-                                      onClick={() =>
-                                        void copyLink(ticket._id, false, true)
-                                      }
-                                    >
-                                      Запросить оценку в чате
+                              {ticket.ratingAvailable && data.smsAvailable && (
+                                <details className="quality-row-settings">
+                                  <summary>Отправить СМС</summary>
+                                  <form
+                                    className="quality-office-editor"
+                                    onSubmit={(event) => {
+                                      event.preventDefault();
+                                      const form = event.currentTarget;
+                                      const fields = new FormData(form);
+                                      void change(async () => {
+                                        await request(
+                                          '/admin/quality/' +
+                                            ticket._id +
+                                            '/sms',
+                                          {
+                                            method: 'POST',
+                                            body: JSON.stringify({
+                                              phone: fields.get('phone'),
+                                              text: fields.get('text'),
+                                            }),
+                                          },
+                                        );
+                                        form.reset();
+                                        setNotice('СМС принято оператором.');
+                                      });
+                                    }}
+                                  >
+                                    <label>
+                                      Телефон
+                                      <input
+                                        type="tel"
+                                        name="phone"
+                                        placeholder="+7"
+                                        maxLength={30}
+                                        required
+                                        disabled={busy}
+                                      />
+                                    </label>
+                                    <label>
+                                      Сообщение
+                                      <textarea
+                                        name="text"
+                                        maxLength={160}
+                                        rows={3}
+                                        required
+                                        disabled={busy}
+                                      />
+                                    </label>
+                                    <button type="submit" disabled={busy}>
+                                      Отправить СМС
                                     </button>
+                                  </form>
+                                </details>
+                              )}
+                              <div className="review-requests">
+                                {ticket.ratingAvailable && (
+                                  <>
                                     {latest && (
                                       <button
                                         className="btn-secondary mt-2"
                                         disabled={busy}
                                         onClick={() =>
-                                          void copyLink(ticket._id, true, true)
+                                          void copyLink(ticket._id, true)
                                         }
                                       >
-                                        Запросить повторную оценку в чате
+                                        Запросить повторную оценку
                                       </button>
+                                    )}
+                                    {ticket.chatAvailable && (
+                                      <>
+                                        <button
+                                          className="btn-secondary mt-2"
+                                          disabled={busy}
+                                          onClick={() =>
+                                            void copyLink(
+                                              ticket._id,
+                                              false,
+                                              true,
+                                            )
+                                          }
+                                        >
+                                          Запросить оценку в чате
+                                        </button>
+                                        {latest && (
+                                          <button
+                                            className="btn-secondary mt-2"
+                                            disabled={busy}
+                                            onClick={() =>
+                                              void copyLink(
+                                                ticket._id,
+                                                true,
+                                                true,
+                                              )
+                                            }
+                                          >
+                                            Запросить повторную оценку в чате
+                                          </button>
+                                        )}
+                                      </>
                                     )}
                                   </>
                                 )}
-                              </>
-                            )}
-                          </div>
+                              </div>
+                              {notice && <p role="status">{notice}</p>}
+                              {error && <p role="alert">{error}</p>}
+                              {link && (
+                                <input
+                                  readOnly
+                                  aria-label="Ссылка на оценку"
+                                  value={link}
+                                  onFocus={(e) => e.currentTarget.select()}
+                                />
+                              )}
+                            </div>
+                          </dialog>
                         </td>
                       </tr>
                     );
@@ -804,6 +1040,13 @@ export default function QualityPage() {
               </div>
             </nav>
           </div>
+        )}
+        {data && (
+          <p className="quality-sync" role="status">
+            {data.lastSyncedAt
+              ? `Последний успешный импорт: ${formatter.format(new Date(data.lastSyncedAt))}`
+              : 'Данные из Битрикс24 ещё не загружены. Оценки из приложения учитываются независимо от импорта.'}
+          </p>
         )}
       </div>
     </AdminLayout>

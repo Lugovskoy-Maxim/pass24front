@@ -176,7 +176,7 @@ export function PassListCard({
                 {pass.companyName}
               </span>
             )}
-            {pass.businessCenterName && (
+            {!prominent && pass.businessCenterName && (
               <span className="pass-card__chip" title={pass.businessCenterName}>
                 <MapPin className="w-3 h-3 shrink-0" />
                 {pass.businessCenterName}

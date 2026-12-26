@@ -23,7 +23,6 @@ import {
   Link2,
   Search,
   Building2,
-  Filter,
   Users,
   Trash2,
   LayoutGrid,
@@ -103,6 +102,7 @@ export default function AdminOfficesPage() {
   const [editingBcId, setEditingBcId] = useState<string | null>(null);
   const [deletingBcId, setDeletingBcId] = useState<string | null>(null);
   const [deletingOfficeId, setDeletingOfficeId] = useState<string | null>(null);
+  const [bcPane, setBcPane] = useState('main');
   const [showBcForm, setShowBcForm] = useState(false);
   const [bcName, setBcName] = useState('');
   const [bcAddress, setBcAddress] = useState('');
@@ -167,14 +167,14 @@ export default function AdminOfficesPage() {
         setOffices(o);
         setTenants(t);
         setBusinessCenters(bc);
-        if (!propertyId && bc[0]) setPropertyId(bc[0].id);
+        if (bc[0]) setPropertyId((prev) => prev || bc[0].id);
       })
       .catch((err) => {
         setLoadErrorCause(err);
         setLoadError(getErrorMessage(err, 'Ошибка загрузки'));
       })
       .finally(() => setLoading(false));
-  }, [propertyId]);
+  }, []);
 
   useEffect(() => {
     load();
@@ -224,6 +224,7 @@ export default function AdminOfficesPage() {
   };
 
   const startBcEdit = (bc: BusinessCenter) => {
+    setBcPane('main');
     setEditingBcId(bc.id);
     setBcName(bc.name);
     setBcAddress(bc.address || '');
@@ -551,16 +552,17 @@ export default function AdminOfficesPage() {
       return haystack.includes(q);
     });
   }, [offices, activeOfficeFilters]);
-
-  const officeStats = useMemo(
-    () => ({
-      total: offices.length,
-      active: offices.filter((o) => o.isActive).length,
-      assigned: offices.filter((o) => officeTenantIds(o).length).length,
-      shown: filteredOffices.length,
-    }),
-    [offices, filteredOffices],
+  const inCenter = offices.filter(
+    (o) =>
+      !activeOfficeFilters.propertyId ||
+      activeOfficeFilters.propertyId === o.propertyId,
   );
+  const officeStats = {
+    total: inCenter.length,
+    active: inCenter.filter((o) => o.isActive).length,
+    assigned: inCenter.filter((o) => officeTenantIds(o).length > 0).length,
+    shown: filteredOffices.length,
+  };
 
   const floors = useMemo(
     () =>
@@ -614,8 +616,14 @@ export default function AdminOfficesPage() {
     activeOfficeFilters.search.trim()
   );
 
-  const applyOfficeFilters = () =>
-    setAppliedOfficeFilters({ ...officeFilters });
+  function filterOffices(next: OfficeFilters) {
+    setOfficeFilters(next);
+    setAppliedOfficeFilters(next);
+  }
+  function chooseCenter(id: string) {
+    filterOffices({ ...EMPTY_OFFICE_FILTERS, propertyId: id });
+    setBindingOfficeId(null);
+  }
 
   const handleExportOffices = async () => {
     setExporting(true);
@@ -676,11 +684,7 @@ export default function AdminOfficesPage() {
   return (
     <AdminLayout
       title={officeFormOpen ? officeFormTitle : 'Здание и помещения'}
-      description={
-        officeFormOpen
-          ? 'Параметры помещения, назначения арендаторов и обслуживание'
-          : 'Бизнес-центры, офисы и правила выдачи пропусков. Привязать арендатора к офису может только администратор.'
-      }
+      compactHeader
       actions={
         officeFormOpen ? (
           <>
@@ -714,9 +718,25 @@ export default function AdminOfficesPage() {
           />
         )}
 
-        <div className="card p-5 mb-6">
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <h2 className="font-semibold">Бизнес-центры</h2>
+        <div className="building-list mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h2 className="font-semibold">
+              {editingBcId
+                ? 'Настройки БЦ'
+                : showBcForm
+                  ? 'Добавление БЦ'
+                  : 'Бизнес-центры'}
+            </h2>
+            {!editingBcId && !showBcForm && (
+              <button
+                className="btn btn-secondary btn-sm mr-auto"
+                type="button"
+                aria-pressed={!officeFilters.propertyId}
+                onClick={() => chooseCenter('')}
+              >
+                Все БЦ · {businessCenters.length}
+              </button>
+            )}
             {!showBcForm && !editingBcId && (
               <button
                 type="button"
@@ -793,314 +813,330 @@ export default function AdminOfficesPage() {
             </form>
           )}
 
-          {businessCenters.length > 0 && (
-            <div className="space-y-3">
-              {businessCenters.map((bc) => (
-                <div
-                  key={bc.id}
-                  className="border border-[var(--border)] rounded-lg p-4"
-                >
-                  {editingBcId === bc.id ? (
-                    <div className="space-y-4">
-                      <div>
-                        <label className="label">Название БЦ *</label>
-                        <input
-                          className="input"
-                          value={bcName}
-                          onChange={(e) => setBcName(e.target.value)}
-                          required
-                        />
-                      </div>
-                      <div>
-                        <label className="label">Адрес</label>
-                        <input
-                          className="input"
-                          value={bcAddress}
-                          onChange={(e) => setBcAddress(e.target.value)}
-                        />
-                        <p className="text-xs text-[var(--muted)] mt-1">
-                          Показывается на странице пропуска и используется для
-                          кнопки «Построить маршрут»
-                        </p>
-                      </div>
-                      <div>
-                        <label className="label">Код сайта</label>
-                        <input
-                          className="input"
-                          value={bcCode}
-                          onChange={(e) => setBcCode(e.target.value)}
-                          placeholder="tf-business-center:12"
-                        />
-                        <p className="text-xs text-[var(--muted)] mt-1">
-                          Тот же ключ, что у таксономии БЦ на сайте. Пусто —
-                          снять привязку.
-                        </p>
-                      </div>
+          {businessCenters.length > 0 && !showBcForm && (
+            <div className={editingBcId ? '' : 'building-grid'}>
+              {businessCenters
+                .filter((bc) => !editingBcId || bc.id === editingBcId)
+                .map((bc) => (
+                  <div
+                    key={bc.id}
+                    className="card building-card"
+                    data-selected={officeFilters.propertyId === bc.id}
+                  >
+                    {editingBcId === bc.id ? (
+                      <div className="space-y-4 p-4">
+                        <div className="font-semibold">{bc.name}</div>
+                        <div
+                          className="workspace-switch"
+                          role="group"
+                          aria-label="Настройки бизнес-центра"
+                        >
+                          {[
+                            ['main', 'Общие данные'],
+                            ['rules', 'Пропуска'],
+                            ['hours', 'Расписание'],
+                            ['contacts', 'Контакты'],
+                          ].map(([value, label]) => (
+                            <button
+                              type="button"
+                              key={value}
+                              aria-pressed={bcPane === value}
+                              onClick={() => setBcPane(value)}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="bc-pane" hidden={bcPane !== 'main'}>
+                          <div>
+                            <label className="label">Название БЦ *</label>
+                            <input
+                              className="input"
+                              value={bcName}
+                              onChange={(e) => setBcName(e.target.value)}
+                              required
+                            />
+                          </div>
+                          <div>
+                            <label className="label">Адрес</label>
+                            <input
+                              className="input"
+                              value={bcAddress}
+                              onChange={(e) => setBcAddress(e.target.value)}
+                            />
+                            <p className="text-xs text-[var(--muted)] mt-1">
+                              Показывается на странице пропуска и используется
+                              для кнопки «Построить маршрут»
+                            </p>
+                          </div>
+                          <div>
+                            <label className="label">Код сайта</label>
+                            <input
+                              className="input"
+                              value={bcCode}
+                              onChange={(e) => setBcCode(e.target.value)}
+                              placeholder="tf-business-center:12"
+                            />
+                            <p className="text-xs text-[var(--muted)] mt-1">
+                              Тот же ключ, что у таксономии БЦ на сайте. Пусто —
+                              снять привязку.
+                            </p>
+                          </div>
+                        </div>
+                        <div className="bc-pane" hidden={bcPane !== 'rules'}>
+                          <div>
+                            <label className="label">Карты для маршрута</label>
+                            <select
+                              className="input"
+                              value={
+                                bcPassSettings.route_maps_provider || 'yandex'
+                              }
+                              onChange={(e) =>
+                                setBcPassSettings({
+                                  ...bcPassSettings,
+                                  route_maps_provider: e.target.value,
+                                })
+                              }
+                            >
+                              <option value="yandex">Яндекс.Карты</option>
+                              <option value="google">Google Maps</option>
+                            </select>
+                            <p className="text-xs text-[var(--muted)] mt-1">
+                              Адрес для маршрута берётся из поля «Адрес»
+                              карточки БЦ
+                            </p>
+                          </div>
+                          <div>
+                            <label className="label">Этаж ресепшн</label>
+                            <input
+                              className="input"
+                              value={bcPassSettings.reception_floor}
+                              onChange={(e) =>
+                                setBcPassSettings({
+                                  ...bcPassSettings,
+                                  reception_floor: e.target.value,
+                                })
+                              }
+                              placeholder="1"
+                            />
+                          </div>
+                          <label className="flex items-center gap-2 text-sm">
+                            <input
+                              type="checkbox"
+                              checked={
+                                bcPassSettings.require_checkout === 'true'
+                              }
+                              onChange={(e) =>
+                                setBcPassSettings({
+                                  ...bcPassSettings,
+                                  require_checkout: e.target.checked
+                                    ? 'true'
+                                    : 'false',
+                                })
+                              }
+                            />
+                            Требовать подтверждение выхода гостя
+                          </label>
+                          <p className="text-xs text-[var(--muted)] -mt-1">
+                            Если выключено — ресепшн только фиксирует приход по
+                            пропуску, без этапа «выход»
+                          </p>
+                          <label className="flex items-center gap-2 text-sm">
+                            <input
+                              type="checkbox"
+                              checked={
+                                bcPassSettings.auto_approve_delivery === 'true'
+                              }
+                              onChange={(e) =>
+                                setBcPassSettings({
+                                  ...bcPassSettings,
+                                  auto_approve_delivery: e.target.checked
+                                    ? 'true'
+                                    : 'false',
+                                })
+                              }
+                            />
+                            Автоодобрение пропусков на доставку
+                          </label>
+                        </div>
+                        <div className="bc-pane" hidden={bcPane !== 'hours'}>
+                          <div>
+                            <label className="label">Выходные дни</label>
+                            <p className="text-xs text-[var(--muted)] mb-2">
+                              Не учитываются при выборе даты заказа пропуска. По
+                              умолчанию выходных нет.
+                            </p>
+                            <div className="flex flex-wrap gap-2">
+                              {WEEKDAY_OPTIONS.map((day) => {
+                                const active = parseClosedWeekdays(
+                                  bcPassSettings.closed_weekdays,
+                                ).includes(day.value);
+                                return (
+                                  <button
+                                    key={day.value}
+                                    type="button"
+                                    className={`px-3 py-1.5 text-sm rounded-lg border transition-colors ${
+                                      active
+                                        ? 'border-[var(--status-rejected-border)] bg-[var(--status-rejected-soft)] text-[var(--status-rejected)]'
+                                        : 'border-[var(--border)] hover:bg-[var(--surface-muted)]'
+                                    }`}
+                                    onClick={() =>
+                                      toggleBcClosedWeekday(day.value)
+                                    }
+                                  >
+                                    {day.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                          <div className="grid sm:grid-cols-2 gap-3">
+                            <div>
+                              <label className="label">Рабочие часы с</label>
+                              <input
+                                className="input"
+                                type="time"
+                                value={bcPassSettings.working_hours_from}
+                                onChange={(e) =>
+                                  setBcPassSettings({
+                                    ...bcPassSettings,
+                                    working_hours_from: e.target.value,
+                                  })
+                                }
+                              />
+                            </div>
+                            <div>
+                              <label className="label">Рабочие часы до</label>
+                              <input
+                                className="input"
+                                type="time"
+                                value={bcPassSettings.working_hours_to}
+                                onChange={(e) =>
+                                  setBcPassSettings({
+                                    ...bcPassSettings,
+                                    working_hours_to: e.target.value,
+                                  })
+                                }
+                              />
+                            </div>
+                          </div>
+                        </div>
+                        <div hidden={bcPane !== 'contacts'}>
+                          <div className="grid sm:grid-cols-2 gap-3">
+                            <div>
+                              <label className="label">Телефон ресепшн</label>
+                              <input
+                                className="input"
+                                value={bcPassSettings.contact_phone}
+                                onChange={(e) =>
+                                  setBcPassSettings({
+                                    ...bcPassSettings,
+                                    contact_phone: e.target.value,
+                                  })
+                                }
+                              />
+                            </div>
+                            <div>
+                              <label className="label">
+                                Email управляющей компании
+                              </label>
+                              <input
+                                className="input"
+                                type="email"
+                                value={bcPassSettings.contact_email}
+                                onChange={(e) =>
+                                  setBcPassSettings({
+                                    ...bcPassSettings,
+                                    contact_email: e.target.value,
+                                  })
+                                }
+                              />
+                            </div>
+                          </div>
+                        </div>
 
-                      <div className="border-t border-[var(--border)] pt-4 space-y-3">
-                        <h4 className="text-sm font-medium">
-                          Параметры пропускного режима
-                        </h4>
-                        <div>
-                          <label className="label">Карты для маршрута</label>
-                          <select
-                            className="input"
-                            value={
-                              bcPassSettings.route_maps_provider || 'yandex'
-                            }
-                            onChange={(e) =>
-                              setBcPassSettings({
-                                ...bcPassSettings,
-                                route_maps_provider: e.target.value,
-                              })
-                            }
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            className="btn btn-primary text-sm"
+                            disabled={saving}
+                            onClick={saveBcEdit}
                           >
-                            <option value="yandex">Яндекс.Карты</option>
-                            <option value="google">Google Maps</option>
-                          </select>
-                          <p className="text-xs text-[var(--muted)] mt-1">
-                            Адрес для маршрута берётся из поля «Адрес» карточки
-                            БЦ
-                          </p>
-                        </div>
-                        <div>
-                          <label className="label">Этаж ресепшн</label>
-                          <input
-                            className="input"
-                            value={bcPassSettings.reception_floor}
-                            onChange={(e) =>
-                              setBcPassSettings({
-                                ...bcPassSettings,
-                                reception_floor: e.target.value,
-                              })
-                            }
-                            placeholder="1"
-                          />
-                        </div>
-                        <label className="flex items-center gap-2 text-sm">
-                          <input
-                            type="checkbox"
-                            checked={bcPassSettings.require_checkout === 'true'}
-                            onChange={(e) =>
-                              setBcPassSettings({
-                                ...bcPassSettings,
-                                require_checkout: e.target.checked
-                                  ? 'true'
-                                  : 'false',
-                              })
-                            }
-                          />
-                          Требовать подтверждение выхода гостя
-                        </label>
-                        <p className="text-xs text-[var(--muted)] -mt-1">
-                          Если выключено — ресепшн только фиксирует приход по
-                          пропуску, без этапа «выход»
-                        </p>
-                        <label className="flex items-center gap-2 text-sm">
-                          <input
-                            type="checkbox"
-                            checked={
-                              bcPassSettings.auto_approve_delivery === 'true'
-                            }
-                            onChange={(e) =>
-                              setBcPassSettings({
-                                ...bcPassSettings,
-                                auto_approve_delivery: e.target.checked
-                                  ? 'true'
-                                  : 'false',
-                              })
-                            }
-                          />
-                          Автоодобрение пропусков на доставку
-                        </label>
-                        <div>
-                          <label className="label">Выходные дни</label>
-                          <p className="text-xs text-[var(--muted)] mb-2">
-                            Не учитываются при выборе даты заказа пропуска. По
-                            умолчанию выходных нет.
-                          </p>
-                          <div className="flex flex-wrap gap-2">
-                            {WEEKDAY_OPTIONS.map((day) => {
-                              const active = parseClosedWeekdays(
-                                bcPassSettings.closed_weekdays,
-                              ).includes(day.value);
-                              return (
-                                <button
-                                  key={day.value}
-                                  type="button"
-                                  className={`px-3 py-1.5 text-sm rounded-lg border transition-colors ${
-                                    active
-                                      ? 'border-[var(--status-rejected-border)] bg-[var(--status-rejected-soft)] text-[var(--status-rejected)]'
-                                      : 'border-[var(--border)] hover:bg-[var(--surface-muted)]'
-                                  }`}
-                                  onClick={() =>
-                                    toggleBcClosedWeekday(day.value)
-                                  }
-                                >
-                                  {day.label}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                        <div className="grid sm:grid-cols-2 gap-3">
-                          <div>
-                            <label className="label">Рабочие часы с</label>
-                            <input
-                              className="input"
-                              type="time"
-                              value={bcPassSettings.working_hours_from}
-                              onChange={(e) =>
-                                setBcPassSettings({
-                                  ...bcPassSettings,
-                                  working_hours_from: e.target.value,
-                                })
-                              }
-                            />
-                          </div>
-                          <div>
-                            <label className="label">Рабочие часы до</label>
-                            <input
-                              className="input"
-                              type="time"
-                              value={bcPassSettings.working_hours_to}
-                              onChange={(e) =>
-                                setBcPassSettings({
-                                  ...bcPassSettings,
-                                  working_hours_to: e.target.value,
-                                })
-                              }
-                            />
-                          </div>
-                        </div>
-                        <div className="grid sm:grid-cols-2 gap-3">
-                          <div>
-                            <label className="label">Телефон ресепшн</label>
-                            <input
-                              className="input"
-                              value={bcPassSettings.contact_phone}
-                              onChange={(e) =>
-                                setBcPassSettings({
-                                  ...bcPassSettings,
-                                  contact_phone: e.target.value,
-                                })
-                              }
-                            />
-                          </div>
-                          <div>
-                            <label className="label">
-                              Email управляющей компании
-                            </label>
-                            <input
-                              className="input"
-                              type="email"
-                              value={bcPassSettings.contact_email}
-                              onChange={(e) =>
-                                setBcPassSettings({
-                                  ...bcPassSettings,
-                                  contact_email: e.target.value,
-                                })
-                              }
-                            />
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          className="btn btn-primary text-sm"
-                          disabled={saving}
-                          onClick={saveBcEdit}
-                        >
-                          {saving ? 'Сохранение...' : 'Сохранить'}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-secondary text-sm"
-                          onClick={resetBcForm}
-                        >
-                          Отмена
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="min-w-0 break-words">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <div className="font-medium">{bc.name}</div>
-                          {bc.code && (
-                            <span className="text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800">
-                              связан
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-sm text-[var(--muted)]">
-                          {bc.address}
-                        </div>
-                        {bc.code && (
-                          <div className="text-xs font-mono text-[var(--muted)] mt-0.5">
-                            {bc.code}
-                          </div>
-                        )}
-                        <div className="text-xs text-[var(--muted)] mt-1">
-                          {bc.officesCount} офисов
-                          {bc.passSettings && (
-                            <>
-                              {' '}
-                              · ресепшн {bc.passSettings.reception_floor} эт. ·{' '}
-                              {bc.passSettings.working_hours_from}–
-                              {bc.passSettings.working_hours_to}
-                            </>
+                            {saving ? 'Сохранение...' : 'Сохранить'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary text-sm"
+                            onClick={resetBcForm}
+                          >
+                            Отмена
+                          </button>
+                          {bc.officesCount === 0 && (
+                            <button
+                              type="button"
+                              className="btn btn-danger text-sm ml-auto"
+                              disabled={saving || deletingBcId === bc.id}
+                              onClick={() => void handleDeleteBc(bc)}
+                            >
+                              <Trash2 size={16} />
+                              Удалить БЦ
+                            </button>
                           )}
                         </div>
                       </div>
-                      <div className="flex flex-wrap items-center gap-2">
+                    ) : (
+                      <div className="building-choice">
+                        <button
+                          className="building-select"
+                          type="button"
+                          aria-pressed={officeFilters.propertyId === bc.id}
+                          onClick={() =>
+                            chooseCenter(
+                              officeFilters.propertyId === bc.id ? '' : bc.id,
+                            )
+                          }
+                        >
+                          <strong>
+                            <Building2 size={16} />
+                            {bc.name}
+                          </strong>
+                          <span>{bc.address}</span>
+                          <span>
+                            Офисов · {bc.officesCount}{' '}
+                            {bc.passSettings && (
+                              <>
+                                {' '}
+                                · {bc.passSettings.working_hours_from}–
+                                {bc.passSettings.working_hours_to}
+                              </>
+                            )}
+                          </span>
+                        </button>
                         <button
                           type="button"
-                          className="btn btn-secondary text-sm"
+                          className="building-edit"
+                          aria-label={'Изменить БЦ · ' + bc.name}
+                          title="Настройки БЦ"
                           onClick={() => startBcEdit(bc)}
                         >
-                          <Pencil className="w-4 h-4" />
-                          Изменить
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-danger text-sm"
-                          disabled={
-                            deletingBcId === bc.id || bc.officesCount > 0
-                          }
-                          title={
-                            bc.officesCount > 0
-                              ? `Сначала удалите ${bc.officesCount} офис(ов)`
-                              : 'Удалить БЦ'
-                          }
-                          onClick={() => handleDeleteBc(bc)}
-                        >
-                          <Trash2 className="w-4 h-4" />
-                          {deletingBcId === bc.id ? '...' : 'Удалить'}
+                          <Pencil size={16} />
                         </button>
                       </div>
-                    </div>
-                  )}
-                </div>
-              ))}
+                    )}
+                  </div>
+                ))}
             </div>
           )}
         </div>
 
-        <div className="card p-5 mb-6 space-y-4">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div>
-              <h2 className="font-semibold flex items-center gap-2">
-                <Building2 className="w-4 h-4 text-[var(--primary)]" />
-                Здание и помещения
-              </h2>
-              <p className="text-sm text-[var(--muted)] mt-1">
-                {officeStats.shown} из {officeStats.total} · активных{' '}
-                {officeStats.active} · с арендатором {officeStats.assigned}
-              </p>
-            </div>
+        <div
+          className="card office-controls p-3 mb-4 space-y-3"
+          hidden={!!editingBcId || showBcForm}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-semibold">
+              Офисы · {officeStats.shown} из {officeStats.total}
+            </h2>
             <div className="flex flex-wrap items-center gap-2">
               <div className="inline-flex rounded-lg border border-[var(--border)] p-0.5 bg-[var(--surface-muted)]">
                 <button
@@ -1110,6 +1146,7 @@ export default function AdminOfficesPage() {
                       ? 'bg-[var(--surface)] shadow-sm font-medium'
                       : 'text-[var(--muted)] hover:text-[var(--text)]'
                   }`}
+                  aria-pressed={officeView === 'table'}
                   onClick={() => setOfficeViewMode('table')}
                   title="Таблица"
                 >
@@ -1123,6 +1160,7 @@ export default function AdminOfficesPage() {
                       ? 'bg-[var(--surface)] shadow-sm font-medium'
                       : 'text-[var(--muted)] hover:text-[var(--text)]'
                   }`}
+                  aria-pressed={officeView === 'cards'}
                   onClick={() => setOfficeViewMode('cards')}
                   title="Карточки"
                 >
@@ -1160,6 +1198,8 @@ export default function AdminOfficesPage() {
                   className="btn btn-primary text-sm"
                   onClick={() => {
                     resetForm();
+                    if (officeFilters.propertyId)
+                      setPropertyId(officeFilters.propertyId);
                     setShowForm(true);
                   }}
                 >
@@ -1203,33 +1243,20 @@ export default function AdminOfficesPage() {
             </div>
           )}
 
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="card px-3 py-2">
-              <div className="text-xs text-[var(--muted)]">Всего</div>
-              <div className="text-lg font-semibold">{officeStats.total}</div>
-            </div>
-            <div className="card px-3 py-2 office-stat--active">
-              <div className="text-xs text-[var(--muted)]">Активные</div>
-              <div className="text-lg font-semibold office-stat__value">
-                {officeStats.active}
-              </div>
-            </div>
-            <div className="card px-3 py-2 office-stat--assigned">
-              <div className="text-xs text-[var(--muted)]">С арендатором</div>
-              <div className="text-lg font-semibold office-stat__value">
-                {officeStats.assigned}
-              </div>
-            </div>
-            <div className="card px-3 py-2 office-stat--free">
-              <div className="text-xs text-[var(--muted)]">Свободные</div>
-              <div className="text-lg font-semibold office-stat__value">
-                {officeStats.total - officeStats.assigned}
-              </div>
-            </div>
+          <div className="office-totals">
+            <span>
+              Активных <strong>{officeStats.active}</strong>
+            </span>
+            <span>
+              С арендатором <strong>{officeStats.assigned}</strong>
+            </span>
+            <span>
+              Без арендатора{' '}
+              <strong>{officeStats.total - officeStats.assigned}</strong>
+            </span>
           </div>
-
-          <div className="admin-form-controls grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(12rem,1fr)_repeat(4,minmax(0,auto))]">
-            <div className="relative min-w-0 sm:col-span-2 xl:col-span-1">
+          <div className="office-filters">
+            <div className="relative min-w-0">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--muted)]" />
               <input
                 className="input input--icon-left"
@@ -1252,9 +1279,10 @@ export default function AdminOfficesPage() {
                 aria-label="Бизнес-центр"
                 value={officeFilters.propertyId}
                 onChange={(e) =>
-                  setOfficeFilters({
+                  filterOffices({
                     ...officeFilters,
                     propertyId: e.target.value,
+                    floor: '',
                   })
                 }
               >
@@ -1272,7 +1300,7 @@ export default function AdminOfficesPage() {
                 aria-label="Этаж"
                 value={officeFilters.floor}
                 onChange={(e) =>
-                  setOfficeFilters({ ...officeFilters, floor: e.target.value })
+                  filterOffices({ ...officeFilters, floor: e.target.value })
                 }
               >
                 <option value="">Все этажи</option>
@@ -1289,7 +1317,7 @@ export default function AdminOfficesPage() {
                 aria-label="Привязка арендатора"
                 value={officeFilters.binding}
                 onChange={(e) =>
-                  setOfficeFilters({
+                  filterOffices({
                     ...officeFilters,
                     binding: e.target.value as OfficeFilters['binding'],
                   })
@@ -1306,7 +1334,7 @@ export default function AdminOfficesPage() {
                 aria-label="Статус офиса"
                 value={officeFilters.status}
                 onChange={(e) =>
-                  setOfficeFilters({
+                  filterOffices({
                     ...officeFilters,
                     status: e.target.value as OfficeFilters['status'],
                   })
@@ -1317,17 +1345,7 @@ export default function AdminOfficesPage() {
                 <option value="inactive">Неактивные</option>
               </select>
             </div>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              className="btn btn-primary text-sm"
-              onClick={applyOfficeFilters}
-            >
-              <Filter className="w-4 h-4" />
-              Применить
-            </button>
             {hasOfficeFilters && (
               <button
                 type="button"
@@ -1457,6 +1475,7 @@ export default function AdminOfficesPage() {
 
       {officeFormOpen && (
         <OfficeEditor
+          key={editingId || 'new'}
           values={{
             propertyId,
             number,
@@ -1508,7 +1527,11 @@ export default function AdminOfficesPage() {
         </OfficeEditor>
       )}
 
-      <div className={officeFormOpen ? 'hidden' : undefined}>
+      <div
+        className={
+          officeFormOpen || showBcForm || editingBcId ? 'hidden' : undefined
+        }
+      >
         {!!filteredOffices.length && (
           <details className="card p-4 mb-4">
             <summary className="cursor-pointer font-semibold">
@@ -1573,7 +1596,7 @@ export default function AdminOfficesPage() {
           </div>
         ) : officeView === 'table' ? (
           <div className="card overflow-x-auto">
-            <table className="office-register w-full text-sm xl:min-w-[920px]">
+            <table className="office-register w-full text-sm">
               <thead className="surface-muted text-[var(--muted)]">
                 <tr>
                   {showBcColumn && (
@@ -1613,9 +1636,13 @@ export default function AdminOfficesPage() {
                       </td>
                     )}
                     <td data-label="Офис" className="p-3">
-                      <div className="font-semibold">
+                      <button
+                        type="button"
+                        className="font-semibold hover:underline text-left"
+                        onClick={() => startEdit(office)}
+                      >
                         {officeDisplayName(office)}
-                      </div>
+                      </button>
                       {office.title && office.title !== office.number && (
                         <div className="font-mono text-xs text-[var(--muted)]">
                           {office.number}

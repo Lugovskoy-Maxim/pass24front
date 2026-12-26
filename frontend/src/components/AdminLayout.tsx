@@ -4,7 +4,7 @@
  * Shell админки: боковое меню фильтруется по permissions.
  * Бейдж на «Пользователи» — число заявок на регистрацию.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -181,6 +181,36 @@ export function AdminLayout({
   const [registrationPending, setRegistrationPending] = useState(0);
   const [compactNav, setCompactNav] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const menu = useRef<HTMLElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [collapsed, setCollapsed] = useState<string[]>(() =>
+    NAV.some(
+      (item) =>
+        item.section === 'Система' &&
+        (pathname.startsWith(item.href) ||
+          item.also?.some((path) => pathname.startsWith(path))),
+    )
+      ? []
+      : ['Система'],
+  );
+  useEffect(() => {
+    if (!menuOpen) return;
+    function closeOutside(event: PointerEvent) {
+      if (!menu.current?.contains(event.target as Node)) setMenuOpen(false);
+    }
+    function closeEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
+        setMenuOpen(false);
+        trigger.current?.focus();
+      }
+    }
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('keydown', closeEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside);
+      document.removeEventListener('keydown', closeEscape);
+    };
+  }, [menuOpen]);
 
   useEffect(() => {
     try {
@@ -258,24 +288,37 @@ export function AdminLayout({
         className={`admin-shell flex flex-col lg:flex-row ${compactNav ? 'gap-4' : 'gap-6'} ${compactHeader ? 'admin-shell--inbox' : ''}`}
       >
         <aside
-          className={`${compactNav ? 'lg:w-[4.5rem]' : 'lg:w-60'} w-full shrink-0 transition-[width] duration-200`}
+          ref={menu}
+          className={`admin-rail ${compactNav ? 'lg:w-[4.25rem]' : 'lg:w-[15.5rem]'} w-full shrink-0 transition-[width] duration-200`}
           aria-label="Навигация администратора"
         >
           <div className="admin-menu card" data-compact={compactNav}>
-            <div className="flex items-center">
-              <AdminSearch compact={compactNav} />
+            <div className="admin-menu-tools">
+              <AdminSearch compact={compactNav} links={links} />
               <button
                 type="button"
-                className="lg:hidden flex items-center gap-3 w-full p-3 text-sm font-semibold"
+                className="admin-expand"
+                onClick={toggleCompactNav}
+                title={compactNav ? 'Развернуть меню' : 'Свернуть меню'}
+                aria-label={compactNav ? 'Развернуть меню' : 'Свернуть меню'}
+                aria-expanded={!compactNav}
+              >
+                {compactNav ? (
+                  <PanelLeftOpen size={18} />
+                ) : (
+                  <PanelLeftClose size={18} />
+                )}
+              </button>
+              <button
+                ref={trigger}
+                type="button"
+                className="admin-mobile-trigger"
                 aria-expanded={menuOpen}
                 aria-controls="admin-sections"
                 onClick={() => setMenuOpen(!menuOpen)}
               >
-                <Menu size={18} />{' '}
-                <span className="whitespace-nowrap">Разделы</span>
-                <span className="ml-auto text-[var(--muted)] max-[380px]:hidden">
-                  {current?.label}
-                </span>
+                <Menu size={18} /> Разделы
+                <span>{current?.label}</span>
                 <ChevronDown
                   size={16}
                   className={menuOpen ? 'rotate-180' : ''}
@@ -287,89 +330,89 @@ export function AdminLayout({
               className={menuOpen ? '' : 'hidden lg:block'}
             >
               <nav aria-label="Разделы админки">
-                {links.map(({ href, label, icon: Icon, section }, index) => {
-                  const active = current?.href === href;
-                  const badge =
-                    href === '/admin/users'
-                      ? registrationPending
-                      : href === '/admin/booking-requests'
-                        ? counts?.bookings || 0
-                        : href === '/admin/service-requests'
-                          ? counts?.support || 0
-                          : 0;
-                  const showBadge = badge > 0;
-                  return (
-                    <div key={href}>
-                      {section !== links[index - 1]?.section && (
-                        <div className="admin-menu-section">{section}</div>
-                      )}
-                      <Link
-                        onClick={() => setMenuOpen(false)}
-                        title={compactNav ? label : undefined}
-                        href={
-                          showBadge && href === '/admin/users'
-                            ? '/admin/users?category=tenants&highlight=registration'
-                            : href
-                        }
-                        aria-current={active ? 'page' : undefined}
-                        className={`group relative flex shrink-0 items-center gap-2 rounded px-3 py-2.5 text-sm ${
-                          compactNav ? 'lg:justify-center lg:px-2.5' : ''
-                        } ${active ? 'nav-link-light-active' : 'nav-link-light'}`}
-                      >
-                        <Icon className="w-4 h-4 shrink-0" />
-                        <span
-                          className={`whitespace-nowrap ${compactNav ? 'lg:sr-only' : 'lg:flex-1 lg:whitespace-normal lg:min-w-0'}`}
+                {Array.from(new Set(links.map((item) => item.section))).map(
+                  (section, index) => {
+                    const closed = collapsed.includes(section);
+                    const sectionLinks = links.filter(
+                      (item) => item.section === section,
+                    );
+                    const badgeFor = (href: string) =>
+                      href === '/admin/users'
+                        ? registrationPending
+                        : href === '/admin/booking-requests'
+                          ? counts?.bookings || 0
+                          : href === '/admin/service-requests'
+                            ? counts?.support || 0
+                            : 0;
+                    const total = sectionLinks.reduce(
+                      (n, item) => n + badgeFor(item.href),
+                      0,
+                    );
+                    return (
+                      <div key={section} className="admin-nav-group">
+                        <button
+                          className="admin-menu-section"
+                          type="button"
+                          aria-expanded={!closed}
+                          aria-controls={'nav-group-' + index}
+                          onClick={() =>
+                            setCollapsed((prev) =>
+                              closed
+                                ? prev.filter((name) => name !== section)
+                                : [...prev, section],
+                            )
+                          }
                         >
-                          {label}
-                        </span>
-                        {showBadge && (
-                          <span
-                            className={`inline-flex shrink-0 items-center justify-center min-w-[1.25rem] h-5 px-1.5 rounded-[var(--radius-sm)] text-[10px] font-bold text-[var(--on-accent)] bg-[var(--danger)] ${
-                              compactNav
-                                ? 'lg:absolute lg:-right-1 lg:-top-1 lg:min-w-4 lg:h-4 lg:px-1 lg:text-[9px]'
-                                : ''
-                            }`}
-                            title={`${label}: ${badge}`}
-                          >
-                            {badge > 99 ? '99+' : badge}
-                          </span>
-                        )}
-                      </Link>
-                    </div>
-                  );
-                })}
-              </nav>
-              <div className="mt-2 pt-2 border-t border-[var(--border)]">
+                          {section}
+                          {closed && total > 0 && <span>{total}</span>}
+                          <ChevronDown size={14} />
+                        </button>
+                        <div
+                          id={'nav-group-' + index}
+                          className={closed ? 'admin-group-closed' : ''}
+                        >
+                          {sectionLinks.map(({ href, label, icon: Icon }) => {
+                            const badge = badgeFor(href);
+                            return (
+                              <Link
+                                key={href}
+                                href={href}
+                                title={label}
+                                onClick={() => setMenuOpen(false)}
+                                aria-current={
+                                  current?.href === href ? 'page' : undefined
+                                }
+                              >
+                                <Icon size={17} />
+                                <span
+                                  className={compactNav ? 'lg:sr-only' : ''}
+                                >
+                                  {label}
+                                </span>
+                                {badge > 0 && (
+                                  <span className="admin-badge">
+                                    {badge > 99 ? '99+' : badge}
+                                  </span>
+                                )}
+                              </Link>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  },
+                )}
                 <Link
                   href={getHomePath(user)}
                   title="К приложению"
-                  className={`group relative flex items-center gap-2 rounded px-3 py-2.5 text-sm text-[var(--muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--accent)] ${
-                    compactNav ? 'lg:justify-center lg:px-2.5' : ''
-                  }`}
+                  className="admin-back"
                 >
-                  <ArrowLeft className="w-4 h-4 shrink-0" />
+                  <ArrowLeft size={17} />
                   <span className={compactNav ? 'lg:sr-only' : ''}>
                     К приложению
                   </span>
                 </Link>
-                <button
-                  type="button"
-                  onClick={toggleCompactNav}
-                  className={`mt-1 hidden lg:flex w-full items-center gap-2 rounded px-3 py-2.5 text-sm text-[var(--muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--accent)] ${
-                    compactNav ? 'justify-center px-2.5' : ''
-                  }`}
-                  title={compactNav ? 'Развернуть меню' : undefined}
-                  aria-label={compactNav ? 'Развернуть меню' : 'Свернуть меню'}
-                  aria-expanded={!compactNav}
-                >
-                  {compactNav ? (
-                    <PanelLeftOpen className="w-4 h-4" />
-                  ) : (
-                    <PanelLeftClose className="w-4 h-4" />
-                  )}
-                  {!compactNav && <span>Свернуть меню</span>}
-                </button>
-              </div>
+              </nav>
             </div>
           </div>
         </aside>
@@ -378,11 +421,6 @@ export function AdminLayout({
             className={`operations-heading ${compactHeader ? 'operations-heading--compact' : ''}`}
           >
             <div>
-              {!compactHeader && (
-                <p className="operations-heading__eyebrow">
-                  {current?.section ?? 'Администрирование'}
-                </p>
-              )}
               <h1 className="page-title">{title}</h1>
               {!compactHeader && description && (
                 <p className="operations-heading__description">{description}</p>
@@ -393,7 +431,7 @@ export function AdminLayout({
             )}
           </header>
           {guides[pathname] && !compactHeader && (
-            <details className="mb-4 text-sm">
+            <details className="admin-guide mb-4 text-sm">
               <summary className="cursor-pointer font-medium py-2">
                 Как это работает?
               </summary>

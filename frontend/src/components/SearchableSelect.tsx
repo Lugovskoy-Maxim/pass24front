@@ -3,6 +3,14 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Check, ChevronDown, Search } from 'lucide-react';
 import { matchesSearch } from '@/lib/search';
+import {
+  autoUpdate,
+  computePosition,
+  flip,
+  offset,
+  shift,
+  size,
+} from '@floating-ui/dom';
 
 export interface SearchableSelectOption {
   value: string;
@@ -49,7 +57,7 @@ export function SearchableSelect({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [focusedIndex, setFocusedIndex] = useState(0);
-  const [placement, setPlacement] = useState({ above: false, maxHeight: 340 });
+  const panel = useRef<HTMLDivElement>(null);
   const choices = query.trim()
     ? options
     : [{ value: '', label: placeholder }, ...options];
@@ -75,38 +83,61 @@ export function SearchableSelect({
   };
   useEffect(() => {
     if (!open || disabled) return;
-    const position = () => {
-      const rect = trigger.current?.getBoundingClientRect();
-      if (!rect) return;
-      const below = window.innerHeight - rect.bottom - 16;
-      const above = rect.top - 16;
-      const useAbove = below < 270 && above > below;
-      setPlacement({
-        above: useAbove,
-        maxHeight: Math.min(340, Math.max(120, useAbove ? above : below)),
+    const anchor = trigger.current;
+    const menu = panel.current;
+    if (!anchor || !menu) return;
+    const stop = autoUpdate(anchor, menu, () => {
+      const padding = {
+        top: 8,
+        left: 8,
+        right: 8,
+        bottom: (document.querySelector('.mobile-nav')?.clientHeight || 0) + 8,
+      };
+      void computePosition(anchor, menu, {
+        strategy: 'fixed',
+        placement: 'bottom-start',
+        middleware: [
+          offset(6),
+          flip({ padding }),
+          shift({ padding }),
+          size({
+            padding,
+            apply({ availableHeight, availableWidth, rects }) {
+              menu.style.width =
+                Math.max(0, Math.min(rects.reference.width, availableWidth)) +
+                'px';
+              menu.style.maxHeight =
+                Math.max(0, Math.min(340, availableHeight)) + 'px';
+            },
+          }),
+        ],
+      }).then(({ x, y }) => {
+        menu.style.left = x + 'px';
+        menu.style.top = y + 'px';
       });
-    };
-    position();
-    search.current?.focus();
+    });
+    search.current?.focus({ preventScroll: true });
     const dismiss = (event: PointerEvent | FocusEvent) => {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     };
     document.addEventListener('pointerdown', dismiss);
     document.addEventListener('focusin', dismiss);
-    window.addEventListener('resize', position);
-    window.addEventListener('scroll', position, true);
     return () => {
       document.removeEventListener('pointerdown', dismiss);
       document.removeEventListener('focusin', dismiss);
-      window.removeEventListener('resize', position);
-      window.removeEventListener('scroll', position, true);
+      stop();
     };
   }, [open, disabled]);
   useEffect(() => {
     if (!open || activeIndex < 0) return;
-    document
-      .getElementById(`${uid}-option-${activeIndex}`)
-      ?.scrollIntoView({ block: 'nearest' });
+    const option = document.getElementById(`${uid}-option-${activeIndex}`);
+    const list = option?.parentElement;
+    if (!option || !list) return;
+    const row = option.getBoundingClientRect();
+    const bounds = list.getBoundingClientRect();
+    if (row.top < bounds.top) list.scrollTop += row.top - bounds.top;
+    if (row.bottom > bounds.bottom)
+      list.scrollTop += row.bottom - bounds.bottom;
   }, [open, activeIndex, query, uid]);
   return (
     <div ref={root} className="search-select">
@@ -116,7 +147,9 @@ export function SearchableSelect({
         type="button"
         className={`input search-select__trigger ${invalid ? 'input--invalid' : ''}`}
         disabled={disabled}
-        aria-label={`${label}${required ? ', обязательное поле' : ''}`}
+        aria-label={[label, selected?.label, required && 'обязательное поле']
+          .filter(Boolean)
+          .join(', ')}
         aria-describedby={describedBy}
         aria-expanded={open && !disabled}
         aria-controls={`${uid}-options`}
@@ -135,11 +168,7 @@ export function SearchableSelect({
         <ChevronDown size={16} aria-hidden="true" />
       </button>
       {open && !disabled && (
-        <div
-          className="search-select__panel"
-          data-above={placement.above}
-          style={{ maxHeight: placement.maxHeight }}
-        >
+        <div className="search-select__panel" ref={panel}>
           <div className="search-select__search">
             <Search size={16} aria-hidden="true" />
             <input
@@ -165,6 +194,7 @@ export function SearchableSelect({
               onKeyDown={(event) => {
                 if (event.key === 'Escape') {
                   event.preventDefault();
+                  event.stopPropagation();
                   close();
                 }
                 if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {

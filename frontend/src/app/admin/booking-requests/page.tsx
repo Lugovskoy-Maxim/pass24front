@@ -110,6 +110,19 @@ export default function BookingRequestsPage() {
     page: 1,
   });
   const [view, setView] = useState('calendar');
+  const [roomChoice, setRoomChoice] = useState('');
+  const [calendarDate, setCalendarDate] = useState(() => bookingDay());
+  const [revision, refreshGrid] = useState(0);
+  const [now, setNow] = useState(Date.now);
+  const defaultRoom =
+    catalog?.rooms.find((r) => r.type === 'meeting') ?? catalog?.rooms[0];
+  const calendarRoom = roomChoice || String(defaultRoom?.id ?? '');
+  useEffect(() => {
+    if (view !== 'calendar') return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 15000);
+    return () => window.clearInterval(timer);
+  }, [view]);
   const [calendar, setCalendar] = useState<{
     key: string;
     slots: Array<{
@@ -156,6 +169,10 @@ export default function BookingRequestsPage() {
   const selection = useRef(0);
   const load = useCallback(async () => {
     const sequence = ++listRequest.current;
+    if (view === 'calendar') {
+      refreshGrid((n) => n + 1);
+      return;
+    }
     setListLoading(true);
     const query = filtersRef.current;
     try {
@@ -174,11 +191,15 @@ export default function BookingRequestsPage() {
     } finally {
       if (sequence === listRequest.current) setListLoading(false);
     }
-  }, []);
+  }, [view]);
   useEffect(() => {
+    if (view === 'calendar') {
+      ++listRequest.current;
+      return;
+    }
     const timer = window.setTimeout(() => void load(), 220);
     return () => window.clearTimeout(timer);
-  }, [load, filters]);
+  }, [load, filters, view]);
   useAutoRefresh(load);
   useEffect(() => {
     void operations
@@ -187,22 +208,7 @@ export default function BookingRequestsPage() {
       .catch(() => undefined);
   }, []);
   useEffect(() => {
-    if (view !== 'calendar' || !catalog) return;
-    const room =
-      catalog.rooms.find(
-        (item) => item.title.trim().toLowerCase() === 'переговорная комната',
-      ) ??
-      catalog.rooms.find((item) => item.type === 'meeting') ??
-      catalog.rooms[0];
-    if (!room) return;
-    setFilters((previous) =>
-      previous.room_id
-        ? previous
-        : { ...previous, room_id: String(room.id), page: 1 },
-    );
-  }, [catalog, view]);
-  useEffect(() => {
-    const readQueue = (initial = false) => {
+    const readQueue = () => {
       const requestedTab =
         new URLSearchParams(window.location.search).get('tab') || '';
       const tab = ['pending', 'kiosk', 'conflicts', 'history'].includes(
@@ -210,17 +216,22 @@ export default function BookingRequestsPage() {
       )
         ? requestedTab
         : '';
-      if (initial && tab) setView('list');
+      setView(
+        tab || new URLSearchParams(location.search).get('view') === 'list'
+          ? 'list'
+          : 'calendar',
+      );
       setList(null);
       setFilters((current) => ({
         ...current,
         tab,
-        ...(initial && !tab && { date: bookingDay() }),
+        room_id: '',
+        date: '',
         page: 1,
       }));
     };
     const onPopState = () => readQueue();
-    readQueue(true);
+    readQueue();
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
@@ -246,8 +257,8 @@ export default function BookingRequestsPage() {
   }, []);
   useEffect(() => {
     let active = true;
-    if (view === 'calendar' && filters.room_id && filters.date) {
-      const key = `${filters.room_id}/${filters.date}`;
+    if (view === 'calendar' && calendarRoom && calendarDate) {
+      const key = `${calendarRoom}/${calendarDate}`;
       setCalendarLoading(true);
       void request<{
         slots: Array<{
@@ -258,13 +269,19 @@ export default function BookingRequestsPage() {
         }>;
       }>(
         '/admin/booking-requests/availability' +
-          params({ room_id: filters.room_id, date: filters.date }),
+          params({ room_id: calendarRoom, date: calendarDate }),
       )
         .then((next) => {
-          if (active) setCalendar({ ...next, key });
+          if (active) {
+            setCalendar({ ...next, key });
+            setError('');
+          }
         })
         .catch((e) => {
-          if (active) setError(getErrorMessage(e));
+          if (active) {
+            setCalendar(null);
+            setError(getErrorMessage(e));
+          }
         })
         .finally(() => {
           if (active) setCalendarLoading(false);
@@ -273,11 +290,41 @@ export default function BookingRequestsPage() {
     return () => {
       active = false;
     };
-  }, [view, filters.room_id, filters.date, list]);
+  }, [view, calendarRoom, calendarDate, revision]);
   const visibleCalendar =
-    calendar?.key === `${filters.room_id}/${filters.date}` ? calendar : null;
-  const setCalendarDate = (date: string) =>
-    setFilters((previous) => ({ ...previous, date, page: 1 }));
+    calendar?.key === `${calendarRoom}/${calendarDate}` ? calendar : null;
+  const startsAt = (minute: number) =>
+    Date.parse(calendarDate + 'T00:00:00+03:00') + minute * 60000;
+  const upcoming = visibleCalendar?.slots.find(
+    (slot) =>
+      slot.state === 'free' &&
+      !slot.booking_id &&
+      startsAt(slot.start_minute) > now,
+  );
+  const switchView = (next: 'calendar' | 'list', tab = filters.tab) => {
+    const url = new URL(location.href);
+    url.searchParams.delete('id');
+    if (next === 'list' && tab) url.searchParams.set('tab', tab);
+    else url.searchParams.delete('tab');
+    if (next === 'list' && !tab) url.searchParams.set('view', 'list');
+    else url.searchParams.delete('view');
+    window.history.replaceState(window.history.state, '', url);
+    setError('');
+    setView(next);
+  };
+  const showQueue = (tab: string, room_id = '', date = '') => {
+    switchView('list', tab);
+    setList(null);
+    setFilters({
+      tab,
+      room_id,
+      date,
+      search: '',
+      status: '',
+      payment_method: '',
+      page: 1,
+    });
+  };
   const open = async (id: number) => {
     selection.current = id;
     setSelectedBookingId(id);
@@ -464,11 +511,7 @@ export default function BookingRequestsPage() {
                 ? `Заявка ${b?.number || selectedBookingId}`
                 : 'Бронирования'
       }
-      description={
-        showList
-          ? 'Переговорные и офисы на день — заявки, оплата и занятость.'
-          : undefined
-      }
+      compactHeader
       actions={
         showList ? (
           <>
@@ -514,7 +557,7 @@ export default function BookingRequestsPage() {
             <div className="operations-controls__top">
               <OperationsQueueTabs
                 label="Очереди бронирований"
-                active={filters.tab}
+                active={view === 'list' ? filters.tab : 'calendar'}
                 items={[
                   {
                     value: 'pending',
@@ -526,15 +569,7 @@ export default function BookingRequestsPage() {
                   { value: 'conflicts', label: 'Конфликты' },
                   { value: 'history', label: 'История' },
                 ]}
-                onChange={(tab) => {
-                  if (tab === filters.tab) return;
-                  const url = new URL(window.location.href);
-                  if (tab) url.searchParams.set('tab', tab);
-                  else url.searchParams.delete('tab');
-                  window.history.replaceState(window.history.state, '', url);
-                  setList(null);
-                  setFilters((current) => ({ ...current, tab, page: 1 }));
-                }}
+                onChange={(tab) => showQueue(tab)}
               />
               <div
                 className="operations-view"
@@ -544,7 +579,7 @@ export default function BookingRequestsPage() {
                 <button
                   type="button"
                   aria-pressed={view === 'list'}
-                  onClick={() => setView('list')}
+                  onClick={() => switchView('list')}
                 >
                   <List size={15} />
                   Список
@@ -552,14 +587,7 @@ export default function BookingRequestsPage() {
                 <button
                   type="button"
                   aria-pressed={view === 'calendar'}
-                  onClick={() => {
-                    setView('calendar');
-                    setFilters((previous) => ({
-                      ...previous,
-                      date: previous.date || bookingDay(),
-                      page: 1,
-                    }));
-                  }}
+                  onClick={() => switchView('calendar')}
                 >
                   <CalendarDays size={15} />
                   Занятость
@@ -574,124 +602,134 @@ export default function BookingRequestsPage() {
                 </button>
               </div>
             </div>
-            <OperationsFilters
-              kind="bookings"
-              activeCount={
-                [
-                  filters.room_id,
-                  filters.date,
-                  filters.status,
-                  filters.payment_method,
-                ].filter(Boolean).length
-              }
-              search={
-                <OperationsFilter label="Поиск">
-                  <span className="operations-search">
-                    <Search size={16} aria-hidden="true" />
-                    <input
-                      aria-label="Поиск заявок"
+            {view === 'list' && (
+              <>
+                <OperationsFilters
+                  kind="bookings"
+                  activeCount={
+                    [
+                      filters.room_id,
+                      filters.date,
+                      filters.status,
+                      filters.payment_method,
+                    ].filter(Boolean).length
+                  }
+                  search={
+                    <OperationsFilter label="Поиск">
+                      <span className="operations-search">
+                        <Search size={16} aria-hidden="true" />
+                        <input
+                          aria-label="Поиск заявок"
+                          className="input"
+                          placeholder="Номер, имя, телефон или почта"
+                          value={filters.search}
+                          onChange={(e) =>
+                            setFilters((f) => ({
+                              ...f,
+                              search: e.target.value,
+                              page: 1,
+                            }))
+                          }
+                        />
+                      </span>
+                    </OperationsFilter>
+                  }
+                >
+                  <OperationsFilter label="Помещение">
+                    <select
+                      aria-label="Помещение"
                       className="input"
-                      placeholder="Номер, имя, телефон или почта"
-                      value={filters.search}
+                      value={filters.room_id}
                       onChange={(e) =>
                         setFilters((f) => ({
                           ...f,
-                          search: e.target.value,
+                          room_id: e.target.value,
+                          page: 1,
+                        }))
+                      }
+                    >
+                      <option value="">Все помещения</option>
+                      {catalog?.rooms.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.title} · {r.business_center?.name}
+                        </option>
+                      ))}
+                    </select>
+                  </OperationsFilter>
+                  <OperationsFilter label="Дата">
+                    <input
+                      aria-label="Дата бронирования"
+                      className="input"
+                      type="date"
+                      value={filters.date}
+                      onChange={(e) =>
+                        setFilters((f) => ({
+                          ...f,
+                          date: e.target.value,
                           page: 1,
                         }))
                       }
                     />
-                  </span>
-                </OperationsFilter>
-              }
-            >
-              <OperationsFilter label="Помещение">
-                <select
-                  aria-label="Помещение"
-                  className="input"
-                  value={filters.room_id}
-                  onChange={(e) =>
-                    setFilters((f) => ({
-                      ...f,
-                      room_id: e.target.value,
-                      page: 1,
-                    }))
-                  }
-                >
-                  <option value="">Все помещения</option>
-                  {catalog?.rooms.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.title} · {r.business_center?.name}
-                    </option>
-                  ))}
-                </select>
-              </OperationsFilter>
-              <OperationsFilter label="Дата">
-                <input
-                  aria-label="Дата бронирования"
-                  className="input"
-                  type="date"
-                  value={filters.date}
-                  onChange={(e) =>
-                    setFilters((f) => ({ ...f, date: e.target.value, page: 1 }))
-                  }
-                />
-              </OperationsFilter>
-              <OperationsFilter label="Статус">
-                <select
-                  aria-label="Статус бронирования"
-                  className="input"
-                  value={filters.status}
-                  onChange={(e) =>
-                    setFilters((f) => ({
-                      ...f,
-                      status: e.target.value,
-                      page: 1,
-                    }))
-                  }
-                >
-                  <option value="">Все статусы</option>
-                  {Object.entries(list?.statuses || {}).map(([v, label]) => (
-                    <option key={v} value={v}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </OperationsFilter>
-              <OperationsFilter label="Способ оплаты">
-                <select
-                  aria-label="Способ оплаты"
-                  className="input"
-                  value={filters.payment_method}
-                  onChange={(e) =>
-                    setFilters((f) => ({
-                      ...f,
-                      payment_method: e.target.value,
-                      page: 1,
-                    }))
-                  }
-                >
-                  <option value="">Все способы оплаты</option>
-                  {Object.entries(paymentLabels).map(([v, label]) => (
-                    <option key={v} value={v}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </OperationsFilter>
-            </OperationsFilters>
-            {hasFilters && (
-              <div className="operations-filter-summary">
-                <span>Применены фильтры</span>
-                <button
-                  type="button"
-                  className="operations-reset"
-                  onClick={resetFilters}
-                >
-                  <RotateCcw size={13} />
-                  Сбросить фильтры
-                </button>
-              </div>
+                  </OperationsFilter>
+                  <OperationsFilter label="Статус">
+                    <select
+                      aria-label="Статус бронирования"
+                      className="input"
+                      value={filters.status}
+                      onChange={(e) =>
+                        setFilters((f) => ({
+                          ...f,
+                          status: e.target.value,
+                          page: 1,
+                        }))
+                      }
+                    >
+                      <option value="">Все статусы</option>
+                      {Object.entries(list?.statuses || {}).map(
+                        ([v, label]) => (
+                          <option key={v} value={v}>
+                            {label}
+                          </option>
+                        ),
+                      )}
+                    </select>
+                  </OperationsFilter>
+                  <OperationsFilter label="Способ оплаты">
+                    <select
+                      aria-label="Способ оплаты"
+                      className="input"
+                      value={filters.payment_method}
+                      onChange={(e) =>
+                        setFilters((f) => ({
+                          ...f,
+                          payment_method: e.target.value,
+                          page: 1,
+                        }))
+                      }
+                    >
+                      <option value="">Все способы оплаты</option>
+                      {Object.entries(paymentLabels).map(([v, label]) => (
+                        <option key={v} value={v}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </OperationsFilter>
+                </OperationsFilters>
+                {hasFilters && (
+                  <div className="operations-filter-summary">
+                    <span>Применены фильтры</span>
+                    <button
+                      type="button"
+                      className="operations-reset"
+                      onClick={resetFilters}
+                    >
+                      <RotateCcw size={13} />
+                      Сбросить фильтры
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </section>
           {error && <PageError message={error} onRetry={load} />}
@@ -702,31 +740,53 @@ export default function BookingRequestsPage() {
               aria-busy={calendarLoading}
             >
               <div className="booking-calendar-toolbar">
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  aria-label="Предыдущий день"
-                  disabled={!filters.date}
-                  onClick={() =>
-                    setCalendarDate(shiftBookingDay(filters.date, -1))
-                  }
+                <select
+                  aria-label="Помещение календаря"
+                  className="input booking-room-choice"
+                  value={calendarRoom}
+                  onChange={(event) => setRoomChoice(event.target.value)}
                 >
-                  <ChevronLeft size={18} />
-                </button>
-                <strong>
-                  {filters.date ? operationDate(filters.date) : 'Выберите дату'}
-                </strong>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  aria-label="Следующий день"
-                  disabled={!filters.date}
-                  onClick={() =>
-                    setCalendarDate(shiftBookingDay(filters.date, 1))
-                  }
-                >
-                  <ChevronRight size={18} />
-                </button>
+                  {catalog?.rooms.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.title}
+                      {r.business_center?.name &&
+                        ' · ' + r.business_center.name}
+                    </option>
+                  ))}
+                </select>
+                <div className="booking-date-choice">
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    aria-label="Предыдущий день"
+                    disabled={!calendarDate}
+                    onClick={() =>
+                      setCalendarDate(shiftBookingDay(calendarDate, -1))
+                    }
+                  >
+                    <ChevronLeft size={18} />
+                  </button>
+                  <input
+                    type="date"
+                    className="input"
+                    aria-label="Дата календаря"
+                    value={calendarDate}
+                    onChange={(event) =>
+                      setCalendarDate(event.target.value || bookingDay())
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    aria-label="Следующий день"
+                    disabled={!calendarDate}
+                    onClick={() =>
+                      setCalendarDate(shiftBookingDay(calendarDate, 1))
+                    }
+                  >
+                    <ChevronRight size={18} />
+                  </button>
+                </div>
                 <button
                   type="button"
                   className="btn btn-secondary"
@@ -743,17 +803,29 @@ export default function BookingRequestsPage() {
                 >
                   Завтра
                 </button>
+                <button
+                  type="button"
+                  className="operations-reset"
+                  title="Сбросить календарь"
+                  aria-label="Сбросить календарь"
+                  onClick={() => {
+                    setRoomChoice('');
+                    setCalendarDate(bookingDay());
+                  }}
+                >
+                  <RotateCcw size={16} />
+                </button>
               </div>
-              {filters.date && (
+              {calendarDate && (
                 <div
                   className="booking-week grid grid-cols-7 gap-1"
                   aria-label="Дни недели"
                 >
                   {Array.from({ length: 7 }, (_, i) =>
                     shiftBookingDay(
-                      filters.date,
+                      calendarDate,
                       i -
-                        ((new Date(filters.date + 'T12:00:00Z').getUTCDay() +
+                        ((new Date(calendarDate + 'T12:00:00Z').getUTCDay() +
                           6) %
                           7),
                     ),
@@ -761,10 +833,10 @@ export default function BookingRequestsPage() {
                     <button
                       type="button"
                       key={day}
-                      aria-pressed={day === filters.date}
+                      aria-pressed={day === calendarDate}
                       className={
                         'btn text-sm ' +
-                        (day === filters.date ? 'btn-primary' : 'btn-secondary')
+                        (day === calendarDate ? 'btn-primary' : 'btn-secondary')
                       }
                       onClick={() => setCalendarDate(day)}
                     >
@@ -785,43 +857,65 @@ export default function BookingRequestsPage() {
                 </p>
               ) : !visibleCalendar ? (
                 <p className="text-[var(--muted)]">
-                  {filters.room_id && filters.date
+                  {calendarRoom && calendarDate
                     ? 'Не удалось загрузить занятость. Повторите загрузку.'
                     : 'Выберите помещение и дату.'}
                 </p>
               ) : (
                 <>
-                  <p className="text-sm text-[var(--muted)] mb-3">
-                    {writable
-                      ? 'Свободное время открывает новую заявку, занятое — карточку брони.'
-                      : 'Выберите занятый интервал, чтобы открыть карточку брони.'}{' '}
-                    Время московское.
-                  </p>
+                  <div className="booking-calendar-summary">
+                    <span>
+                      {upcoming
+                        ? 'Ближайшее свободное время — ' +
+                          clock(upcoming.start_minute) +
+                          ' МСК'
+                        : 'Свободного времени на этот день больше нет'}
+                    </span>
+                    {!upcoming && (
+                      <button
+                        className="operations-reset"
+                        onClick={() =>
+                          setCalendarDate(shiftBookingDay(calendarDate, 1))
+                        }
+                      >
+                        На следующий день <ChevronRight size={15} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="operations-reset"
+                      onClick={() => showQueue('', calendarRoom, calendarDate)}
+                    >
+                      Заявки за день <List size={15} />
+                    </button>
+                  </div>
                   <div className="booking-calendar-grid">
                     {visibleCalendar.slots.map((slot) => {
                       const start = clock(slot.start_minute);
-                      const free = slot.state === 'free';
-                      const canCreate =
-                        free &&
-                        writable &&
-                        Date.parse(`${filters.date}T${start}:00+03:00`) >
-                          Date.now();
+                      const free = slot.state === 'free' && !slot.booking_id;
+                      const past = free && startsAt(slot.start_minute) <= now;
+                      const canCreate = free && writable && !past;
                       return (
                         <button
                           key={slot.start_minute}
                           type="button"
                           className="booking-calendar-slot"
-                          data-state={slot.state}
+                          data-state={past ? 'past' : slot.state}
+                          data-nearest={slot === upcoming}
                           disabled={!slot.booking_id && !canCreate}
                           onClick={() => {
                             if (slot.booking_id) {
                               void open(slot.booking_id);
                               return;
                             }
-                            if (!canCreate) return;
+                            if (
+                              !canCreate ||
+                              startsAt(slot.start_minute) <= Date.now()
+                            )
+                              return;
                             setInitialSlot({
-                              room_id: Number(filters.room_id),
-                              date: filters.date,
+                              room_id: Number(calendarRoom),
+                              date: calendarDate,
                               start_minute: slot.start_minute,
                               end_minute: slot.end_minute,
                             });
@@ -832,7 +926,9 @@ export default function BookingRequestsPage() {
                             {start}–{clock(slot.end_minute)}
                           </strong>
                           <span>
-                            {calendarLabels[slot.state] || slot.state}
+                            {past
+                              ? 'Прошло'
+                              : calendarLabels[slot.state] || slot.state}
                           </span>
                         </button>
                       );
@@ -847,17 +943,19 @@ export default function BookingRequestsPage() {
               )}
             </section>
           )}
-          <BookingRequestsList
-            queueTitle={
-              filters.tab === 'pending' ? 'Требуют действий' : undefined
-            }
-            list={list}
-            loading={listLoading}
-            page={filters.page}
-            onPage={(page) => setFilters((f) => ({ ...f, page }))}
-            onOpen={(id) => void open(id)}
-            onReset={hasFilters ? resetFilters : undefined}
-          />
+          {view === 'list' && (
+            <BookingRequestsList
+              queueTitle={
+                filters.tab === 'pending' ? 'Требуют действий' : undefined
+              }
+              list={list}
+              loading={listLoading}
+              page={filters.page}
+              onPage={(page) => setFilters((f) => ({ ...f, page }))}
+              onOpen={(id) => void open(id)}
+              onReset={hasFilters ? resetFilters : undefined}
+            />
+          )}
         </div>
       )}
       {!!selectedBookingId && !editor && (

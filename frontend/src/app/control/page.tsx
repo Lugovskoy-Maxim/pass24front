@@ -1,5 +1,8 @@
 'use client';
 import { PassScanner } from '@/components/PassScanner';
+import { PassDateFilter } from '@/components/PassDateFilter';
+import { getMoscowDate } from '@/lib/local-date';
+import NumberFlow from '@number-flow/react';
 
 import { Suspense, useEffect, useState, useCallback, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -22,7 +25,7 @@ import { PassDetailPanel } from '@/components/PassDetailPanel';
 import { getReceptionSections } from '@/components/ReceptionPassCard';
 import { useToast } from '@/components/Toast';
 import { useConfig } from '@/hooks/useConfig';
-import { api, Pass, getErrorMessage } from '@/lib/api';
+import { api, Pass, getErrorMessage, getErrorStatus } from '@/lib/api';
 import { PageError } from '@/components/PageError';
 import { useElementInView } from '@/hooks/useElementInView';
 import { useAutoRefresh } from '@/hooks/useAutoRefresh';
@@ -36,7 +39,6 @@ import { passRequiresCheckout } from '@/lib/pass-checkout';
 import { getAccentStatClass, getSectionHeadingClass } from '@/lib/pass-status';
 import { ListSkeleton } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { useDebounce } from '@/hooks/useDebounce';
 function ControlPageContent() {
   const { user } = useAuth();
   const { toast } = useToast();
@@ -54,10 +56,8 @@ function ControlPageContent() {
   const overdueIds = new Set(overduePasses.map((pass) => pass.id));
   const receptionSections = getReceptionSections(labels);
   const searchParams = useSearchParams();
-  const [date, setDate] = useState(() =>
-    new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Moscow' }),
-  );
-  const [journalSearch, setJournalSearch] = useState('');
+  const [date, setDate] = useState(getMoscowDate);
+  const requestId = useRef(0);
   const journalSearchRef = useRef('');
   const [passes, setPasses] = useState<Pass[]>([]);
   const [stats, setStats] = useState({
@@ -74,8 +74,6 @@ function ControlPageContent() {
   const [rejectReason, setRejectReason] = useState<Record<string, string>>({});
   const [rejectOpenId, setRejectOpenId] = useState<string | null>(null);
   const [lookupQuery, setLookupQuery] = useState('');
-  const debouncedLookupQuery = useDebounce(lookupQuery, 1000);
-  const lookupDebounceReady = useRef(false);
   const [lookupLoading, setLookupLoading] = useState(false);
   const [selected, setSelected] = useState<Pass | null>(null);
   const [isMobile, setIsMobile] = useState(false);
@@ -96,7 +94,9 @@ function ControlPageContent() {
   const load = useCallback(
     (options?: { silent?: boolean }) => {
       const silent = options?.silent;
+      const current = ++requestId.current;
       if (!silent) {
+        setLookupLoading(false);
         setLoading(true);
         setLoadError('');
       }
@@ -105,19 +105,21 @@ function ControlPageContent() {
           allProperties,
         })
         .then((data) => {
+          if (current !== requestId.current) return [];
+          setLoadError('');
           setPasses(data.passes);
           setStats(data.stats);
           return data.passes;
         })
         .catch((err) => {
-          if (!silent) {
+          if (current === requestId.current && !silent) {
             setLoadErrorCause(err);
             setLoadError(getErrorMessage(err, 'Ошибка загрузки'));
           }
           return [] as Pass[];
         })
         .finally(() => {
-          if (!silent) setLoading(false);
+          if (current === requestId.current && !silent) setLoading(false);
         });
     },
     [date, allProperties],
@@ -128,7 +130,7 @@ function ControlPageContent() {
   }, [load]);
 
   useAutoRefresh(() => load({ silent: true }), {
-    enabled: !actionId && !lookupLoading,
+    enabled: !actionId && !lookupLoading && !loading,
   });
 
   useEffect(() => {
@@ -159,30 +161,33 @@ function ControlPageContent() {
       ) {
         return null;
       }
-      return overduePasses[0] || passes[0] || null;
+      return journalSearchRef.current
+        ? passes[0] || null
+        : overduePasses[0] || passes[0] || null;
     });
   }, [passes, overduePasses, loading]);
 
   const runLookup = useCallback(
     async (q: string) => {
       const trimmed = q.trim();
-      setJournalSearch(trimmed);
       journalSearchRef.current = trimmed;
+      setSelected(null);
       if (!trimmed) {
-        setSelected(null);
         await load();
         return;
       }
 
+      const current = ++requestId.current;
       setLookupLoading(true);
+      setLoading(true);
+      setLoadError('');
       try {
         const data = await api.getJournal(date, trimmed, { allProperties });
+        if (current !== requestId.current) return;
         setPasses(data.passes);
         setStats(data.stats);
 
         if (data.passes.length > 0) {
-          setSelected(null);
-          toast(`Найдено: ${data.passes.length}`, 'success');
           return;
         }
 
@@ -190,6 +195,7 @@ function ControlPageContent() {
         if (isPassNumber) {
           try {
             const { pass } = await api.lookupPass(trimmed);
+            if (current !== requestId.current) return;
             setSelected(null);
             setPasses([pass]);
             const overdueKind = getGuestOverdueKind(pass);
@@ -215,17 +221,23 @@ function ControlPageContent() {
               setDate(pass.visitDate);
             }
             return;
-          } catch {
-            // fall through to not-found toast
+          } catch (error) {
+            if (getErrorStatus(error) !== 404) throw error;
           }
         }
 
-        toast('По запросу ничего не найдено', 'warning');
-        setSelected(null);
+        if (current === requestId.current) setSelected(null);
       } catch (err) {
-        toast(getErrorMessage(err, 'Ошибка поиска'), 'error');
+        if (current === requestId.current) {
+          setPasses([]);
+          setLoadErrorCause(err);
+          setLoadError(getErrorMessage(err, 'Ошибка поиска'));
+        }
       } finally {
-        setLookupLoading(false);
+        if (current === requestId.current) {
+          setLookupLoading(false);
+          setLoading(false);
+        }
       }
     },
     [toast, labels, date, load, allProperties],
@@ -236,18 +248,23 @@ function ControlPageContent() {
     runLookupRef.current = runLookup;
   }, [runLookup]);
 
+  const passFromUrl = searchParams.get('pass');
   useEffect(() => {
-    if (!lookupDebounceReady.current) {
-      lookupDebounceReady.current = true;
-      return;
-    }
-    void runLookupRef.current(debouncedLookupQuery);
-  }, [debouncedLookupQuery]);
+    if (passFromUrl) setLookupQuery(passFromUrl);
+  }, [passFromUrl]);
 
   useEffect(() => {
-    const passFromUrl = searchParams.get('pass');
-    if (passFromUrl) runLookup(passFromUrl);
-  }, [searchParams, runLookup]);
+    const query = lookupQuery.trim();
+    if (query === journalSearchRef.current) return;
+    const timer = setTimeout(
+      () => {
+        if (query !== journalSearchRef.current)
+          void runLookupRef.current(query);
+      },
+      query && !/^(Pass-|PS-)\d+-\d+$/i.test(query) ? 300 : 0,
+    );
+    return () => clearTimeout(timer);
+  }, [lookupQuery]);
 
   const refreshAfterAction = async (id: string) => {
     const data = await load();
@@ -520,13 +537,7 @@ function ControlPageContent() {
                   : labels.reception.showAllProperties}
               </button>
             )}
-            <input
-              className="input input--auto"
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              aria-label="Дата журнала"
-            />
+            <PassDateFilter journal value={date} onChange={setDate} />
           </div>
         </div>
       )}
@@ -536,11 +547,16 @@ function ControlPageContent() {
           <div className="relative flex-1 min-w-0">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--muted)] pointer-events-none" />
             <input
-              className="input input--icon-left font-mono"
+              className="input input--icon-left"
+              enterKeyHint="search"
               aria-label={labels.reception.lookupPlaceholder}
               placeholder="ФИО, пропуск, авто"
               value={lookupQuery}
               onChange={(e) => setLookupQuery(e.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') void runLookup(lookupQuery);
+                if (event.key === 'Escape') setLookupQuery('');
+              }}
             />
           </div>
           <div className="flex gap-2 shrink-0 empty:hidden">
@@ -548,12 +564,7 @@ function ControlPageContent() {
               <button
                 type="button"
                 className="btn btn-secondary"
-                onClick={() => {
-                  setLookupQuery('');
-                  journalSearchRef.current = '';
-                  setJournalSearch('');
-                  setSelected(null);
-                }}
+                onClick={() => setLookupQuery('')}
                 aria-label="Очистить поиск"
               >
                 <X className="w-4 h-4" />
@@ -566,6 +577,16 @@ function ControlPageContent() {
         </div>
       )}
 
+      {!(selected && isMobile) &&
+        lookupQuery.trim() &&
+        !loading &&
+        !loadError && (
+          <p role="status" className="mb-4 text-sm text-[var(--muted)]">
+            {passes.length
+              ? 'Найдено в журнале: ' + passes.length
+              : 'По запросу ничего не найдено'}
+          </p>
+        )}
       {!(selected && isMobile) &&
         showOverdueAlerts &&
         overdueCount > 0 &&
@@ -618,7 +639,7 @@ function ControlPageContent() {
                     <div
                       className={`text-lg font-bold leading-none accent-stat__value--${key}`}
                     >
-                      {value}
+                      <NumberFlow value={value} locales="ru-RU" />
                     </div>
                     <div className="text-[11px] text-[var(--muted)] mt-0.5">
                       {label}
@@ -658,7 +679,7 @@ function ControlPageContent() {
                 <EmptyState
                   icon={Users}
                   title={labels.reception.journalEmpty}
-                  description="Выберите другую дату или найдите пропуск по номеру / ФИО"
+                  description="Выберите другую дату или найдите пропуск по номеру или ФИО"
                 />
               </div>
             ) : (

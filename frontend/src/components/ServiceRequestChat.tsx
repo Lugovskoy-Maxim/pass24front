@@ -109,6 +109,15 @@ export function RequestOfficeSummary({
   );
 }
 
+export function requestWaitTime(value: string) {
+  const date = messageDate(value);
+  const minutes = date ? Math.floor((Date.now() - date.getTime()) / 60000) : 0;
+  if (minutes < 1) return 'Ждёт ответа';
+  if (minutes < 60) return 'Ждёт ' + minutes + ' мин';
+  if (minutes < 1440) return 'Ждёт ' + Math.floor(minutes / 60) + ' ч';
+  return 'Ждёт ' + Math.floor(minutes / 1440) + ' дн.';
+}
+
 export function RequestListItem({
   id,
   title,
@@ -138,6 +147,9 @@ export function RequestListItem({
     <button
       type="button"
       className={`request-list-item ${selected ? 'request-list-item--selected' : ''}`}
+      data-ticket={id}
+      data-closed={status === 'completed' || status === 'cancelled'}
+      data-waiting={!!attention}
       aria-pressed={selected}
       onClick={onClick}
     >
@@ -159,6 +171,11 @@ export function RequestListItem({
       <span className="request-list-item__preview">
         {preview || 'Откройте обращение, чтобы прочитать сообщение'}
       </span>
+      {requester && (
+        <span className="request-list-item__author" title={requester}>
+          {requester}
+        </span>
+      )}
       <span className="request-list-item__bottom">
         <OperationsStatusBadge status={status} label={statusLabel} />
         {attention ? (

@@ -312,6 +312,7 @@ export class AdminService {
           .filter(
             (u) =>
               u.isActive &&
+              !u.isBlocked &&
               u.role === 'tenant' &&
               !u.parentTenantId &&
               !assigned.has(String(u._id)),

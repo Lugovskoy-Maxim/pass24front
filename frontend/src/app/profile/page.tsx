@@ -18,8 +18,11 @@ import {
   Clock,
   Mail,
   Phone,
-  Shield,
-  User as UserIcon,
+  CalendarDays,
+  ChevronDown,
+  PencilLine,
+  FileText,
+  Upload,
   UserPlus,
   Users,
 } from 'lucide-react';
@@ -33,13 +36,7 @@ import {
 } from '@/lib/form-validation';
 import { useToast } from '@/components/Toast';
 import { useAuth } from '@/lib/auth';
-import {
-  api,
-  formatTenantOffices,
-  officeDisplayName,
-  getErrorMessage,
-  TenantEmployee,
-} from '@/lib/api';
+import { api, getErrorMessage, TenantEmployee } from '@/lib/api';
 import { legalFormLabel, profileTypeLabel } from '@/lib/pass-identity';
 import {
   getUserRoleLabel,
@@ -57,6 +54,9 @@ import { useAutoRefresh } from '@/hooks/useAutoRefresh';
 import { useConfig } from '@/hooks/useConfig';
 import { TenantOfficeCard } from '@/components/TenantOfficeCard';
 import { getUiLabels } from '@/lib/ui-labels';
+
+import styles from './profile.module.css';
+import { formatRuMobilePhone } from '@/lib/phone';
 
 type RequisiteField = { path: string; label: string; type?: 'text' | 'date' };
 const BANK_REQUISITE_FIELDS: RequisiteField[] = [
@@ -142,14 +142,24 @@ function ProfileInfoRow({
   value: string;
 }) {
   return (
-    <div className="flex items-start gap-3 text-sm">
-      <Icon className="w-4 h-4 text-[var(--muted)] shrink-0 mt-0.5" />
+    <div className={styles.info}>
+      <Icon size={17} aria-hidden />
       <div className="min-w-0">
-        <div className="text-xs text-[var(--muted)]">{label}</div>
+        <div className={styles.caption}>{label}</div>
         <div className="font-medium break-words">{value}</div>
       </div>
     </div>
   );
+}
+
+function openProfileForm(field: string) {
+  const panel = document.getElementById(
+    'edit-profile',
+  ) as HTMLDetailsElement | null;
+  if (!panel) return;
+  panel.open = true;
+  panel.scrollIntoView({ block: 'start' });
+  document.getElementById(field)?.focus({ preventScroll: true });
 }
 
 function formatCountdown(seconds: number): string {
@@ -163,7 +173,7 @@ export default function ProfilePage() {
   const profileReady = !!user;
   useEffect(() => {
     if (profileReady && window.location.hash === '#company')
-      document.getElementById('company')?.focus();
+      openProfileForm('company');
     if (profileReady && window.location.hash === '#booking-contact') {
       document.getElementById('booking-contact')?.scrollIntoView();
     }
@@ -265,7 +275,6 @@ export default function ProfilePage() {
 
   useEffect(() => {
     if (!user) return;
-    const source = pending || user;
     setNameParts(
       pending
         ? {
@@ -626,302 +635,108 @@ export default function ProfilePage() {
 
   return (
     <ProtectedLayout>
-      <div className="tenant-profile max-w-2xl mx-auto">
-        <h1 className="page-title mb-2">Мой профиль</h1>
-        <p className="text-sm text-[var(--muted)] mb-4 sm:mb-6">
-          {tenantEmployee
-            ? 'Вы вошли как сотрудник компании и можете заказывать пропуска от её имени'
-            : tenantOwner
-              ? 'Изменения ФИО, телефона и компании вступают в силу после подтверждения администратором'
-              : tenantCompanyUser
-                ? 'Данные учётной записи арендатора'
-                : 'Данные учётной записи. Для изменения обратитесь к администратору'}
-        </p>
-
-        {tenantOwner && pending && (
-          <div className="card p-4 mb-6 border-amber-200 bg-amber-50/80">
-            <div className="flex items-start gap-3">
-              <Clock className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
-              <div className="text-sm">
-                <p className="font-medium text-amber-900">
-                  Ожидает подтверждения администратора
-                </p>
-                <p className="text-amber-800 mt-1">
-                  Заявка от{' '}
-                  {new Date(pending.requested_at).toLocaleString('ru-RU')}
-                </p>
-                <p className="text-amber-800 mt-2">
-                  Запрошено: <strong>{pending.full_name}</strong>
-                  {pending.company ? ` · ${pending.company}` : ''}
-                  {pending.phone ? ` · ${pending.phone}` : ''}
-                </p>
-                <button
-                  type="button"
-                  className="btn btn-secondary text-xs mt-3"
-                  disabled={cancelling}
-                  onClick={handleCancel}
-                >
-                  {cancelling ? 'Отмена...' : 'Отменить заявку'}
-                </button>
-              </div>
+      <div className={`tenant-profile ${styles.profile}`}>
+        <div className={styles.heading}>
+          <h1 className="page-title">Мой профиль</h1>
+          {tenantOwner && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => openProfileForm('person-lastName')}
+            >
+              <PencilLine size={16} aria-hidden /> Изменить
+            </button>
+          )}
+        </div>
+        <section className={styles.identity} aria-label="Личные данные">
+          <div className={styles.name}>
+            <span className={styles.avatar} aria-hidden>
+              {(buildFullName(currentName) || user.username || '?')
+                .split(/\s+/)
+                .slice(0, 2)
+                .map((s) => s[0])
+                .join('')
+                .toLocaleUpperCase('ru')}
+            </span>
+            <div>
+              <h2>
+                {buildFullName(currentName) || user.username || user.email}
+              </h2>
+              <p>
+                {[
+                  getUserRoleLabel(user),
+                  (user.profile_type || user.company) &&
+                    profileTypeLabel(user.profile_type),
+                  user.profile_type === 'company' &&
+                    user.legal_form &&
+                    legalFormLabel(user.legal_form),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
             </div>
           </div>
-        )}
-
-        <div className="card p-6 space-y-4 mb-6">
-          {tenantCompanyUser && (
-            <div className="flex items-center gap-4 pb-4 border-b border-[var(--border)]">
-              <div
-                className={`w-14 h-14 sm:w-20 sm:h-20 overflow-hidden flex items-center justify-center shrink-0 ${user.company_logo ? '' : 'rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface-muted)]'}`}
-              >
-                {user.company_logo ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={user.company_logo}
-                    alt={user.company || 'Логотип'}
-                    className="w-full h-full object-contain"
-                  />
-                ) : (
-                  <Building2 className="w-8 h-8 text-[var(--muted)]" />
+          <div className={styles.contacts} id="booking-contact">
+            {(user.email || user.username) && (
+              <div>
+                <ProfileInfoRow
+                  icon={Mail}
+                  label={user.email ? 'Электронная почта' : 'Логин'}
+                  value={user.email || user.username || ''}
+                />
+                {user.email && (
+                  <span
+                    className={styles.verified}
+                    data-confirmed={!!user.email_verified}
+                  >
+                    {user.email_verified ? (
+                      <CheckCircle2 size={14} aria-hidden />
+                    ) : (
+                      <Clock size={14} aria-hidden />
+                    )}
+                    {user.email_verified
+                      ? 'Почта подтверждена'
+                      : 'Ожидает подтверждения'}
+                  </span>
                 )}
               </div>
-              <div className="min-w-0 flex-1">
-                <div className="text-xs text-[var(--muted)]">
-                  Логотип компании
-                </div>
-                <div className="font-medium break-words">
-                  {user.company || 'Без названия'}
-                </div>
-                {tenantOwner && (
-                  <div className="flex flex-wrap gap-2 mt-2">
-                    <label
-                      className={`btn btn-secondary text-xs cursor-pointer ${logoSaving ? 'opacity-60 pointer-events-none' : ''}`}
-                    >
-                      {logoSaving
-                        ? 'Сохранение…'
-                        : user.company_logo
-                          ? 'Заменить'
-                          : 'Загрузить'}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="sr-only"
-                        disabled={logoSaving}
-                        onChange={handleCompanyLogoUpload}
-                      />
-                    </label>
-                    {user.company_logo ? (
-                      <button
-                        type="button"
-                        className="btn btn-secondary text-xs"
-                        disabled={logoSaving}
-                        onClick={() => void handleRemoveCompanyLogo()}
-                      >
-                        Убрать
-                      </button>
-                    ) : null}
-                  </div>
-                )}
-                {tenantOwner && (
-                  <p className="text-[11px] text-[var(--muted)] mt-1">
-                    До 80 КБ. Показывается на пропусках вашей компании
-                  </p>
-                )}
-              </div>
-            </div>
-          )}
-          <ProfileInfoRow
-            icon={UserIcon}
-            label="ФИО"
-            value={buildFullName(currentName)}
-          />
-          {user.birth_date && (
-            <ProfileInfoRow
-              icon={UserIcon}
-              label="Дата рождения"
-              value={user.birth_date}
-            />
-          )}
-          {(user.email || user.username) && (
-            <ProfileInfoRow
-              icon={Mail}
-              label={user.email ? 'Email' : 'Логин'}
-              value={user.email || user.username || ''}
-            />
-          )}
-          {user.email && (
-            <div className="flex items-start gap-3 text-sm">
-              <CheckCircle2
-                className={`w-4 h-4 shrink-0 mt-0.5 ${user.email_verified ? 'text-[var(--status-active)]' : 'text-[var(--muted)]'}`}
+            )}
+            {user.phone && (
+              <ProfileInfoRow
+                icon={Phone}
+                label="Телефон"
+                value={formatRuMobilePhone(user.phone)}
               />
-              <div className="min-w-0">
-                <div className="text-xs text-[var(--muted)]">
-                  Почта подтверждена
-                </div>
-                <div
-                  className={`font-medium ${user.email_verified ? 'text-[var(--status-active)]' : ''}`}
-                >
-                  {user.email_verified ? 'Да' : 'Нет'}
-                </div>
-              </div>
-            </div>
-          )}
-          <ProfileInfoRow
-            icon={Shield}
-            label="Роль"
-            value={getUserRoleLabel(user)}
-          />
-          {(user.profile_type || user.company) && (
-            <ProfileInfoRow
-              icon={Building2}
-              label="Тип профиля"
-              value={`${profileTypeLabel(user.profile_type)}${
-                user.profile_type === 'company' && user.legal_form
-                  ? ` · ${legalFormLabel(user.legal_form)}`
-                  : ''
-              }`}
-            />
-          )}
-          {user.company && (
-            <ProfileInfoRow
-              icon={Building2}
-              label="Компания"
-              value={
-                user.company_short_name
-                  ? `${user.company} (${user.company_short_name})`
-                  : user.company
-              }
-            />
-          )}
-          {user.phone && (
-            <ProfileInfoRow icon={Phone} label="Телефон" value={user.phone} />
-          )}
-          {user.offices?.length ? (
-            <div className="space-y-2" id="profile-offices">
+            )}
+            {user.birth_date && (
+              <ProfileInfoRow
+                icon={CalendarDays}
+                label="Дата рождения"
+                value={user.birth_date
+                  .slice(0, 10)
+                  .split('-')
+                  .reverse()
+                  .join('.')}
+              />
+            )}
+            {!tenantCompanyUser && user.company && (
               <ProfileInfoRow
                 icon={Building2}
-                label="Офисы"
-                value={formatTenantOffices(user.offices)}
+                label="Компания"
+                value={user.company}
               />
-              {user.offices.map((office) => (
-                <TenantOfficeCard key={office.id} office={office} />
-              ))}
-            </div>
-          ) : user.office ? (
-            <ProfileInfoRow
-              icon={Building2}
-              label="Офис"
-              value={`оф. ${user.office}${user.floor ? `, ${user.floor} эт.` : ''}`}
-            />
-          ) : null}
-        </div>
-
-        {tenantOwner && requisitesLoading && (
-          <div className="card p-5 mb-6 text-sm text-[var(--muted)] animate-pulse">
-            Загружаем реквизиты организации…
+            )}
           </div>
-        )}
-        {tenantOwner && requisites && (
-          <form
-            onSubmit={handleSubmitRequisites}
-            className="card p-6 space-y-5 mb-6"
-          >
-            <div>
-              <h2 className="font-semibold">
-                {requisites.profileType === 'company'
-                  ? 'Реквизиты организации'
-                  : 'Реквизиты физического лица'}
-              </h2>
-              <p className="text-sm text-[var(--muted)] mt-1">
-                Измените нужные данные. При отправке на подтверждение текущие
-                реквизиты останутся активными до решения администратора.
-              </p>
-            </div>
-
-            {requisites.changeRequest?.status === 'pending' && (
-              <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-                <div className="font-medium">
-                  Заявка на изменение реквизитов ожидает подтверждения
-                </div>
-                {requisites.changeRequest.createdAt && (
-                  <div className="mt-1 text-amber-900">
-                    Отправлена{' '}
-                    {new Date(
-                      requisites.changeRequest.createdAt,
-                    ).toLocaleString('ru-RU')}
-                  </div>
-                )}
-              </div>
-            )}
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              {requisiteFields(
-                requisites.profileType,
-                requisites.legalForm,
-              ).map((field) => (
-                <FormField
-                  key={field.path}
-                  id={`requisite-${field.path}`}
-                  label={field.label}
-                >
-                  <FormInput
-                    id={`requisite-${field.path}`}
-                    type={field.type || 'text'}
-                    value={getRequisiteValue(requisiteValues, field.path)}
-                    disabled={
-                      requisitesSaving ||
-                      requisites.changeRequest?.status === 'pending' ||
-                      requisites.editPolicy === 'locked' ||
-                      requisites.editPolicy === 'initial'
-                    }
-                    onChange={(event) =>
-                      setRequisiteValues((current) =>
-                        setRequisiteValue(
-                          current,
-                          field.path,
-                          event.target.value,
-                        ),
-                      )
-                    }
-                  />
-                </FormField>
-              ))}
-            </div>
-
-            {requisites.editPolicy === 'locked' ||
-            requisites.editPolicy === 'initial' ? (
-              <p className="text-sm text-[var(--muted)]">
-                {requisites.editPolicy === 'locked'
-                  ? 'Редактирование реквизитов отключено. Обратитесь к администратору.'
-                  : 'Администратор ещё не настроил редактирование реквизитов для этого профиля.'}
-              </p>
-            ) : (
-              <button
-                type="submit"
-                className="btn btn-primary text-sm"
-                disabled={
-                  requisitesSaving ||
-                  requisites.changeRequest?.status === 'pending'
-                }
-              >
-                {requisitesSaving
-                  ? 'Сохранение…'
-                  : requisites.editPolicy === 'self_service'
-                    ? 'Сохранить реквизиты'
-                    : 'Отправить на подтверждение'}
-              </button>
-            )}
-          </form>
-        )}
-
-        <div id="booking-contact" />
+        </section>
         {needsEmailVerification && (
-          <div className="card p-5 mb-6 border theme-alert-subtle space-y-4">
+          <div className="card p-5 border theme-alert-subtle space-y-4">
             <div className="flex items-start gap-3">
-              <Mail className="w-5 h-5 text-amber-800 shrink-0 mt-0.5" />
+              <Mail className="w-5 h-5 text-[var(--alert-text)] shrink-0 mt-0.5" />
               <div className="min-w-0">
-                <p className="font-medium text-amber-950">Подтвердите email</p>
-                <p className="text-sm text-amber-900/85 mt-1">
+                <p className="font-medium text-[var(--alert-text)]">
+                  Подтвердите email
+                </p>
+                <p className="text-sm text-[var(--alert-text)] mt-1">
                   Адрес <strong className="break-all">{user.email}</strong> ещё
                   не подтверждён. Мы отправим 4-значный код на эту почту.
                 </p>
@@ -1001,104 +816,336 @@ export default function ProfilePage() {
           </div>
         )}
 
-        {tenantOwner ? (
-          <form
-            onSubmit={handleSubmit}
-            className="card p-6 space-y-5"
-            noValidate
-          >
-            <div>
-              <h2 className="font-semibold mb-1">Запросить изменения</h2>
-              <p className="text-sm text-[var(--muted)]">
-                Email изменяется только администратором
-              </p>
-            </div>
-
-            <PersonNameFields
-              value={nameParts}
-              labels={getUserNameLabels('tenant')}
-              onChange={setNameParts}
-              errors={fieldErrors}
-              onClearError={clearFieldError}
-            />
-
-            <div className="form-grid-2">
-              <FormField id="birthDate" label="Дата рождения">
-                <FormInput
-                  id="birthDate"
-                  type="date"
-                  value={birthDate}
-                  onChange={(e) => setBirthDate(e.target.value)}
-                />
-              </FormField>
-              <FormField id="phone" label="Телефон">
-                <FormInput
-                  id="phone"
-                  type="tel"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder={ph.phone}
-                />
-              </FormField>
-              <FormField id="company" label="Компания">
-                <FormInput
-                  id="company"
-                  value={company}
-                  onChange={(e) => setCompany(e.target.value)}
-                  placeholder={ph.company}
-                />
-              </FormField>
-              <FormField id="profileType" label="Тип профиля">
-                <select
-                  id="profileType"
-                  className="input"
-                  value={profileType}
-                  onChange={(e) => {
-                    const next = e.target.value as 'individual' | 'company';
-                    setProfileType(next);
-                    setLegalForm(
-                      next === 'company' ? legalForm || 'ooo' : null,
-                    );
-                  }}
+        {tenantOwner && pending && (
+          <div className="card p-4 theme-alert-subtle">
+            <div className="flex items-start gap-3">
+              <Clock className="w-5 h-5 text-[var(--alert-text)] shrink-0 mt-0.5" />
+              <div className="text-sm">
+                <p className="font-medium text-[var(--alert-text)]">
+                  Ожидает подтверждения администратора
+                </p>
+                <p className="text-[var(--alert-text)] mt-1">
+                  Заявка от{' '}
+                  {new Date(pending.requested_at).toLocaleString('ru-RU')}
+                </p>
+                <p className="text-[var(--alert-text)] mt-2">
+                  Запрошено: <strong>{pending.full_name}</strong>
+                  {pending.company ? ` · ${pending.company}` : ''}
+                  {pending.phone ? ` · ${pending.phone}` : ''}
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-secondary text-xs mt-3"
+                  disabled={cancelling}
+                  onClick={handleCancel}
                 >
-                  <option value="individual">Физлицо</option>
-                  <option value="company">Компания</option>
-                </select>
-              </FormField>
-              {profileType === 'company' && (
-                <FormField id="legalForm" label="Правовая форма">
+                  {cancelling ? 'Отмена...' : 'Отменить заявку'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {tenantOwner && (
+          <details className={styles.fold} id="edit-profile">
+            <summary>
+              <PencilLine size={19} aria-hidden /> Изменить данные{' '}
+              <ChevronDown size={18} aria-hidden />
+            </summary>
+            <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+              <div>
+                <p className="text-sm text-[var(--muted)]">
+                  Изменения вступят в силу после подтверждения администратором.
+                  Только администратор может изменить почту.
+                </p>
+              </div>
+
+              <PersonNameFields
+                value={nameParts}
+                labels={getUserNameLabels('tenant')}
+                onChange={setNameParts}
+                errors={fieldErrors}
+                onClearError={clearFieldError}
+              />
+
+              <div className="form-grid-2">
+                <FormField id="birthDate" label="Дата рождения">
+                  <FormInput
+                    id="birthDate"
+                    type="date"
+                    value={birthDate}
+                    onChange={(e) => setBirthDate(e.target.value)}
+                  />
+                </FormField>
+                <FormField id="phone" label="Телефон">
+                  <FormInput
+                    id="phone"
+                    type="tel"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder={ph.phone}
+                  />
+                </FormField>
+                <FormField id="company" label="Компания">
+                  <FormInput
+                    id="company"
+                    value={company}
+                    onChange={(e) => setCompany(e.target.value)}
+                    placeholder={ph.company}
+                  />
+                </FormField>
+                <FormField id="profileType" label="Тип профиля">
                   <select
-                    id="legalForm"
+                    id="profileType"
                     className="input"
-                    value={legalForm || 'ooo'}
-                    onChange={(e) =>
-                      setLegalForm(e.target.value as 'ip' | 'ooo')
-                    }
+                    value={profileType}
+                    onChange={(e) => {
+                      const next = e.target.value as 'individual' | 'company';
+                      setProfileType(next);
+                      setLegalForm(
+                        next === 'company' ? legalForm || 'ooo' : null,
+                      );
+                    }}
                   >
-                    <option value="ooo">ООО</option>
-                    <option value="ip">ИП</option>
+                    <option value="individual">Физлицо</option>
+                    <option value="company">Компания</option>
                   </select>
                 </FormField>
-              )}
-              <FormField id="companyShortName" label="Краткое название">
-                <FormInput
-                  id="companyShortName"
-                  value={companyShortName}
-                  onChange={(e) => setCompanyShortName(e.target.value)}
-                  placeholder="для документов"
-                />
-              </FormField>
-            </div>
+                {profileType === 'company' && (
+                  <FormField id="legalForm" label="Правовая форма">
+                    <select
+                      id="legalForm"
+                      className="input"
+                      value={legalForm || 'ooo'}
+                      onChange={(e) =>
+                        setLegalForm(e.target.value as 'ip' | 'ooo')
+                      }
+                    >
+                      <option value="ooo">ООО</option>
+                      <option value="ip">ИП</option>
+                    </select>
+                  </FormField>
+                )}
+                <FormField id="companyShortName" label="Краткое название">
+                  <FormInput
+                    id="companyShortName"
+                    value={companyShortName}
+                    onChange={(e) => setCompanyShortName(e.target.value)}
+                    placeholder="для документов"
+                  />
+                </FormField>
+              </div>
 
-            <button type="submit" className="btn btn-primary" disabled={saving}>
-              {saving
-                ? 'Отправка...'
-                : pending
-                  ? 'Обновить заявку'
-                  : 'Отправить на подтверждение'}
-            </button>
-          </form>
-        ) : tenantEmployee ? (
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={saving}
+              >
+                {saving
+                  ? 'Отправка...'
+                  : pending
+                    ? 'Обновить заявку'
+                    : 'Отправить на подтверждение'}
+              </button>
+            </form>
+          </details>
+        )}
+        {(tenantCompanyUser || !!user.offices?.length || user.office) && (
+          <section
+            className={styles.organization}
+            aria-label="Компания и офисы"
+          >
+            {tenantCompanyUser && (
+              <div className={styles.company}>
+                <div
+                  className={`w-14 h-14 sm:w-20 sm:h-20 overflow-hidden flex items-center justify-center shrink-0 ${user.company_logo ? '' : 'rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface-muted)]'}`}
+                >
+                  {user.company_logo ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={user.company_logo}
+                      alt={user.company || 'Логотип'}
+                      className="w-full h-full object-contain"
+                    />
+                  ) : (
+                    <Building2 className="w-8 h-8 text-[var(--muted)]" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs text-[var(--muted)]">Компания</div>
+                  <div className="font-medium break-words">
+                    {user.company || 'Без названия'}
+                    {user.company_short_name &&
+                      user.company_short_name !== user.company &&
+                      ' (' + user.company_short_name + ')'}
+                  </div>
+                  {tenantOwner && (
+                    <div className="flex flex-wrap gap-2 mt-2">
+                      <label
+                        className={`btn btn-secondary text-xs cursor-pointer ${logoSaving ? 'opacity-60 pointer-events-none' : ''}`}
+                      >
+                        <Upload size={15} aria-hidden />
+                        {logoSaving
+                          ? 'Сохранение…'
+                          : user.company_logo
+                            ? 'Заменить логотип'
+                            : 'Загрузить логотип'}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="sr-only"
+                          disabled={logoSaving}
+                          onChange={handleCompanyLogoUpload}
+                        />
+                      </label>
+                      {user.company_logo ? (
+                        <button
+                          type="button"
+                          className="btn btn-secondary text-xs"
+                          disabled={logoSaving}
+                          onClick={() => void handleRemoveCompanyLogo()}
+                        >
+                          Убрать
+                        </button>
+                      ) : null}
+                    </div>
+                  )}
+                  {tenantOwner && (
+                    <p className="text-[11px] text-[var(--muted)] mt-1">
+                      До 80 КБ · Для пропусков компании
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {!!user.offices?.length ? (
+              <div id="profile-offices" className={styles.offices}>
+                <h2>
+                  {user.offices.length === 1
+                    ? 'Мой офис'
+                    : 'Мои офисы · ' + user.offices.length}
+                </h2>
+                {user.offices.map((office) => (
+                  <TenantOfficeCard key={office.id} office={office} />
+                ))}
+              </div>
+            ) : user.office ? (
+              <ProfileInfoRow
+                icon={Building2}
+                label="Офис"
+                value={[user.office, user.floor && user.floor + ' эт.']
+                  .filter(Boolean)
+                  .join(' · ')}
+              />
+            ) : null}
+          </section>
+        )}
+        {tenantOwner && requisitesLoading && (
+          <div className="card p-5 mb-6 text-sm text-[var(--muted)] animate-pulse">
+            Загружаем реквизиты организации…
+          </div>
+        )}
+        {tenantOwner && requisites && (
+          <details className={styles.fold}>
+            <summary>
+              <FileText size={19} aria-hidden /> Реквизиты{' '}
+              {requisites.changeRequest?.status === 'pending' && (
+                <small>На проверке</small>
+              )}
+              <ChevronDown size={18} aria-hidden />
+            </summary>
+            <form onSubmit={handleSubmitRequisites} className="space-y-5">
+              <div>
+                <h2 className="font-semibold">
+                  {requisites.profileType === 'company'
+                    ? 'Реквизиты организации'
+                    : 'Реквизиты физического лица'}
+                </h2>
+                <p className="text-sm text-[var(--muted)] mt-1">
+                  Измените нужные данные. При отправке на подтверждение текущие
+                  реквизиты останутся активными до решения администратора.
+                </p>
+              </div>
+
+              {requisites.changeRequest?.status === 'pending' && (
+                <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+                  <div className="font-medium">
+                    Заявка на изменение реквизитов ожидает подтверждения
+                  </div>
+                  {requisites.changeRequest.createdAt && (
+                    <div className="mt-1 text-amber-900">
+                      Отправлена{' '}
+                      {new Date(
+                        requisites.changeRequest.createdAt,
+                      ).toLocaleString('ru-RU')}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                {requisiteFields(
+                  requisites.profileType,
+                  requisites.legalForm,
+                ).map((field) => (
+                  <FormField
+                    key={field.path}
+                    id={`requisite-${field.path}`}
+                    label={field.label}
+                  >
+                    <FormInput
+                      id={`requisite-${field.path}`}
+                      type={field.type || 'text'}
+                      value={getRequisiteValue(requisiteValues, field.path)}
+                      disabled={
+                        requisitesSaving ||
+                        requisites.changeRequest?.status === 'pending' ||
+                        requisites.editPolicy === 'locked' ||
+                        requisites.editPolicy === 'initial'
+                      }
+                      onChange={(event) =>
+                        setRequisiteValues((current) =>
+                          setRequisiteValue(
+                            current,
+                            field.path,
+                            event.target.value,
+                          ),
+                        )
+                      }
+                    />
+                  </FormField>
+                ))}
+              </div>
+
+              {requisites.editPolicy === 'locked' ||
+              requisites.editPolicy === 'initial' ? (
+                <p className="text-sm text-[var(--muted)]">
+                  {requisites.editPolicy === 'locked'
+                    ? 'Редактирование реквизитов отключено. Обратитесь к администратору.'
+                    : 'Администратор ещё не настроил редактирование реквизитов для этого профиля.'}
+                </p>
+              ) : (
+                <button
+                  type="submit"
+                  className="btn btn-primary text-sm"
+                  disabled={
+                    requisitesSaving ||
+                    requisites.changeRequest?.status === 'pending'
+                  }
+                >
+                  {requisitesSaving
+                    ? 'Сохранение…'
+                    : requisites.editPolicy === 'self_service'
+                      ? 'Сохранить реквизиты'
+                      : 'Отправить на подтверждение'}
+                </button>
+              )}
+            </form>
+          </details>
+        )}
+
+        {tenantEmployee ? (
           <div className="card p-5 text-sm text-[var(--muted)]">
             Изменение профиля недоступно для сотрудников компании. Обратитесь к
             владельцу аккаунта арендатора.
@@ -1112,198 +1159,210 @@ export default function ProfilePage() {
         ) : null}
 
         {tenantOwner && (
-          <div className="card p-6 space-y-5 mt-6">
-            <div className="flex items-start gap-3">
-              <Users className="w-5 h-5 text-[var(--accent)] shrink-0 mt-0.5" />
-              <div>
-                <h2 className="font-semibold">Сотрудники компании</h2>
-                <p className="text-sm text-[var(--muted)] mt-1">
-                  Укажите email — сотруднику придёт ссылка (72 часа), он сам
-                  задаст пароль. Сотрудники видят все пропуска{' '}
-                  {user.company || 'компании'}. Максимум {employeeCap}{' '}
-                  сотрудника ({employees.length}/{employeeCap}).
-                </p>
+          <details className={styles.fold}>
+            <summary>
+              <Users size={19} aria-hidden /> Сотрудники{' '}
+              <small>
+                {employeesLoading
+                  ? '…'
+                  : employees.length + ' из ' + employeeCap}
+              </small>
+              <ChevronDown size={18} aria-hidden />
+            </summary>
+            <div className="space-y-5">
+              <div className="flex items-start gap-3">
+                <Users className="w-5 h-5 text-[var(--accent)] shrink-0 mt-0.5" />
+                <div>
+                  <h2 className="font-semibold">Сотрудники компании</h2>
+                  <p className="text-sm text-[var(--muted)] mt-1">
+                    Приглашение по почте действует 72 часа. Сотрудники видят все
+                    пропуска компании.
+                  </p>
+                </div>
               </div>
-            </div>
 
-            {employeesLoading ? (
-              <p className="text-sm text-[var(--muted)] animate-pulse">
-                Загрузка...
-              </p>
-            ) : employees.length > 0 ? (
-              <ul className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-lg">
-                {employees.map((employee) => {
-                  const pending = !!employee.invite_pending;
-                  const busy =
-                    removingEmployeeId === employee.id ||
-                    togglingEmployeeId === employee.id ||
-                    resendingInviteId === employee.id;
-                  const statusLabel = pending
-                    ? 'ожидает'
-                    : employee.is_active
-                      ? 'активен'
-                      : 'отключён';
-                  const statusClass = pending
-                    ? 'bg-amber-50 text-amber-800'
-                    : employee.is_active
-                      ? 'bg-emerald-50 text-emerald-700'
-                      : 'bg-slate-100 text-slate-600';
-                  return (
-                    <li
-                      key={employee.id}
-                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 text-sm"
-                    >
-                      <div className="min-w-0">
-                        <div className="font-medium flex flex-wrap items-center gap-2">
-                          {employee.full_name}
-                          <span
-                            className={`text-[10px] px-1.5 py-0.5 rounded-full ${statusClass}`}
-                          >
-                            {statusLabel}
-                          </span>
-                        </div>
-                        <div className="text-[var(--muted)] truncate">
-                          {employee.email}
-                        </div>
-                        {employee.role_label && (
-                          <div className="text-xs text-[var(--muted)] mt-0.5">
-                            {employee.role_label}
+              {employeesLoading ? (
+                <p className="text-sm text-[var(--muted)] animate-pulse">
+                  Загрузка...
+                </p>
+              ) : employees.length > 0 ? (
+                <ul className="divide-y divide-[var(--border)] border border-[var(--border)] rounded-lg">
+                  {employees.map((employee) => {
+                    const pending = !!employee.invite_pending;
+                    const busy =
+                      removingEmployeeId === employee.id ||
+                      togglingEmployeeId === employee.id ||
+                      resendingInviteId === employee.id;
+                    const statusLabel = pending
+                      ? 'ожидает'
+                      : employee.is_active
+                        ? 'активен'
+                        : 'отключён';
+                    const statusClass = pending
+                      ? 'bg-amber-50 text-amber-800'
+                      : employee.is_active
+                        ? 'bg-emerald-50 text-emerald-700'
+                        : 'bg-slate-100 text-slate-600';
+                    return (
+                      <li
+                        key={employee.id}
+                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 text-sm"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-medium flex flex-wrap items-center gap-2">
+                            {employee.full_name}
+                            <span
+                              className={`text-[10px] px-1.5 py-0.5 rounded-full ${statusClass}`}
+                            >
+                              {statusLabel}
+                            </span>
                           </div>
-                        )}
-                        {pending && (
-                          <div className="text-xs text-amber-800/90 mt-1">
-                            Письмо с ссылкой отправлено. Действует 72 часа.
+                          <div className="text-[var(--muted)] break-words">
+                            {employee.email}
                           </div>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap gap-2 shrink-0">
-                        {pending && (
+                          {employee.role_label && (
+                            <div className="text-xs text-[var(--muted)] mt-0.5">
+                              {employee.role_label}
+                            </div>
+                          )}
+                          {pending && (
+                            <div className="text-xs text-[var(--alert-text)] mt-1">
+                              Ссылка из письма действует 72 часа.
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-2 shrink-0">
+                          {pending && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary text-xs"
+                              disabled={busy}
+                              onClick={() =>
+                                void handleResendInvite(employee.id)
+                              }
+                            >
+                              {resendingInviteId === employee.id
+                                ? 'Отправка…'
+                                : 'Отправить снова'}
+                            </button>
+                          )}
+                          {!pending && (
+                            <button
+                              type="button"
+                              className="btn btn-secondary text-xs"
+                              disabled={busy}
+                              onClick={() =>
+                                void handleToggleEmployee(
+                                  employee.id,
+                                  !employee.is_active,
+                                )
+                              }
+                            >
+                              {togglingEmployeeId === employee.id
+                                ? 'Сохранение...'
+                                : employee.is_active
+                                  ? 'Отключить'
+                                  : 'Включить'}
+                            </button>
+                          )}
                           <button
                             type="button"
-                            className="btn btn-secondary text-xs"
-                            disabled={busy}
-                            onClick={() => void handleResendInvite(employee.id)}
-                          >
-                            {resendingInviteId === employee.id
-                              ? 'Отправка…'
-                              : 'Отправить снова'}
-                          </button>
-                        )}
-                        {!pending && (
-                          <button
-                            type="button"
-                            className="btn btn-secondary text-xs"
+                            className="btn btn-danger text-xs"
                             disabled={busy}
                             onClick={() =>
-                              void handleToggleEmployee(
+                              void handleRemoveEmployee(
                                 employee.id,
-                                !employee.is_active,
+                                employee.full_name,
                               )
                             }
                           >
-                            {togglingEmployeeId === employee.id
-                              ? 'Сохранение...'
-                              : employee.is_active
-                                ? 'Отключить'
-                                : 'Включить'}
+                            {removingEmployeeId === employee.id
+                              ? 'Удаление...'
+                              : 'Удалить'}
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          className="btn btn-danger text-xs"
-                          disabled={busy}
-                          onClick={() =>
-                            void handleRemoveEmployee(
-                              employee.id,
-                              employee.full_name,
-                            )
-                          }
-                        >
-                          {removingEmployeeId === employee.id
-                            ? 'Удаление...'
-                            : 'Удалить'}
-                        </button>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <p className="text-sm text-[var(--muted)]">
-                Пока нет добавленных сотрудников
-              </p>
-            )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="text-sm text-[var(--muted)]">
+                  Пока нет добавленных сотрудников
+                </p>
+              )}
 
-            {employees.length >= employeeCap ? (
-              <div className="border-t border-[var(--border)] pt-5 text-sm text-[var(--muted)]">
-                Достигнут лимит: не более {employeeCap} сотрудников в компании.
-                Чтобы добавить нового, удалите одного из текущих.
-              </div>
-            ) : (
-              <form
-                onSubmit={handleAddEmployee}
-                className="border-t border-[var(--border)] pt-5 space-y-4"
-                noValidate
-              >
-                <div className="flex items-center gap-2 text-sm font-medium">
-                  <UserPlus className="w-4 h-4" />
-                  Пригласить сотрудника
+              {employees.length >= employeeCap ? (
+                <div className="border-t border-[var(--border)] pt-5 text-sm text-[var(--muted)]">
+                  Достигнут лимит: не более {employeeCap} сотрудников в
+                  компании. Чтобы добавить нового, удалите одного из текущих.
                 </div>
-                <PersonNameFields
-                  value={employeeNameParts}
-                  labels={getUserNameLabels('tenant')}
-                  onChange={setEmployeeNameParts}
-                  errors={fieldErrors}
-                  onClearError={clearFieldError}
-                />
-                <div className="form-grid-2">
-                  <FormField
-                    id="employeeEmail"
-                    label="Email"
-                    required
-                    error={fieldErrors.email}
-                    hint="На этот адрес уйдёт ссылка"
-                  >
-                    <FormInput
-                      id="employeeEmail"
-                      type="email"
-                      value={employeeEmail}
-                      onChange={(e) => {
-                        setEmployeeEmail(e.target.value);
-                        clearFieldError('email');
-                      }}
-                      invalid={!!fieldErrors.email}
-                      placeholder={ph.employeeEmail}
-                    />
-                  </FormField>
-                  <FormField id="employeePhone" label="Телефон">
-                    <FormInput
-                      id="employeePhone"
-                      type="tel"
-                      value={employeePhone}
-                      onChange={(e) => setEmployeePhone(e.target.value)}
-                      placeholder={ph.phone}
-                    />
-                  </FormField>
-                  <FormField id="employeeBirthDate" label="Дата рождения">
-                    <FormInput
-                      id="employeeBirthDate"
-                      type="date"
-                      value={employeeBirthDate}
-                      onChange={(e) => setEmployeeBirthDate(e.target.value)}
-                    />
-                  </FormField>
-                </div>
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={employeeSaving}
+              ) : (
+                <form
+                  onSubmit={handleAddEmployee}
+                  className="border-t border-[var(--border)] pt-5 space-y-4"
+                  noValidate
                 >
-                  {employeeSaving ? 'Отправка…' : 'Отправить приглашение'}
-                </button>
-              </form>
-            )}
-          </div>
+                  <div className="flex items-center gap-2 text-sm font-medium">
+                    <UserPlus className="w-4 h-4" />
+                    Пригласить сотрудника
+                  </div>
+                  <PersonNameFields
+                    idPrefix="employee"
+                    value={employeeNameParts}
+                    labels={getUserNameLabels('tenant')}
+                    onChange={setEmployeeNameParts}
+                    errors={fieldErrors}
+                    onClearError={clearFieldError}
+                  />
+                  <div className="form-grid-2">
+                    <FormField
+                      id="employeeEmail"
+                      label="Email"
+                      required
+                      error={fieldErrors.email}
+                      hint="На этот адрес уйдёт ссылка"
+                    >
+                      <FormInput
+                        id="employeeEmail"
+                        type="email"
+                        value={employeeEmail}
+                        onChange={(e) => {
+                          setEmployeeEmail(e.target.value);
+                          clearFieldError('email');
+                        }}
+                        invalid={!!fieldErrors.email}
+                        placeholder={ph.employeeEmail}
+                      />
+                    </FormField>
+                    <FormField id="employeePhone" label="Телефон">
+                      <FormInput
+                        id="employeePhone"
+                        type="tel"
+                        value={employeePhone}
+                        onChange={(e) => setEmployeePhone(e.target.value)}
+                        placeholder={ph.phone}
+                      />
+                    </FormField>
+                    <FormField id="employeeBirthDate" label="Дата рождения">
+                      <FormInput
+                        id="employeeBirthDate"
+                        type="date"
+                        value={employeeBirthDate}
+                        onChange={(e) => setEmployeeBirthDate(e.target.value)}
+                      />
+                    </FormField>
+                  </div>
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={employeeSaving}
+                  >
+                    {employeeSaving ? 'Отправка…' : 'Отправить приглашение'}
+                  </button>
+                </form>
+              )}
+            </div>
+          </details>
         )}
       </div>
     </ProtectedLayout>

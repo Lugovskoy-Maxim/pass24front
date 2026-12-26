@@ -15,7 +15,15 @@ const {
 const { validateAttachment } = require('../dist/operations/operations.support');
 
 (async () => {
-  const result = {};
+  const result = {
+    sms: {
+      textSignConfigured: Boolean(process.env.SMSAERO_TEXT_SIGN?.trim()),
+      credentialsConfigured: Boolean(
+        process.env.SMSAERO_EMAIL?.trim() && process.env.SMSAERO_API_KEY?.trim(),
+      ),
+      mobileAuthSignConfigured: Boolean(process.env.SMSAERO_SIGN?.trim()),
+    },
+  };
   const bitrix = new Bitrix24Client(new ConfigService());
   result.bitrix = {
     enabled: bitrix.enabled(),

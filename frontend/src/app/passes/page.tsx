@@ -1,5 +1,7 @@
 'use client';
 import { ReviewLink } from '@/components/ResidentUpdates';
+import { PassDateFilter } from '@/components/PassDateFilter';
+import { isValidVisitDateString } from '@/lib/local-date';
 
 import { Suspense, useEffect, useState, useCallback, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -12,6 +14,7 @@ import {
   Plus,
   Printer,
   Search,
+  RotateCcw,
   Table2,
 } from 'lucide-react';
 import { ProtectedLayout } from '@/components/ProtectedLayout';
@@ -80,14 +83,24 @@ function PassesPageContent() {
   const [loadingMore, setLoadingMore] = useState(false);
   const visibleCountRef = useRef(0);
   const [search, setSearch] = useState('');
-  const debouncedSearch = useDebounce(search, 1000);
+  const delayedSearch = useDebounce(search, 300);
+  const debouncedSearch = search.trim() ? delayedSearch.trim() : '';
   const [statusFilter, setStatusFilter] = useState('');
   const [dateFilter, setDateFilter] = useState('');
   const filterKey = user ? 'pass-filters:' + user.id : '';
   const [initialized, setInitialized] = useState('');
   const listPosition = useRef<number | null>(null);
+  const requestedDate = searchParams.get('date') || '';
+  const requestedActive = searchParams.get('status') === 'active';
   useEffect(() => {
     if (!filterKey || initialized === filterKey) return;
+    if (isValidVisitDateString(requestedDate) || requestedActive) {
+      setDateFilter(isValidVisitDateString(requestedDate) ? requestedDate : '');
+      setStatusFilter(requestedActive ? 'active' : '');
+      setSearch('');
+      setInitialized(filterKey);
+      return;
+    }
     try {
       const data = JSON.parse(sessionStorage.getItem(filterKey) || '{}');
       if (typeof data.search === 'string') setSearch(data.search);
@@ -96,7 +109,13 @@ function PassesPageContent() {
       if (typeof data.dateFilter === 'string') setDateFilter(data.dateFilter);
     } catch {}
     setInitialized(filterKey);
-  }, [filterKey, initialized]);
+  }, [filterKey, initialized, requestedDate, requestedActive]);
+  function changeDate(value: string) {
+    setDateFilter(value);
+    if (requestedDate || requestedActive)
+      router.replace('/passes', { scroll: false });
+  }
+  const filtered = Boolean(search || dateFilter || statusFilter);
   useEffect(() => {
     if (!filterKey || filterKey !== initialized) return;
     try {
@@ -137,8 +156,10 @@ function PassesPageContent() {
   const canPrintPass = (pass: Pass) =>
     isAwaitingEntry(pass.status) || pass.status === 'active';
 
+  const requestId = useRef(0);
   const load = useCallback(
     (options?: { silent?: boolean; append?: boolean }) => {
+      const current = ++requestId.current;
       const silent = options?.silent;
       const append = options?.append;
       if (!silent && !append) {
@@ -161,6 +182,8 @@ function PassesPageContent() {
           offset,
         })
         .then((data) => {
+          if (current !== requestId.current) return [];
+          setLoadError('');
           setPasses((prev) =>
             append ? [...prev, ...data.passes] : data.passes,
           );
@@ -169,14 +192,15 @@ function PassesPageContent() {
           return data.passes;
         })
         .catch((err) => {
-          if (!silent && !append) {
+          if (current === requestId.current && !silent && !append) {
             setLoadErrorCause(err);
             setLoadError(getErrorMessage(err, 'Ошибка загрузки'));
           }
           return [] as Pass[];
         })
         .finally(() => {
-          if (!silent && !append) setLoading(false);
+          if (current === requestId.current && !silent && !append)
+            setLoading(false);
         });
     },
     [statusFilter, debouncedSearch, dateFilter],
@@ -196,11 +220,14 @@ function PassesPageContent() {
     }
   }, [load, loadingMore, hasMore]);
 
+  const ready = canViewPassesList && initialized === filterKey;
   useEffect(() => {
-    load();
-  }, [load]);
+    if (ready) load();
+  }, [load, ready]);
 
-  useAutoRefresh(() => load({ silent: true }), { enabled: !actionLoading });
+  useAutoRefresh(() => load({ silent: true }), {
+    enabled: ready && !loading && !loadingMore && !actionLoading,
+  });
 
   const closeDetail = useCallback(() => {
     setSelected(null);
@@ -412,25 +439,24 @@ function PassesPageContent() {
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--muted)]" />
               <input
                 className="input input--icon-left w-full"
+                type="search"
                 aria-label="Поиск пропусков"
                 placeholder={labels.passes.searchPlaceholder}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
-            <input
-              className="input input--auto"
-              type="date"
-              aria-label="Дата визита"
-              value={dateFilter}
-              onChange={(e) => setDateFilter(e.target.value)}
-            />
+            <PassDateFilter value={dateFilter} onChange={changeDate} />
             <div className="select-wrap select-wrap--auto">
               <select
                 className="input input--auto"
                 aria-label="Статус пропуска"
                 value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value);
+                  if (requestedActive)
+                    router.replace('/passes', { scroll: false });
+                }}
               >
                 <option value="">{labels.passes.allStatuses}</option>
                 {ALL_STATUSES.map((status) => (
@@ -452,6 +478,19 @@ function PassesPageContent() {
               <Download className="w-4 h-4" />
               {labels.buttons.export}
             </button>
+            {filtered && (
+              <button
+                type="button"
+                className="btn btn-secondary col-span-full sm:justify-self-start"
+                onClick={() => {
+                  setSearch('');
+                  setStatusFilter('');
+                  changeDate('');
+                }}
+              >
+                <RotateCcw size={16} aria-hidden /> Сбросить фильтры
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -486,9 +525,11 @@ function PassesPageContent() {
                 icon={Inbox}
                 title={labels.passes.notFound}
                 description={
-                  canCreate
-                    ? 'Закажите первый пропуск для посетителя или курьера'
-                    : undefined
+                  filtered
+                    ? 'Измените запрос или сбросьте фильтры'
+                    : canCreate
+                      ? 'Закажите первый пропуск для посетителя или курьера'
+                      : undefined
                 }
               />
             </div>

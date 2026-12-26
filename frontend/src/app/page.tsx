@@ -1,152 +1,199 @@
 'use client';
-import { TenantStart } from '@/components/TenantStart';
-import { ResidentUpdates } from '@/components/ResidentUpdates';
 
 import Link from 'next/link';
 import {
   ArrowRight,
   CalendarDays,
-  Dumbbell,
+  ChevronRight,
+  ClipboardList,
   IdCard,
+  ListChecks,
   MessageSquareText,
+  MessageSquarePlus,
+  Settings2,
+  UserRound,
+  type LucideIcon,
 } from 'lucide-react';
 import { ProtectedLayout } from '@/components/ProtectedLayout';
+import { TenantHome } from './TenantHome';
+import { ResidentUpdates } from '@/components/ResidentUpdates';
+import { VisitOverview } from '@/components/VisitOverview';
 import { useConfig } from '@/hooks/useConfig';
 import { useAuth } from '@/lib/auth';
+import { useWorkQueue } from '@/hooks/useWorkQueue';
+import { WorkQueueBadge } from '@/components/WorkQueueIndicator';
 import {
   canCreateTenantServiceRequests,
   canManageBookings,
   canOrderPasses,
+  canUseReception,
   canUseTenantServiceRequests,
-  isAwaitingAdminApproval,
+  canViewPasses,
+  getUserRoleLabel,
+  hasAnyPermission,
+  hasPermission,
+  isAdminPanelUser,
   isTenantCompanyUser,
 } from '@/lib/permissions';
 import styles from './home.module.css';
 
+type Action = {
+  href: string;
+  title: string;
+  description: string;
+  icon: LucideIcon;
+  count?: number;
+};
+
 export default function Home() {
   const { user } = useAuth();
   const config = useConfig();
-  const awaitingApproval = isAwaitingAdminApproval(user);
-  const hasOffice = Boolean(user?.offices?.length);
-  const noOffice = 'Нет закреплённого офиса';
-  const noAccess = 'Недоступно для вашей роли';
+  const { counts, stale } = useWorkQueue();
+  const active = user?.is_active !== false;
+  if (isTenantCompanyUser(user)) return <TenantHome />;
+  const admin = isAdminPanelUser(user);
+  const reception = canUseReception(user);
+  const journal =
+    reception &&
+    hasAnyPermission(
+      user,
+      'passes.reception',
+      'passes.view_all',
+      'admin.panel',
+    );
+  const office = user?.offices?.length === 1 ? user.offices[0] : null;
+  const actions: Action[] = [];
 
-  const actions = [
-    {
-      href: '/passes/new',
-      title: 'Заказать пропуск',
-      description: 'Для гостей, доставки и подрядчиков',
-      icon: IdCard,
-      featured: true,
-      unavailable: canOrderPasses(user)
-        ? null
-        : isTenantCompanyUser(user) && !hasOffice
-          ? noOffice
-          : noAccess,
-    },
-    {
-      href: '/requests?new=1',
-      title: 'Сервисное обращение',
-      description: 'Связаться с сервисной службой',
-      icon: MessageSquareText,
-      unavailable: canCreateTenantServiceRequests(user, config)
-        ? null
-        : canUseTenantServiceRequests(user, config)
-          ? hasOffice
-            ? noAccess
-            : noOffice
-          : 'Раздел сейчас недоступен',
-    },
-    {
-      href: '/gym',
-      title: 'Спортзал',
-      description: 'Информация о спортзале',
-      icon: Dumbbell,
-      comingSoon: true,
-    },
-    {
-      href: '/admin/booking-requests',
-      title: 'Бронирование переговорной',
-      description: 'Выбрать комнату и время',
-      icon: CalendarDays,
-      comingSoon: !canManageBookings(user),
-      unavailable: null,
-    },
-  ];
+  if (active) {
+    if (reception)
+      actions.push({
+        href: '/control',
+        title: journal ? 'Журнал визитов' : 'Проверить пропуск',
+        description: 'Поиск по имени, номеру или QR-коду',
+        icon: ClipboardList,
+      });
+    if (admin && hasPermission(user, 'support.manage'))
+      actions.push({
+        href: '/admin/service-requests?needs_action=1',
+        title: 'Сервисные заявки',
+        description: 'Требуют внимания',
+        icon: MessageSquareText,
+        count: counts?.support,
+      });
+    if (canManageBookings(user))
+      actions.push({
+        href: '/admin/booking-requests?tab=pending',
+        title: 'Бронирования',
+        description: 'На согласовании',
+        icon: CalendarDays,
+        count: counts?.bookings,
+      });
+    if (canOrderPasses(user))
+      actions.push({
+        href: '/passes/new',
+        title: 'Заказать пропуск',
+        description: 'Для гостя, курьера или подрядчика',
+        icon: IdCard,
+      });
+    if (canCreateTenantServiceRequests(user, config))
+      actions.push({
+        href: '/requests?new=1',
+        title: 'Создать обращение',
+        description: 'Связаться с сервисной службой',
+        icon: MessageSquarePlus,
+      });
+    if (canViewPasses(user))
+      actions.push({
+        href: '/passes',
+        title: 'Все пропуска',
+        description: canOrderPasses(user)
+          ? 'Найти или повторить визит'
+          : 'Поиск по дате и статусу',
+        icon: ListChecks,
+      });
+    if (canUseTenantServiceRequests(user, config))
+      actions.push({
+        href: '/requests',
+        title: 'Мои обращения',
+        description: 'Статусы и переписка',
+        icon: MessageSquareText,
+      });
+    if (admin)
+      actions.push({
+        href: '/admin',
+        title: 'Управление',
+        description: 'Панель администратора',
+        icon: Settings2,
+      });
+  }
+  if (actions.length <= 1)
+    actions.push({
+      href: '/profile',
+      title: 'Мой профиль',
+      description: 'Данные аккаунта',
+      icon: UserRound,
+    });
 
   return (
     <ProtectedLayout>
       <div className={styles.home}>
-        <h1 id="home-title" className="sr-only">
-          Главная
-        </h1>
-
-        <nav className={styles.actions} aria-labelledby="home-title">
+        <header className={styles.heading}>
+          <h1>Рабочее место</h1>
+          <p>
+            {[
+              getUserRoleLabel(user),
+              office?.businessCenterName,
+              office?.number && 'Офис ' + office.number,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+        </header>
+        <nav className={styles.actions} aria-label="Быстрые действия">
           {actions.map(
-            ({
-              href,
-              title,
-              description,
-              icon: Icon,
-              featured,
-              comingSoon,
-              unavailable,
-            }) => {
-              const reason = comingSoon
-                ? 'Скоро'
-                : awaitingApproval
-                  ? 'Аккаунт ждёт подтверждения'
-                  : unavailable;
-              const label = (
-                <>
-                  <span className={styles.icon}>
-                    <Icon size={22} aria-hidden="true" />
-                  </span>
-                  <span className={styles.content}>
-                    <span className={styles.label}>{title}</span>
-                    {comingSoon ? (
-                      <span className={styles.status}>{reason}</span>
-                    ) : (
-                      <span className={styles.detail}>
-                        {reason ?? description}
-                      </span>
-                    )}
-                  </span>
-                </>
-              );
-
-              return reason ? (
-                <button
-                  key={href}
-                  data-home-action={href}
-                  className={styles.action}
-                  type="button"
-                  disabled
-                >
-                  {label}
-                </button>
-              ) : (
-                <Link
-                  key={href}
-                  data-home-action={href}
-                  href={href}
-                  className={styles.action}
-                  data-featured={featured || undefined}
-                >
-                  {label}
-                  <span className={styles.arrow} aria-hidden="true">
-                    <ArrowRight size={17} />
-                  </span>
-                </Link>
-              );
-            },
+            ({ href, title, description, icon: Icon, count }, index) => (
+              <Link
+                key={href}
+                href={href}
+                data-home-action={href}
+                className={index === 0 ? styles.primary : styles.action}
+              >
+                {index === 0 && (
+                  <div className={styles.facade} aria-hidden="true" />
+                )}
+                <span className={styles.icon}>
+                  <Icon size={22} aria-hidden />
+                </span>
+                <span className={styles.content}>
+                  <span className={styles.label}>{title}</span>
+                  <span className={styles.detail}>{description}</span>
+                </span>
+                {count !== undefined && !stale && (
+                  <WorkQueueBadge count={count} />
+                )}
+                {index === 0 ? (
+                  <ArrowRight aria-hidden />
+                ) : (
+                  <ChevronRight size={17} aria-hidden />
+                )}
+              </Link>
+            ),
           )}
         </nav>
-        {user && isTenantCompanyUser(user) && (
-          <TenantStart key={user.id} user={user} />
+        {admin && stale && (
+          <p className="mt-2 text-sm text-[var(--muted)]">
+            Счётчики заявок временно недоступны
+          </p>
         )}
-        {user && user.is_active !== false && (
-          <div className="mt-4">
+        {active && user && (journal || canViewPasses(user)) && (
+          <VisitOverview
+            key={'visits-' + user.id}
+            journal={journal}
+            center={office?.businessCenterName}
+          />
+        )}
+        {user && active && (
+          <div className="mt-5">
             <ResidentUpdates />
           </div>
         )}
