@@ -169,6 +169,16 @@ export function qualityDirectory(
         return { office, tenant: owner, reason: 'owner' };
     }
     const conflict = (): QualityMatch => ({ office, reason: 'conflict' });
+    // No directory entry at all: the linked CRM company is the only recipient.
+    if (
+      !fixed &&
+      !byTitle.length &&
+      !byCompany.length &&
+      !linked.length &&
+      !input.subject &&
+      input.companyId
+    )
+      return { office, reason: 'none' };
     if (
       !fixed &&
       ((byTitle.length && byCompany.length && !overlap.length) ||

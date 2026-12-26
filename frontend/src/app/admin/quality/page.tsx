@@ -32,7 +32,7 @@ interface RatingRequest {
   deliveryStatus?: 'sending' | 'sent' | 'failed';
   deliveryChannel?: 'email' | 'sms';
   emailFailed?: boolean;
-  recipientSource?: 'bitrix' | 'pass';
+  recipientSource?: 'bitrix' | 'bitrix_company' | 'pass';
 }
 
 interface Ticket {
@@ -72,7 +72,13 @@ const deliveryNotes: Record<string, string> = {
   url: 'Не задан адрес сайта',
   contact: 'Нет почты и телефона',
   channel: 'Канал отправки не настроен',
+  sms: 'Нет доступной подписи СМС',
 };
+function recipientLabel(request: RatingRequest) {
+  if (request.recipientSource === 'pass') return 'Арендатор PASS';
+  if (request.recipientSource === 'bitrix_company') return 'Компания Битрикс24';
+  return 'Контакт Битрикс24';
+}
 function deliveryLabel(request: RatingRequest) {
   if (!request.deliveryChannel) return '';
   const channel = request.deliveryChannel === 'sms' ? 'СМС' : 'Письмо';
@@ -80,7 +86,7 @@ function deliveryLabel(request: RatingRequest) {
     return channel + ' · ошибка отправки';
   if (request.deliveryStatus === 'sending') return channel + ' · отправка';
   return request.emailFailed
-    ? 'СМС после ошибки почты'
+    ? 'СМС отправлено после ошибки почты'
     : channel + ' · отправлено';
 }
 
@@ -590,6 +596,10 @@ export default function QualityPage() {
                 <tbody>
                   {data.tickets.map((ticket) => {
                     const latest = ticket.requests?.at(-1);
+                    const delivery = ticket.requests
+                      ?.slice()
+                      .reverse()
+                      .find((r) => r.deliveryChannel);
                     const answers = (ticket.requests ?? [])
                       .flatMap(({ answer }) => (answer ? [answer] : []))
                       .sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
@@ -742,18 +752,13 @@ export default function QualityPage() {
                               {dateFormatter.format(new Date(latest.createdAt))}
                             </small>
                           )}
-                          {latest?.deliveryChannel && (
-                            <small
-                              title={
-                                latest.recipientSource === 'pass'
-                                  ? 'Контакт из PASS'
-                                  : 'Контакт из Битрикс24'
-                              }
-                            >
-                              {deliveryLabel(latest)}
+                          {delivery && (
+                            <small>
+                              {deliveryLabel(delivery)} ·{' '}
+                              {recipientLabel(delivery)}
                             </small>
                           )}
-                          {!latest && ticket.deliverySkipped && (
+                          {!answer && !delivery && ticket.deliverySkipped && (
                             <small>
                               Без отправки ·{' '}
                               {deliveryNotes[ticket.deliverySkipped]}
@@ -840,6 +845,29 @@ export default function QualityPage() {
                                   .filter(Boolean)
                                   .join(' · ')}
                               </p>
+                              {ticket.ratingAvailable && (
+                                <div
+                                  className="rounded-lg bg-[var(--surface-muted)] px-3 py-2 text-sm"
+                                  role="status"
+                                >
+                                  <strong>Автоотправка оценки</strong>
+                                  <p>
+                                    {delivery
+                                      ? deliveryLabel(delivery) +
+                                        ' · ' +
+                                        recipientLabel(delivery)
+                                      : answer
+                                        ? 'Оценка получена'
+                                        : ticket.excluded
+                                          ? 'Заявка исключена из отчёта'
+                                          : ticket.deliverySkipped
+                                            ? deliveryNotes[
+                                                ticket.deliverySkipped
+                                              ]
+                                            : 'Для новых обращений ссылка отправляется при закрытии.'}
+                                  </p>
+                                </div>
+                              )}
                               <div className="review-flags">
                                 <label className="block">
                                   <input

@@ -19,6 +19,63 @@ describe('SMS Aero Mobile ID authentication', () => {
     }) as Response;
   afterEach(() => jest.restoreAllMocks());
 
+  it('uses an active MStyle sender for ratings without changing the login channel', async () => {
+    const sms = new SmsService(
+      new ConfigService({
+        SMSAERO_EMAIL: 'user@example.org',
+        SMSAERO_API_KEY: 'key',
+        SMSAERO_TEXT_SIGN: '',
+        SMSAERO_SIGN: 'mobile',
+      }),
+    );
+    const fetchMock = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          success: true,
+          data: {
+            0: { name: 'MStyle', status: 2 },
+            1: { name: 'M-Style', status: 1, extendStatus: 'active' },
+            totalCount: '2',
+          },
+        }),
+      } as Response)
+      .mockResolvedValue(response(0));
+    expect(await sms.ratingTextEnabled()).toBe(true);
+    expect(sms.textEnabled()).toBe(false);
+    await sms.sendRatingText('79991234567', 'Оцените заявку');
+    expect(fetchMock.mock.calls[0][0]).toContain('/sign/list');
+    expect(
+      new URLSearchParams(String(fetchMock.mock.calls[1][1]?.body)).get('sign'),
+    ).toBe('M-Style');
+  });
+
+  it('does not send with an unapproved or unrelated sender', async () => {
+    const sms = new SmsService(
+      new ConfigService({
+        SMSAERO_EMAIL: 'user@example.org',
+        SMSAERO_API_KEY: 'key',
+        SMSAERO_TEXT_SIGN: '',
+      }),
+    );
+    const f = jest.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        success: true,
+        data: {
+          0: { name: 'MStyle', status: 0 },
+          1: { name: 'Other', status: 1 },
+          2: { name: 'SMS Aero', status: 1 },
+        },
+      }),
+    } as Response);
+    await expect(
+      sms.sendRatingText('79991234567', 'Оцените заявку'),
+    ).rejects.toThrow('Нет подписи');
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+
   it('asks SMS Aero to shorten links in ordinary messages', async () => {
     const fetchMock = jest
       .spyOn(globalThis, 'fetch')

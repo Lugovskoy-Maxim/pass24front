@@ -19,6 +19,15 @@ import { OperationsStore } from '../../operations/operations.store';
 import { SmsService } from '../../sms/sms.service';
 import { Bitrix24Client, Bitrix24Error } from './bitrix24.client';
 
+type CrmContact = {
+  TITLE?: string;
+  EMAIL?: { VALUE?: string }[];
+  PHONE?: { VALUE?: string }[];
+};
+
+const isRatingStage = (name?: string) =>
+  /^\s*(Можно закрывать|Сделка успешна)\s*$/i.test(name ?? '');
+
 interface QualityDeal {
   ID: string;
   TITLE: string;
@@ -89,7 +98,14 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
         ?.trim();
       const emailField =
         field && /^UF_CRM_[A-Z0-9_]+$/i.test(field) ? field : undefined;
-      const companies = new Map<number, string>();
+      const companies = new Map<number, CrmContact>();
+      // Keep the first scan boundary even when CRM reports a change late.
+      const sameFunnel =
+        checkpoint?.categoryId === funnel.id &&
+        checkpoint.scannedAt instanceof Date;
+      const automaticSince = sameFunnel
+        ? (checkpoint.automaticSince ?? checkpoint.scannedAt)
+        : startedAt;
       let afterId = 0;
       while (true) {
         const { result } = await this.client.call<QualityDeal[]>(
@@ -170,14 +186,18 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
               { projection: { _id: 1 } },
             ));
           // The Pass CRM worker writes the resolved tenant company to the deal.
-          const companyId = Number(deal.COMPANY_ID) || null;
+          const companyId =
+            /^[1-9]\d*$/.test(deal.COMPANY_ID) &&
+            Number.isSafeInteger(Number(deal.COMPANY_ID))
+              ? Number(deal.COMPANY_ID)
+              : null;
           if (companyId && !companies.has(companyId)) {
             try {
-              const { result } = await this.client.call<{ TITLE?: string }>(
+              const { result } = await this.client.call<CrmContact>(
                 'crm.company.get',
                 { id: companyId },
               );
-              companies.set(companyId, String(result?.TITLE ?? '').trim());
+              companies.set(companyId, result ?? {});
             } catch (error) {
               if (
                 !(error instanceof Bitrix24Error) ||
@@ -190,10 +210,11 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
                 ].includes(error.code.toLowerCase())
               )
                 throw error;
-              companies.set(companyId, '');
+              companies.set(companyId, {});
             }
           }
-          const company = companyId ? companies.get(companyId) : '';
+          const companyCard = companyId ? companies.get(companyId) : undefined;
+          const company = String(companyCard?.TITLE ?? '').trim();
           const input = {
             title: deal.TITLE,
             company,
@@ -205,8 +226,38 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
           const id = localReview ? localReview._id : String(dealId);
           const existing = await tickets.findOne(
             { _id: id },
-            { projection: { officeId: 1 } },
+            {
+              projection: {
+                officeId: 1,
+                stageId: 1,
+                stageName: 1,
+                ratingStageSeen: 1,
+                deliveryPending: 1,
+              },
+            },
           );
+          const stageName = stages.get(deal.STAGE_ID) ?? deal.STAGE_ID;
+          const ready = isRatingStage(stageName);
+          const previouslyReady =
+            existing?.ratingStageSeen ??
+            (existing?.stageId
+              ? isRatingStage(
+                  stages.get(existing.stageId) ?? existing.stageName,
+                )
+              : undefined);
+          const eventTime = Number.isFinite(movedAt.getTime())
+            ? movedAt
+            : createdAt;
+          const recent =
+            eventTime.getTime() >= automaticSince.getTime() - 1000 &&
+            eventTime <= startedAt;
+          const deliver =
+            !localReview &&
+            sameFunnel &&
+            ready &&
+            (previouslyReady === false ||
+              (previouslyReady === undefined && recent) ||
+              existing?.deliveryPending === true);
           const manual = existing?.officeId;
           const match = manual ? resolveTenant({ ...input, manual }) : auto;
           const creatorId = String(deal.CREATED_BY_ID || '');
@@ -225,7 +276,9 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
                     : createdAt,
                 closedAt,
                 stageId: deal.STAGE_ID,
-                stageName: stages.get(deal.STAGE_ID) ?? deal.STAGE_ID,
+                stageName,
+                ratingStageSeen: ready,
+                deliveryPending: !!deliver,
                 source: passTicketId ? 'Pass' : deal.SOURCE_ID || 'Битрикс24',
                 creatorId,
                 creatorName,
@@ -243,23 +296,18 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
             },
             { upsert: true },
           );
-          if (
-            !localReview &&
-            checkpoint?.scannedAt &&
-            Number.isFinite(movedAt.getTime()) &&
-            checkpoint.categoryId === funnel.id &&
-            movedAt.getTime() >= checkpoint.scannedAt.getTime() - 1000 &&
-            movedAt <= startedAt &&
-            /^\s*(Можно закрывать|Сделка успешна)\s*$/i.test(
-              stages.get(deal.STAGE_ID) ?? '',
-            )
-          ) {
+          if (deliver) {
             await this.sendRating(
               String(dealId),
               deal,
               match,
               manual,
+              companyCard,
               emailField,
+            );
+            await tickets.updateOne(
+              { _id: id, stageId: deal.STAGE_ID },
+              { $unset: { deliveryPending: '' } },
             );
           }
           afterId = dealId;
@@ -268,7 +316,7 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
       await state.updateOne(
         { _id: 'deals' },
         {
-          $set: { categoryId: funnel.id, officeFormat: 5 },
+          $set: { categoryId: funnel.id, officeFormat: 5, automaticSince },
           $max: { scannedAt: startedAt, completedAt: new Date() },
         },
         { upsert: true },
@@ -288,6 +336,7 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
     deal: QualityDeal,
     match: QualityMatch,
     manual: string | undefined,
+    company?: CrmContact,
     formField?: string,
   ) {
     const tickets = this.store.collection<{
@@ -323,8 +372,15 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
     const skip = async (reason: string) => {
       await tickets.updateOne(eligible, { $set: { deliverySkipped: reason } });
     };
-    if (!match.tenant && match.reason !== 'none') return skip('match');
-    const origin = this.config?.get<string>('PUBLIC_APP_URL')?.trim();
+    if (
+      !match.tenant &&
+      match.reason !== 'none' &&
+      !(match.reason === 'unavailable' && company)
+    )
+      return skip('match');
+    const origin =
+      this.config?.get<string>('PUBLIC_APP_URL')?.trim() ||
+      this.mail?.getPublicAppOrigin?.();
     let url: URL;
     try {
       url = new URL(origin || '');
@@ -351,8 +407,17 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
     };
     let email = validEmail(match.tenant?.email);
     let phone = validPhone(match.tenant?.phone);
-    // Keep both channels on the same tenant. CRM is the fallback for deals without a PASS recipient.
-    if (!match.tenant) {
+    let recipientSource = match.tenant ? 'pass' : 'bitrix';
+    // Never mix an email from one recipient with the phone of another.
+    if (!match.tenant && company) {
+      recipientSource = 'bitrix_company';
+      email =
+        company.EMAIL?.map((v) => validEmail(v.VALUE)).find(Boolean) || '';
+      phone =
+        company.PHONE?.map((v) => validPhone(v.VALUE)).find(Boolean) || '';
+    }
+    if (!match.tenant && !email && !phone && match.reason === 'none') {
+      recipientSource = 'bitrix';
       const field = formField
         ? (deal as unknown as Record<string, unknown>)[formField]
         : undefined;
@@ -362,12 +427,8 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
           .find(Boolean) || '';
       const contactId = Number(deal.CONTACT_ID);
       if (Number.isSafeInteger(contactId) && contactId > 0) {
-        type Contact = {
-          EMAIL?: { VALUE?: string }[];
-          PHONE?: { VALUE?: string }[];
-        };
         try {
-          const { result } = await this.client.call<Contact>(
+          const { result } = await this.client.call<CrmContact>(
             'crm.contact.get',
             { id: contactId },
           );
@@ -389,13 +450,13 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
     }
     if (!email && !phone) return skip('contact');
     const mail = email && this.mail?.isConfigured() ? this.mail : null;
-    const sms = phone && this.sms?.textEnabled() ? this.sms : null;
-    if (!mail && !sms) return skip('channel');
+    const sms = phone ? this.sms : undefined;
+    if (!mail && !(await sms?.ratingTextEnabled()))
+      return skip(phone ? 'sms' : 'channel');
     const chatToken = candidate.requests?.[0]?.token;
     const token = chatToken || randomBytes(16).toString('base64url');
     const link = new URL('/q/' + token, url).href;
     let channel = mail ? 'email' : 'sms';
-    const recipientSource = match.tenant ? 'pass' : 'bitrix';
     const claimed = await tickets.updateOne(
       {
         ...eligible,
@@ -444,7 +505,7 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
         this.logger.warn('Не удалось отправить письмо об оценке заявки №' + id);
       }
     }
-    if (!sent && sms) {
+    if (!sent && sms && (!mail || (await sms.ratingTextEnabled()))) {
       if (mail) {
         const fallback = await tickets.updateOne(
           {
@@ -469,7 +530,7 @@ export class QualitySyncService implements OnModuleInit, OnModuleDestroy {
       }
       channel = 'sms';
       try {
-        await sms.sendText(phone, 'Оцените заявку №' + id + ' ' + link);
+        await sms.sendRatingText(phone, 'Оцените заявку №' + id + ' ' + link);
         sent = true;
       } catch {
         this.logger.warn('Не удалось отправить СМС об оценке заявки №' + id);

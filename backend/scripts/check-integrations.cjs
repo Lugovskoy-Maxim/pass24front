@@ -1,6 +1,7 @@
 // Read-only deployment diagnostics. Never print environment values or raw errors.
 require('reflect-metadata');
 const { ConfigService } = require('@nestjs/config');
+const { SmsService } = require('../dist/sms/sms.service');
 const { MongoClient } = require('mongodb');
 const {
   Bitrix24Client,
@@ -26,6 +27,11 @@ const { validateAttachment } = require('../dist/operations/operations.support');
     },
   };
   const bitrix = new Bitrix24Client(new ConfigService());
+  result.sms.ratingTextEnabled = await new SmsService(new ConfigService()).ratingTextEnabled();
+  result.rating = {
+    publicUrlConfigured: /^https:\/\//.test(process.env.PUBLIC_APP_URL || ''),
+    smtpConfigured: Boolean(process.env.SMTP_HOST && process.env.SMTP_HOST !== 'mailpit'),
+  };
   result.bitrix = {
     enabled: bitrix.enabled(),
     configured: bitrix.configured(),

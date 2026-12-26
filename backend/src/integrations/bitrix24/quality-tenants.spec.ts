@@ -63,6 +63,7 @@ describe('Automatic rating invitation', () => {
   const mail = jest.fn(),
     sms = jest.fn();
   const deals: any[] = [];
+  let company: Record<string, unknown>;
   beforeAll(async () => {
     mongo = await MongoMemoryServer.create({ binary: { version: '7.0.24' } });
     db = await createConnection(mongo.getUri()).asPromise();
@@ -88,6 +89,10 @@ describe('Automatic rating invitation', () => {
       call: async (method: string, query: any) => {
         if (method === 'crm.deal.list')
           return { result: deals.filter((d) => +d.ID > query.filter['>ID']) };
+        if (method === 'crm.company.get') {
+          expect(query.id).toBe(34);
+          return { result: company };
+        }
         if (method === 'crm.contact.get')
           return { result: { PHONE: [{ VALUE: '+7 999 123 45 68' }] } };
         throw Error('unexpected CRM request');
@@ -101,7 +106,7 @@ describe('Automatic rating invitation', () => {
           key === 'PUBLIC_APP_URL' ? 'https://pass.example.org' : undefined,
       } as any,
       { isConfigured: () => true, sendServiceRequestEmail: mail } as any,
-      { textEnabled: () => true, sendText: sms } as any,
+      { ratingTextEnabled: async () => true, sendRatingText: sms } as any,
       users as any,
     );
   }, 60000);
@@ -126,6 +131,11 @@ describe('Automatic rating invitation', () => {
       CLOSED: 'Y',
       MOVED_TIME: new Date().toISOString(),
     });
+    company = {
+      TITLE: 'Другая компания',
+      EMAIL: [{ VALUE: 'invalid' }, { VALUE: 'billing@example.org' }],
+      PHONE: [{ VALUE: '8(999)1234569' }],
+    };
     mail.mockReset();
     sms.mockReset();
   });
@@ -201,6 +211,83 @@ describe('Automatic rating invitation', () => {
     );
     await service.sync();
     expect(mail).toHaveBeenCalledTimes(1);
+  });
+  it('sends one company email on an observed closure even when MOVED_TIME is missing', async () => {
+    Object.assign(deals[0], {
+      TITLE: 'Вынос коробок',
+      COMPANY_ID: '34',
+      CONTACT_ID: '7',
+      STAGE_ID: 'NEW',
+      DATE_CREATE: '2025-01-01',
+      MOVED_TIME: undefined,
+    });
+    await service.sync();
+    expect(mail).not.toHaveBeenCalled();
+    deals[0].STAGE_ID = 'WON';
+    await service.sync();
+    await service.sync();
+    expect(mail).toHaveBeenCalledTimes(1);
+    expect(mail).toHaveBeenCalledWith(
+      'billing@example.org',
+      expect.any(String),
+      expect.stringContaining('/q/'),
+    );
+    expect(sms).not.toHaveBeenCalled();
+    expect((await ticket())?.requests[0].recipientSource).toBe(
+      'bitrix_company',
+    );
+  });
+  it('uses only the linked company phone when no tenant or company email exists', async () => {
+    delete company.EMAIL;
+    Object.assign(deals[0], {
+      TITLE: 'Д/120-106м Вынос коробок',
+      COMPANY_ID: '34',
+      CONTACT_ID: '7',
+    });
+    await service.sync();
+    expect(mail).not.toHaveBeenCalled();
+    expect(sms).toHaveBeenCalledWith(
+      '79991234569',
+      expect.stringContaining('/q/'),
+    );
+  });
+  it('uses the company phone after a failed company email', async () => {
+    mail.mockRejectedValueOnce(Error('SMTP'));
+    Object.assign(deals[0], {
+      TITLE: 'Замена лампы',
+      COMPANY_ID: '34',
+      CONTACT_ID: '7',
+    });
+    await service.sync();
+    expect(sms).toHaveBeenCalledWith(
+      '79991234569',
+      expect.stringContaining((await ticket())?.requests[0].token),
+    );
+  });
+  it('keeps the tenant ahead of the company card', async () => {
+    company.TITLE = 'Пример';
+    Object.assign(deals[0], { COMPANY_ID: '34', CONTACT_ID: '7' });
+    await service.sync();
+    expect(mail).toHaveBeenCalledWith(
+      'tenant@example.org',
+      expect.any(String),
+      expect.any(String),
+    );
+  });
+  it('blocks a conflicting office and company', async () => {
+    Object.assign(deals[0], { COMPANY_ID: '34' });
+    await service.sync();
+    expect(mail).not.toHaveBeenCalled();
+    expect(sms).not.toHaveBeenCalled();
+    expect((await ticket())?.deliverySkipped).toBe('match');
+  });
+  it('does not re-send old closed tickets after a stage timestamp edit', async () => {
+    deals[0].MOVED_TIME = '2020-01-01T10:00:00Z';
+    await service.sync();
+    deals[0].MOVED_TIME = new Date().toISOString();
+    await service.sync();
+    expect(mail).not.toHaveBeenCalled();
+    expect(sms).not.toHaveBeenCalled();
   });
   it('uses the same invitation for SMS after email failure', async () => {
     mail.mockRejectedValueOnce(Error('SMTP'));

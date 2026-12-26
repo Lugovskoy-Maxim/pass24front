@@ -102,8 +102,19 @@ export function QualityEmailForm({
   }
 
   return (
-    <details className="quality-row-settings">
-      <summary>Отправить на почту</summary>
+    <details
+      className="quality-row-settings"
+      onToggle={(event) => {
+        if (
+          event.currentTarget.open &&
+          recipientAvailable &&
+          !disabled &&
+          !email
+        )
+          void fillEmail();
+      }}
+    >
+      <summary>Написать письмо вручную</summary>
       <form className="quality-office-editor" onSubmit={send}>
         <label>
           Почта
@@ -118,11 +129,7 @@ export function QualityEmailForm({
             disabled={disabled}
           />
         </label>
-        {recipientAvailable && (
-          <button type="button" disabled={disabled} onClick={fillEmail}>
-            Подставить почту арендатора
-          </button>
-        )}
+        {pending && !email && <small role="status">Ищем адрес…</small>}
         <label>
           Тема
           <input

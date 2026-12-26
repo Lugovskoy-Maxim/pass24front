@@ -296,9 +296,81 @@ export class SmsService {
     );
   }
 
+  // Only service ratings may use a provider-approved sender automatically.
+  // Never switch login from Mobile ID to text based on this lookup.
+  private ratingSign?: { value: string; expires: number };
+  private async ratingSender() {
+    const configured = this.configService
+      .get<string>('SMSAERO_TEXT_SIGN')
+      ?.trim();
+    if (this.textEnabled() && configured && !/^sms aero$/i.test(configured))
+      return configured;
+    if (
+      !this.configService.get<string>('SMSAERO_EMAIL')?.trim() ||
+      !this.configService.get<string>('SMSAERO_API_KEY')?.trim()
+    )
+      return '';
+    if (this.ratingSign && this.ratingSign.expires > Date.now())
+      return this.ratingSign.value;
+    let value = '';
+    try {
+      const response = await this.requestForm('sign/list', {});
+      if (
+        response.success &&
+        response.data &&
+        typeof response.data === 'object'
+      ) {
+        const names = Object.values(
+          response.data as Record<
+            string,
+            { name?: string; status?: number; extendStatus?: string }
+          >,
+        )
+          .filter(
+            (row) =>
+              Number(row?.status) === 1 &&
+              (!row.extendStatus || row.extendStatus === 'active'),
+          )
+          .map((row) => row.name?.trim())
+          .filter((name): name is string => !!name);
+        value =
+          names.find((name) =>
+            /^m[ .-]?style(?:[ .-]?(?:office|ru))?$/i.test(name),
+          ) ?? '';
+      }
+    } catch {
+      this.logger.warn(
+        'Не удалось проверить доступные имена отправителя для оценок',
+      );
+    }
+    this.ratingSign = {
+      value,
+      expires: Date.now() + (value ? 3600000 : 60000),
+    };
+    return value;
+  }
+
+  async ratingTextEnabled() {
+    return !!(await this.ratingSender());
+  }
+
+  async sendRatingText(phone: string, text: string) {
+    const sign = await this.ratingSender();
+    if (!sign) throw new BadRequestException('Нет подписи для отправки оценки');
+    return this.sendWithSign(phone, text, sign);
+  }
+
   async sendText(phone: string, text: string) {
     if (!this.textEnabled())
       throw new BadRequestException('Обычные СМС не настроены');
+    return this.sendWithSign(
+      phone,
+      text,
+      this.configService.get<string>('SMSAERO_TEXT_SIGN')!.trim(),
+    );
+  }
+
+  private async sendWithSign(phone: string, text: string, sign: string) {
     if (!/^\+?[\d ()-]+$/.test(phone))
       throw new BadRequestException('Укажите корректный телефон');
     const number = phone.replace(/\D/g, '').replace(/^8(?=\d{10}$)/, '7');
@@ -307,7 +379,7 @@ export class SmsService {
     const response = await this.requestForm('sms/send', {
       number,
       text,
-      sign: this.configService.get<string>('SMSAERO_TEXT_SIGN')!.trim(),
+      sign,
       ...(/https?:\/\/\S+/i.test(text) ? { shortLink: 1 } : {}),
     });
     if (response.success !== true)
@@ -349,7 +421,8 @@ export class SmsService {
         signal: AbortSignal.timeout(15_000),
       });
       const data = (await res.json()) as SmsAeroResponse;
-      if (!res.ok && path === 'sms/send') return { ...data, success: false };
+      if (!res.ok && (path === 'sms/send' || path === 'sign/list'))
+        return { ...data, success: false };
       if (!res.ok && path !== 'sms/send') {
         this.logger.error(
           `SMS Aero HTTP ${res.status} ${path}: ${JSON.stringify(data)}`,

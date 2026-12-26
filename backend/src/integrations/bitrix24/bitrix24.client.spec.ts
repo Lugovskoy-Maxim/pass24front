@@ -11,6 +11,24 @@ describe('Bitrix24 webhook REST contracts', () => {
     );
   afterEach(() => jest.restoreAllMocks());
 
+  it('prefers the company address for a linked deal', async () => {
+    const api = client({ BITRIX_QUALITY_EMAIL_FIELD: 'UF_CRM_123' });
+    const call = jest
+      .spyOn(api, 'call')
+      .mockResolvedValueOnce({
+        result: {
+          COMPANY_ID: '9',
+          CONTACT_ID: '42',
+          UF_CRM_123: 'form@example.org',
+        },
+      })
+      .mockResolvedValueOnce({
+        result: { EMAIL: [{ VALUE: 'company@example.org' }] },
+      });
+    await expect(api.dealEmail(77)).resolves.toBe('company@example.org');
+    expect(call).toHaveBeenNthCalledWith(2, 'crm.company.get', { id: 9 });
+  });
+
   it('prefers the deal form email without querying the associated contact', async () => {
     const api = client({ BITRIX_QUALITY_EMAIL_FIELD: 'UF_CRM_123' });
     const call = jest.spyOn(api, 'call').mockResolvedValue({

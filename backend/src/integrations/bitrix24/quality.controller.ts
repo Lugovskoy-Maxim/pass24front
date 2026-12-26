@@ -180,7 +180,10 @@ export class QualityAdminController {
           email: email && email.length <= 254 && isEmail(email) ? email : null,
         };
       }
-      if (match.reason !== 'none')
+      if (
+        match.reason !== 'none' &&
+        !(match.reason === 'unavailable' && ticket.companyId)
+      )
         throw new ConflictException(
           'Не удалось однозначно определить арендатора. Проверьте офис и компанию.',
         );

@@ -98,6 +98,16 @@ export class Bitrix24Client {
     const formEmail = firstEmail(
       Array.isArray(formValue) ? formValue : [formValue],
     );
+    const companyId = Number(deal?.COMPANY_ID);
+    if (Number.isSafeInteger(companyId) && companyId > 0) {
+      const { result: company } = await this.call<{
+        EMAIL?: { VALUE?: string }[];
+      }>('crm.company.get', { id: companyId });
+      const companyEmail = firstEmail(
+        company?.EMAIL?.map(({ VALUE }) => VALUE) ?? [],
+      );
+      if (companyEmail) return companyEmail;
+    }
     if (formEmail) return formEmail;
 
     const contactId = Number(deal?.CONTACT_ID);
