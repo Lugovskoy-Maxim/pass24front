@@ -3,6 +3,7 @@ import { useRegisterFilters } from '@/hooks/useRegisterFilters';
 import { useListPosition } from '@/hooks/useListPosition';
 import Link from 'next/link';
 import { OfficeServiceEditor } from '@/components/OfficeServiceEditor';
+import { OfficeFloorPlans } from './OfficeFloorPlans';
 import { OfficeEditor } from '@/components/OfficeEditor';
 import { TenantAssignmentPicker } from '@/components/TenantAssignmentPicker';
 
@@ -1533,45 +1534,12 @@ export default function AdminOfficesPage() {
         }
       >
         {!!filteredOffices.length && (
-          <details className="card p-4 mb-4">
-            <summary className="cursor-pointer font-semibold">
-              Занятость по этажам
-            </summary>
-            {Object.entries(
-              filteredOffices.reduce<Record<string, Office[]>>((groups, o) => {
-                const label =
-                  (o.businessCenterName || 'БЦ') +
-                  ' · ' +
-                  (o.floor || '—') +
-                  ' этаж';
-                (groups[label] ??= []).push(o);
-                return groups;
-              }, {}),
-            )
-              .sort(([a], [b]) => a.localeCompare(b, 'ru', { numeric: true }))
-              .map(([floor, rows]) => (
-                <div key={floor} className="mt-4">
-                  <h3 className="text-sm mb-2">{floor}</h3>
-                  <div className="flex flex-wrap gap-2">
-                    {rows.map((o) => (
-                      <button
-                        key={o.id}
-                        type="button"
-                        onClick={() => startEdit(o)}
-                        className="btn btn-secondary text-sm"
-                      >
-                        {o.number} ·{' '}
-                        {!o.isActive
-                          ? 'Неактивен'
-                          : officeTenantIds(o).length
-                            ? 'Занят'
-                            : 'Свободен'}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ))}
-          </details>
+          <OfficeFloorPlans
+            offices={sortedOffices}
+            centers={businessCenters}
+            onEdit={startEdit}
+            onBind={startBinding}
+          />
         )}
         {loading ? (
           <div className="animate-pulse text-[var(--muted)]">Загрузка...</div>
@@ -1595,47 +1563,23 @@ export default function AdminOfficesPage() {
             )}
           </div>
         ) : officeView === 'table' ? (
-          <div className="card overflow-x-auto">
+          <div className="card office-list">
             <table className="office-register w-full text-sm">
               <thead className="surface-muted text-[var(--muted)]">
                 <tr>
-                  {showBcColumn && (
-                    <th className="text-left p-3 font-medium">Бизнес-центр</th>
-                  )}
-                  <th className="text-left p-3 font-medium">Офис</th>
-                  <th className="text-left p-3 font-medium hidden sm:table-cell">
-                    Этаж
-                  </th>
-                  <th className="text-left p-3 font-medium hidden md:table-cell">
-                    Тип
-                  </th>
-                  <th className="text-left p-3 font-medium hidden lg:table-cell">
-                    Площадь
-                  </th>
-                  <th className="text-left p-3 font-medium">Арендатор</th>
-                  <th className="text-left p-3 font-medium">Статус</th>
-                  <th className="p-3 w-28 text-right font-medium">Действия</th>
+                  <th>Помещение</th>
+                  <th>Арендатор</th>
+                  <th>Статус</th>
+                  <th>Действия</th>
                 </tr>
               </thead>
               <tbody>
                 {sortedOffices.map((office) => (
                   <tr
                     key={office.id}
-                    className={`border-t border-[var(--border)] hover:bg-[var(--surface-muted)] ${
-                      !office.isActive ? 'opacity-70' : ''
-                    }`}
+                    className="border-t border-[var(--border)]"
                   >
-                    {showBcColumn && (
-                      <td
-                        data-label="БЦ"
-                        className="p-3 text-[var(--muted)] max-w-[10rem]"
-                      >
-                        <span className="line-clamp-2">
-                          {office.businessCenterName || '—'}
-                        </span>
-                      </td>
-                    )}
-                    <td data-label="Офис" className="p-3">
+                    <td data-label="Офис">
                       <button
                         type="button"
                         className="font-semibold hover:underline text-left"
@@ -1643,38 +1587,23 @@ export default function AdminOfficesPage() {
                       >
                         {officeDisplayName(office)}
                       </button>
-                      {office.title && office.title !== office.number && (
-                        <div className="font-mono text-xs text-[var(--muted)]">
-                          {office.number}
-                        </div>
-                      )}
-                      <OfficeStatusFlags office={office} />
-                      <div className="text-xs text-[var(--muted)] sm:hidden">
-                        {office.floor ? `${office.floor} эт.` : '—'}
-                        {office.company ? ` · ${office.company}` : ''}
+                      <div className="office-meta">
+                        {[
+                          office.title &&
+                            office.number !== '-' &&
+                            !office.title.includes(office.number) &&
+                            '№ ' + office.number,
+                          showBcColumn && office.businessCenterName,
+                          office.floor && office.floor + ' эт.',
+                          office.areaSqm && office.areaSqm + ' м²',
+                          office.company,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </div>
+                      <OfficeStatusFlags office={office} showTenant={false} />
                     </td>
-                    <td
-                      data-label="Этаж"
-                      className="p-3 hidden sm:table-cell text-[var(--muted)]"
-                    >
-                      {office.floor ? `${office.floor} эт.` : '—'}
-                    </td>
-                    <td
-                      data-label="Тип"
-                      className="p-3 hidden md:table-cell max-w-[12rem]"
-                    >
-                      <span className="line-clamp-2">
-                        {office.company || '—'}
-                      </span>
-                    </td>
-                    <td
-                      data-label="Площадь"
-                      className="p-3 hidden lg:table-cell text-[var(--muted)] whitespace-nowrap"
-                    >
-                      {office.areaSqm ? `${office.areaSqm} м²` : '—'}
-                    </td>
-                    <td data-label="Арендатор" className="p-3 min-w-[10rem]">
+                    <td data-label="Арендатор">
                       <div>
                         {bindingOfficeId === office.id ? (
                           <span className="text-xs font-medium text-[var(--primary)]">
@@ -1692,18 +1621,14 @@ export default function AdminOfficesPage() {
                               {formatOfficeTenants(office) || 'Не назначен'}
                             </div>
                             {officeTenantIds(office).length > 1 && (
-                              <div className="text-[11px] text-amber-700">
-                                {officeTenantIds(office).length} арендатора
+                              <div className="office-meta">
+                                Арендаторов · {officeTenantIds(office).length}
                               </div>
                             )}
-                            {office.company && formatOfficeTenants(office) && (
-                              <div className="text-[11px] text-[var(--muted)] line-clamp-1">
-                                {office.company}
-                              </div>
-                            )}
+
                             <button
                               type="button"
-                              className="text-xs text-[var(--primary)] hover:underline mt-0.5 inline-flex items-center gap-1"
+                              className="office-bind"
                               onClick={() => startBinding(office)}
                             >
                               <Link2 className="w-3 h-3" />
@@ -1715,36 +1640,19 @@ export default function AdminOfficesPage() {
                         )}
                       </div>
                     </td>
-                    <td data-label="Статус" className="p-3 whitespace-nowrap">
+                    <td data-label="Статус">
                       <span
-                        className={`text-xs px-2 py-0.5 rounded-full ${
-                          office.externalId
-                            ? 'bg-emerald-50 text-emerald-800'
-                            : 'bg-[var(--surface-muted)] text-[var(--muted)]'
-                        }`}
+                        className="office-state"
+                        data-active={office.isActive}
                       >
-                        {office.externalId ? 'Связан' : 'Не связан'}
+                        {office.isActive ? 'Активен' : 'Неактивен'}
                       </span>
-                      {!office.isActive && (
-                        <div className="text-[11px] text-[var(--muted)] mt-0.5">
-                          неактивен
-                        </div>
-                      )}
+                      <div className="office-meta">
+                        {office.externalId ? 'Связан' : 'Не связан'}
+                      </div>
                     </td>
-                    <td data-label="Действия" className="p-3">
+                    <td data-label="Действия">
                       <div className="flex items-center justify-end gap-1">
-                        <button
-                          type="button"
-                          className="p-1.5 rounded-md border border-[var(--border)] hover:bg-[var(--surface-muted)] text-[var(--primary)]"
-                          title={
-                            officeTenantIds(office).length
-                              ? 'Изменить арендаторов'
-                              : 'Назначить арендатора'
-                          }
-                          onClick={() => startBinding(office)}
-                        >
-                          <Link2 className="w-4 h-4" />
-                        </button>
                         <button
                           type="button"
                           className="p-1.5 rounded-md border border-[var(--border)] hover:bg-[var(--surface-muted)]"
@@ -1769,7 +1677,7 @@ export default function AdminOfficesPage() {
                         </button>
                         <button
                           type="button"
-                          className="p-1.5 rounded-md border border-red-200 hover:bg-red-50 text-red-600"
+                          className="office-delete"
                           title="Удалить офис"
                           disabled={deletingOfficeId === office.id}
                           onClick={() => handleDeleteOffice(office)}

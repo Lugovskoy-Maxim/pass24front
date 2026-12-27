@@ -1,0 +1,130 @@
+.main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin-top: 16px;
+  font-size: 13px;
+}
+.tools,
+.legend,
+.list,
+.selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.tools select {
+  width: min(215px, 100%);
+  font-size: 14px;
+}
+.level,
+.legend button,
+.list button {
+  cursor: pointer;
+  min-height: 36px;
+  border-radius: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+}
+.level[aria-pressed='true'],
+.level:hover,
+.legend button:hover,
+.list button:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+.tools a {
+  margin-left: auto;
+  color: var(--primary);
+}
+.legend {
+  gap: 8px 16px;
+}
+.legend button {
+  margin-left: auto;
+}
+.legend span,
+.legend button,
+.list button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.main [data-state='free'] {
+  --tone: #2dd4bf;
+}
+.main [data-state='assigned'] {
+  --tone: #ff963b;
+}
+.main [data-state='inactive'] {
+  --tone: #a9b5c5;
+}
+.main [data-state='unknown'] {
+  --tone: #485266;
+}
+.legend span:before,
+.list button:before {
+  content: '';
+  flex: none;
+  width: 10px;
+  height: 10px;
+  background: var(--tone);
+  border-radius: 3px;
+}
+.viewport {
+  overflow: auto;
+  background: #1b2230;
+  border-radius: 10px;
+}
+.viewport svg {
+  display: block;
+  width: 100%;
+  min-width: 690px;
+  padding: 10px;
+}
+.viewport svg[data-zoom='true'] {
+  width: 165%;
+  min-width: 1200px;
+}
+.viewport path {
+  fill: var(--tone);
+  fill-opacity: 0.28;
+  stroke: var(--tone);
+  stroke-width: 2;
+}
+.viewport text {
+  font-weight: 700;
+  fill: white;
+  paint-order: stroke;
+  stroke: #18212b;
+  stroke-width: 3;
+}
+.viewport g[data-state='unknown'] text {
+  fill: #96a1b5;
+}
+.viewport g[role='button'] {
+  cursor: pointer;
+  outline: none;
+}
+.viewport
+  g[role='button']:is(:focus-visible, :hover, [aria-pressed='true'])
+  path {
+  fill-opacity: 0.75;
+  stroke: white;
+  stroke-width: 5;
+}
+.selection {
+  color: var(--nav-text);
+  min-height: 34px;
+}
+.selection > div {
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+.selection strong {
+  color: var(--foreground);
+}
+.list {
+  margin-top: 8px;
+}

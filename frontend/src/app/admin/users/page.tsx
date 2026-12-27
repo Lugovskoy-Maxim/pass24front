@@ -2769,42 +2769,30 @@ function AdminUsersPageContent() {
           </div>
           <div className="overflow-x-auto">
             <table
-              className="admin-users-table w-full text-sm min-w-[760px]"
+              className="admin-users-table w-full text-sm"
               aria-label={category === 'tenants' ? 'Арендаторы' : 'Сотрудники'}
             >
               <thead className="surface-muted text-[var(--muted)]">
                 <tr>
-                  <th className="text-left p-3 font-medium align-middle min-w-[12rem] w-[28%]">
-                    ФИО
-                  </th>
-                  <th className="text-left p-3 font-medium align-middle hidden lg:table-cell min-w-[10rem] w-[18%]">
-                    Email
-                  </th>
+                  <th className="text-left">Пользователь</th>
+
                   {category === 'tenants' ? (
-                    <th className="text-left p-3 font-medium align-middle hidden md:table-cell min-w-[8rem] w-[16%]">
-                      Компания
-                    </th>
+                    <th className="text-left">Компания</th>
                   ) : (
-                    <th className="text-left p-3 font-medium align-middle min-w-[7rem] w-[14%]">
-                      Роль
-                    </th>
+                    <th className="text-left">Роль</th>
                   )}
-                  <th className="text-left p-3 font-medium align-middle hidden sm:table-cell min-w-[9rem] w-[20%]">
+                  <th className="text-left">
                     {category === 'tenants' ? 'Офисы' : 'Бизнес-центры'}
                   </th>
-                  <th className="text-left p-3 font-medium align-middle whitespace-nowrap min-w-[7.5rem] w-[12%]">
-                    Статус
-                  </th>
-                  <th className="p-3 text-right font-medium align-middle whitespace-nowrap w-[5.5rem]">
-                    Карточка
-                  </th>
+                  <th className="text-left">Статус</th>
+                  <th className="text-left">Карточка</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
                   <tr>
                     <td
-                      colSpan={6}
+                      colSpan={5}
                       className="p-8 text-center text-[var(--muted)]"
                     >
                       Загрузка...
@@ -2813,7 +2801,7 @@ function AdminUsersPageContent() {
                 ) : users.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={6}
+                      colSpan={5}
                       className="p-8 text-center text-[var(--muted)]"
                     >
                       {category === 'tenants'
@@ -2833,7 +2821,7 @@ function AdminUsersPageContent() {
                       <Fragment key={u.id}>
                         <tr className="border-t border-[var(--border)] hover:bg-[var(--surface-muted)]">
                           <td className="p-3 align-middle">
-                            <div className="flex items-center gap-2 min-w-0">
+                            <div className="people-identity flex items-center gap-2 min-w-0">
                               <input
                                 type="checkbox"
                                 aria-label={'Выбрать ' + u.fullName}
@@ -2846,31 +2834,18 @@ function AdminUsersPageContent() {
                                   )
                                 }
                               />
-                              {keys(u).some(
-                                (k) => (contactCounts.get(k) || 0) > 1,
-                              ) && (
-                                <span className="text-xs text-[var(--warning)]">
-                                  Совпадают контакты
-                                </span>
-                              )}
-                              {category === 'tenants' ? (
+
+                              {canExpand && (
                                 <button
                                   type="button"
-                                  className={`p-0.5 rounded shrink-0 w-5 h-5 inline-flex items-center justify-center ${
-                                    canExpand
-                                      ? 'hover:bg-[var(--surface)] text-[var(--text)]'
-                                      : 'invisible pointer-events-none'
-                                  }`}
-                                  onClick={() =>
-                                    canExpand && toggleOwnerExpanded(u.id)
-                                  }
+                                  className="people-expand"
+                                  onClick={() => toggleOwnerExpanded(u.id)}
                                   aria-expanded={expanded}
                                   aria-label={
                                     expanded
                                       ? 'Свернуть сотрудников'
                                       : 'Показать сотрудников'
                                   }
-                                  disabled={!canExpand}
                                 >
                                   {expanded ? (
                                     <ChevronDown className="w-4 h-4" />
@@ -2878,11 +2853,6 @@ function AdminUsersPageContent() {
                                     <ChevronRight className="w-4 h-4" />
                                   )}
                                 </button>
-                              ) : (
-                                <span
-                                  className="w-5 h-5 shrink-0"
-                                  aria-hidden
-                                />
                               )}
                               <div className="min-w-0 flex-1">
                                 <button
@@ -2908,9 +2878,12 @@ function AdminUsersPageContent() {
                                         : ''}
                                     </span>
                                   )}
-                                  {category === 'staff' && (
-                                    <span className="admin-users-table__tag">
-                                      {getRoleLabel(u.role)}
+
+                                  {keys(u).some(
+                                    (k) => (contactCounts.get(k) || 0) > 1,
+                                  ) && (
+                                    <span className="text-xs text-[var(--warning)]">
+                                      Совпадают контакты
                                     </span>
                                   )}
                                   {u.profileChangeRequest && (
@@ -2921,6 +2894,8 @@ function AdminUsersPageContent() {
                                   {canExpand && (
                                     <button
                                       type="button"
+                                      aria-expanded={expanded}
+                                      aria-label={`Сотрудники · ${u.fullName}`}
                                       className="text-xs text-[var(--primary)] hover:underline inline-flex items-center gap-0.5 leading-none"
                                       onClick={() => toggleOwnerExpanded(u.id)}
                                     >
@@ -2929,42 +2904,20 @@ function AdminUsersPageContent() {
                                     </button>
                                   )}
                                 </div>
-                                <div
-                                  className="text-xs text-[var(--muted)] lg:hidden truncate mt-0.5"
-                                  title={u.email || undefined}
-                                >
-                                  {u.email || '—'}
-                                </div>
-                                {category === 'tenants' && (
-                                  <div
-                                    className="text-xs text-[var(--muted)] md:hidden truncate mt-0.5"
-                                    title={u.company || undefined}
-                                  >
-                                    {u.company || '—'}
+
+                                {u.email && (
+                                  <div className="people-email" title={u.email}>
+                                    {u.email}
+                                    {u.emailVerified === false && (
+                                      <span> · не подтверждён</span>
+                                    )}
                                   </div>
                                 )}
                               </div>
                             </div>
                           </td>
-                          <td className="p-3 align-middle hidden lg:table-cell text-[var(--muted)]">
-                            <div
-                              className="truncate"
-                              title={u.email || undefined}
-                            >
-                              {u.email || '—'}
-                            </div>
-                            {u.email && (
-                              <div
-                                className={`text-[10px] mt-0.5 leading-none ${u.emailVerified ? 'text-emerald-700' : 'text-slate-500'}`}
-                              >
-                                {u.emailVerified
-                                  ? 'подтверждён'
-                                  : 'не подтверждён'}
-                              </div>
-                            )}
-                          </td>
                           {category === 'tenants' ? (
-                            <td className="p-3 align-middle hidden md:table-cell text-[var(--muted)]">
+                            <td className="p-3 align-middle text-[var(--muted)]">
                               <div
                                 className="truncate"
                                 title={u.company || undefined}
@@ -2987,18 +2940,41 @@ function AdminUsersPageContent() {
                               </div>
                             </td>
                           )}
-                          <td className="p-3 align-middle hidden sm:table-cell text-[var(--muted)] text-xs">
-                            <span className="admin-users-table__mobile-label">
-                              {category === 'tenants'
-                                ? 'Офисы'
-                                : 'Бизнес-центры'}
-                            </span>
-                            <div
-                              className="line-clamp-2 break-words leading-snug"
-                              title={bindings}
-                            >
-                              {bindings}
-                            </div>
+                          <td className="p-3 align-middle text-[var(--muted)] text-xs">
+                            {category === 'tenants' && u.offices?.length ? (
+                              <>
+                                <div title={bindings} className="people-office">
+                                  <strong>
+                                    {u.offices[0].number === '-'
+                                      ? u.offices[0].title
+                                      : 'Офис ' + u.offices[0].number}
+                                  </strong>
+                                  <div>
+                                    {[
+                                      u.offices[0].businessCenterName,
+                                      u.offices[0].floor &&
+                                        u.offices[0].floor + ' эт.',
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' · ')}
+                                  </div>
+                                </div>
+                                {u.offices.length > 1 && (
+                                  <details className="people-more">
+                                    <summary>
+                                      Ещё {u.offices.length - 1}
+                                    </summary>
+                                    {u.offices.slice(1).map((o) => (
+                                      <div key={o.id}>
+                                        {formatTenantOffices([o])}
+                                      </div>
+                                    ))}
+                                  </details>
+                                )}
+                              </>
+                            ) : (
+                              bindings
+                            )}
                           </td>
                           <td className="p-3 align-middle">
                             <div className="inline-flex max-w-full">
@@ -3049,30 +3025,22 @@ function AdminUsersPageContent() {
                                           Сотрудник
                                         </span>
                                       </div>
-                                      <div
-                                        className="text-xs text-[var(--muted)] lg:hidden truncate mt-0.5"
-                                        title={emp.email || undefined}
-                                      >
-                                        {emp.email || '—'}
-                                      </div>
-                                      <div className="text-xs text-[var(--muted)] md:hidden truncate mt-0.5">
-                                        {emp.company || u.company || '—'}
-                                      </div>
-                                      <div className="text-xs text-[var(--muted)] sm:hidden mt-0.5 line-clamp-2">
-                                        {empBindings}
-                                      </div>
+
+                                      {emp.email && (
+                                        <div
+                                          className="people-email"
+                                          title={emp.email}
+                                        >
+                                          {emp.email}
+                                          {emp.emailVerified === false && (
+                                            <span> · не подтверждён</span>
+                                          )}
+                                        </div>
+                                      )}
                                     </div>
                                   </div>
                                 </td>
-                                <td className="p-3 align-middle hidden lg:table-cell text-[var(--muted)]">
-                                  <div
-                                    className="truncate"
-                                    title={emp.email || undefined}
-                                  >
-                                    {emp.email || '—'}
-                                  </div>
-                                </td>
-                                <td className="p-3 align-middle hidden md:table-cell text-[var(--muted)] text-xs">
+                                <td className="p-3 align-middle text-[var(--muted)] text-xs">
                                   <div
                                     className="truncate"
                                     title={
@@ -3082,10 +3050,7 @@ function AdminUsersPageContent() {
                                     {emp.company || u.company || '—'}
                                   </div>
                                 </td>
-                                <td className="p-3 align-middle hidden sm:table-cell text-[var(--muted)] text-xs">
-                                  <span className="admin-users-table__mobile-label">
-                                    Офисы
-                                  </span>
+                                <td className="p-3 align-middle text-[var(--muted)] text-xs">
                                   <div
                                     className="line-clamp-2 leading-snug"
                                     title={empBindings}

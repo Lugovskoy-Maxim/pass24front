@@ -100,71 +100,246 @@
   min-height: 34px;
   padding: 5px 10px;
 }
-@media (min-width: 1280px) {
-  .admin-content .admin-users-table {
-    table-layout: fixed;
-    min-width: 0;
+
+.admin-users-register,
+.office-list {
+  container-type: inline-size;
+  overflow: hidden;
+}
+.admin-content :is(.admin-users-table, .office-register) {
+  table-layout: fixed;
+  width: 100%;
+  font-size: 13px;
+  border-collapse: collapse;
+}
+.admin-content :is(.admin-users-table, .office-register) :is(td, th) {
+  padding: 10px 12px;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  vertical-align: middle;
+  text-align: left;
+}
+.admin-content :is(.admin-users-table, .office-register) th {
+  font-size: 12px;
+  color: var(--nav-text);
+}
+.admin-content :is(.admin-users-table, .office-register) th:last-child {
+  text-align: right;
+}
+.admin-users-table th:nth-child(1) {
+  width: 34%;
+}
+.admin-users-table th:nth-child(4) {
+  width: 122px;
+}
+.admin-users-table th:last-child {
+  width: 106px;
+}
+.admin-users-table td .truncate,
+.admin-users-table td .whitespace-nowrap {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.admin-users-table td .truncate {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.admin-users-table__open {
+  white-space: nowrap;
+  gap: 2px;
+}
+.admin-users-table .admin-users-table__name,
+.office-register td:first-child button {
+  font-size: 14px;
+  cursor: pointer;
+}
+.admin-users-table .people-expand {
+  cursor: pointer;
+  flex: none;
+  border-radius: 6px;
+  padding: 3px;
+}
+.people-expand:hover {
+  background: var(--surface-muted);
+}
+.people-email,
+.office-meta {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--nav-text);
+  margin-top: 3px;
+}
+.people-office strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+.people-office div {
+  margin-top: 3px;
+}
+.people-more summary {
+  color: var(--primary);
+  cursor: pointer;
+  padding: 4px 0;
+}
+.people-more div {
+  margin-top: 5px;
+}
+.people-email span {
+  color: var(--muted);
+}
+.admin-users-table tr:has(input:checked) {
+  background: var(--accent-soft);
+}
+.office-register th:first-child {
+  width: 40%;
+}
+.office-register th:nth-child(3) {
+  width: 111px;
+}
+.office-register th:last-child {
+  width: 142px;
+}
+.office-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+  font-size: 12px;
+}
+.office-state:before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  background: var(--muted);
+  border-radius: 50%;
+}
+.office-state[data-active='true']:before {
+  background: #10b981;
+}
+.office-register button {
+  cursor: pointer;
+}
+.office-register .office-bind {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  color: var(--primary);
+  font-size: 13px;
+  min-height: 28px;
+  font-weight: 500;
+}
+.office-register .office-bind:hover {
+  text-decoration: underline;
+}
+.office-register td:last-child button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.office-register td:last-child button:hover {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+.office-register td:last-child .office-delete {
+  color: var(--muted);
+}
+.office-register td:last-child .office-delete:hover {
+  color: #ef4444;
+  border-color: currentColor;
+}
+@container (max-width: 720px) {
+  .admin-content :is(.admin-users-table, .office-register),
+  .admin-content :is(.admin-users-table, .office-register) tbody {
+    display: block;
+  }
+  .admin-content :is(.admin-users-table, .office-register) thead {
+    display: none;
+  }
+  .admin-content :is(.admin-users-table, .office-register) tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 5px 8px;
+    padding: 12px;
+    align-items: center;
+  }
+  .admin-content :is(.admin-users-table, .office-register) td {
+    padding: 0;
+  }
+  .admin-users-table td:first-child,
+  .office-register td:first-child {
+    grid-area: 1/1;
+  }
+  .admin-users-table td:nth-child(4),
+  .office-register td:nth-child(3) {
+    grid-area: 1/2;
+    justify-self: end;
+    align-self: start;
+    max-width: 108px;
+  }
+  .admin-users-table td:nth-child(2) {
+    grid-area: 2/1;
+  }
+  .admin-users-table td:nth-child(3) {
+    grid-area: 3/1;
+  }
+  .admin-users-table td:last-child:not([colspan]) {
+    grid-area: 2/2/4/3;
+  }
+  .admin-users-table td[colspan] {
+    grid-column: 1/-1;
+  }
+  .office-register td:nth-child(2) {
+    grid-area: 2/1;
+  }
+  .office-register td:last-child {
+    grid-area: 2/2;
+    align-self: end;
+  }
+  .office-register td:last-child button,
+  .admin-users-table .admin-users-table__open {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .office-register td:first-child {
+    grid-column: 1/-1;
+  }
+  .office-register td:first-child button {
+    display: block;
+    min-height: 38px;
+    max-width: calc(100% - 102px);
+  }
+  .office-register .office-bind {
+    min-height: 36px;
+  }
+  .people-bulk span[role='status'] {
     width: 100%;
-    font-size: 13px;
   }
-  .admin-content .admin-users-table :is(td, th) {
-    min-width: 0;
-    padding: 10px 8px;
-    white-space: normal;
-    overflow-wrap: anywhere;
+}
+@container (max-width:440px) {
+  .admin-content .office-register td:nth-child(2) {
+    grid-column: 1/-1;
   }
-  .admin-content .admin-users-table th:nth-child(1) {
-    width: 25%;
+  .admin-content .office-register td:last-child {
+    grid-area: 3/1/4/3;
   }
-  .admin-content .admin-users-table th:nth-child(2) {
-    width: 19%;
+  .office-register td:last-child > div {
+    justify-content: flex-start;
   }
-  .admin-content .admin-users-table th:nth-child(3) {
-    width: 17%;
+  .admin-content .admin-users-table td:first-child {
+    grid-column: 1/-1;
   }
-  .admin-content .admin-users-table th:nth-child(4) {
-    width: 18%;
+  .admin-users-table td:nth-child(4) {
+    grid-area: 2/2;
   }
-  .admin-content .admin-users-table th:nth-child(5) {
-    width: 12%;
-  }
-  .admin-content .admin-users-table th:last-child {
-    width: 94px;
-  }
-  .admin-content .admin-users-table td :is(.truncate, .whitespace-nowrap) {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  .admin-content .admin-users-table td:not(:first-child) .truncate {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-  }
-  .admin-content .admin-users-table__open {
-    white-space: nowrap;
-    overflow-wrap: normal;
-    gap: 2px;
-    padding-inline: 6px;
-  }
-  .admin-content .office-register {
-    table-layout: fixed;
-    font-size: 13px;
-  }
-  .admin-content .office-register :is(th, td) {
-    min-width: 0;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    padding: 10px 7px;
-  }
-  .office-register th:last-child {
-    width: 152px;
-  }
-  .office-register th:nth-last-child(4),
-  .office-register th:nth-last-child(6) {
-    width: 8%;
-  }
-  .office-register th:nth-last-child(3) {
-    width: 20%;
+  .admin-users-table td:last-child:not([colspan]) {
+    grid-area: 3/2;
   }
 }
 .building-grid {

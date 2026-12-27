@@ -20,7 +20,13 @@ type OfficeFlags = {
   tenantIds?: string[];
 };
 
-export function OfficeStatusFlags({ office }: { office: OfficeFlags }) {
+export function OfficeStatusFlags({
+  office,
+  showTenant = true,
+}: {
+  office: OfficeFlags;
+  showTenant?: boolean;
+}) {
   const categories = useOfficeCategories();
   const code = [
     'standard+',
@@ -65,13 +71,13 @@ export function OfficeStatusFlags({ office }: { office: OfficeFlags }) {
     : office.tenantId
       ? 1
       : 0;
-  if (tenantCount > 1) {
+  if (showTenant && tenantCount > 1) {
     chips.push({
       key: 'tenant',
       text: `${tenantCount} арендатора в Pass`,
       warn: true,
     });
-  } else if (tenantCount === 1) {
+  } else if (showTenant && tenantCount === 1) {
     chips.push({ key: 'tenant', text: 'Есть арендатор в Pass' });
   }
 

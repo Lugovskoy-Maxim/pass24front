@@ -1,8 +1,7 @@
 .root .person {
-  grid-template-columns: 20px minmax(0, 1.3fr) minmax(0, 0.84fr) minmax(
-      0,
-      0.8fr
-    ) minmax(165px, 0.8fr);
+  grid-template-columns:
+    20px minmax(0, 1.3fr) minmax(0, 0.84fr) minmax(0, 0.8fr)
+    minmax(165px, 0.8fr);
   padding-block: 15px;
 }
 .root .toolbar > button,

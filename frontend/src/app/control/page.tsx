@@ -752,40 +752,6 @@ function ControlPageContent() {
                                 size={19}
                                 aria-hidden="true"
                               />
-                              <span className={styles.bio}>
-                                <strong>{pass.visitorName || '—'}</strong>
-                                <span className={styles.meta}>
-                                  {pass.companyLogo && (
-                                    // eslint-disable-next-line @next/next/no-img-element
-                                    <img
-                                      src={pass.companyLogo}
-                                      alt=""
-                                      width={18}
-                                      height={18}
-                                    />
-                                  )}
-                                  {pass.companyName && (
-                                    <span>{pass.companyName}</span>
-                                  )}
-                                  {pass.vehiclePlate && (
-                                    <b>
-                                      <Car size={14} />
-                                      {pass.vehiclePlate}
-                                    </b>
-                                  )}
-                                </span>
-                              </span>
-                              <span className={styles.when}>
-                                <strong>
-                                  {pass.visitDate !== date &&
-                                    formatVisitDateLabel(pass.visitDate) +
-                                      ' · '}
-                                  {visitWindow || 'Весь день'}
-                                </strong>
-                                <span className={styles.number}>
-                                  {pass.passNumber}
-                                </span>
-                              </span>
                               <span className={styles.office}>
                                 <strong>
                                   {pass.office
@@ -804,6 +770,64 @@ function ControlPageContent() {
                                     .filter(Boolean)
                                     .join(' · ')}
                                 </span>
+                              </span>
+                              <span className={styles.bio}>
+                                <strong>{pass.visitorName || '—'}</strong>
+                                <span className={styles.meta}>
+                                  {pass.vehiclePlate && (
+                                    <b>
+                                      <Car size={14} />
+                                      {pass.vehiclePlate}
+                                    </b>
+                                  )}
+                                  <span className={styles.number}>
+                                    {pass.passNumber}
+                                  </span>
+                                  <span>
+                                    {pass.visitDate !== date &&
+                                      formatVisitDateLabel(pass.visitDate) +
+                                        ' · '}
+                                    {visitWindow || 'Весь день'}
+                                  </span>
+                                </span>
+                              </span>
+                              <span className={styles.host}>
+                                <span className={styles.hostLabel}>
+                                  {labels.card.orderedBy}
+                                </span>
+                                <strong>
+                                  {pass.creatorName ||
+                                    pass.creatorCompany ||
+                                    pass.companyName ||
+                                    'Не указан'}
+                                </strong>
+                                {pass.creatorName && (
+                                  <span className={styles.meta}>
+                                    {pass.companyLogo && (
+                                      // eslint-disable-next-line @next/next/no-img-element
+                                      <img
+                                        src={pass.companyLogo}
+                                        alt=""
+                                        width={18}
+                                        height={18}
+                                      />
+                                    )}
+                                    {(pass.creatorCompany ||
+                                      pass.companyName) && (
+                                      <span>
+                                        {pass.creatorCompany ||
+                                          pass.companyName}
+                                      </span>
+                                    )}
+                                  </span>
+                                )}
+                                {pass.creatorCompany &&
+                                  pass.companyName &&
+                                  pass.companyName !== pass.creatorCompany && (
+                                    <span className={styles.meta}>
+                                      {pass.companyName}
+                                    </span>
+                                  )}
                               </span>
                             </button>
                             {actions && (

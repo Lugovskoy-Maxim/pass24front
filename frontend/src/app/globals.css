@@ -1078,36 +1078,6 @@ input[type='checkbox']:not(.checkbox) {
   bottom: 12px;
   transform: none;
 }
-.admin-users-register__heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 18px 20px;
-  border-bottom: 1px solid var(--border);
-}
-.admin-users-register__heading h2 {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  font-size: 15px;
-  font-weight: 650;
-}
-.admin-users-register__heading h2 span {
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: var(--surface-muted);
-  color: var(--muted);
-  font-size: 11px;
-}
-.admin-users-register__heading p,
-.admin-users-register__heading > span {
-  font-size: 12px;
-  color: var(--muted);
-}
-.admin-users-register__heading p {
-  margin-top: 4px;
-}
 .admin-users-table thead th {
   font-size: 11px;
   font-weight: 600;
@@ -1148,13 +1118,6 @@ input[type='checkbox']:not(.checkbox) {
 .admin-users-table__open:hover {
   background: var(--surface-muted);
   border-color: var(--accent-border);
-}
-.admin-users-table__tag {
-  font-size: 10px;
-  color: var(--muted);
-}
-.admin-users-table__mobile-label {
-  display: none;
 }
 .admin-user-summary {
   display: flex;
@@ -1371,87 +1334,8 @@ input[type='checkbox']:not(.checkbox) {
     .admin-users-toolbar__actions {
     display: none;
   }
-  .admin-users-register__heading {
-    padding: 14px;
-  }
-  .admin-users-register__heading > span {
-    display: none;
-  }
 }
 
-@media (max-width: 1279px) {
-  .admin-users-table {
-    display: block;
-    min-width: 0 !important;
-  }
-  .admin-users-table thead {
-    display: none;
-  }
-  .admin-users-table tbody {
-    display: grid;
-    gap: 10px;
-    padding: 10px;
-  }
-  .admin-users-table tr {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 12px 8px;
-    padding: 12px;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-  }
-  .admin-users-table td {
-    padding: 0;
-    min-width: 0;
-  }
-  .admin-users-table td:nth-child(1) {
-    grid-column: 1;
-    grid-row: 1;
-  }
-  .admin-users-table td:nth-child(2),
-  .admin-users-table td:nth-child(3) {
-    display: none;
-  }
-  .admin-users-table td:nth-child(4) {
-    display: block;
-    grid-column: 1 / -1;
-    grid-row: 2;
-    padding: 10px 0;
-    border-block: 1px solid var(--border);
-  }
-  .admin-users-table td:nth-child(5) {
-    grid-column: 2;
-    grid-row: 1;
-  }
-  .admin-users-table td:nth-child(6) {
-    grid-column: 1 / -1;
-    grid-row: 3;
-  }
-  .admin-users-table td[colspan] {
-    grid-column: 1 / -1;
-  }
-  .admin-users-table__mobile-label {
-    display: block;
-    margin-bottom: 4px;
-    font-size: 10px;
-    color: var(--muted);
-  }
-  .admin-users-table__open {
-    min-height: 40px;
-    padding-inline: 14px;
-  }
-  .admin-users-table td:first-child div[title] {
-    display: block;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  .admin-users-table tbody {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
-  }
-  .admin-users-table tr:has([colspan]) {
-    grid-column: 1/-1;
-  }
-}
 @media (max-width: 639px) {
   .admin-user-summary {
     flex-wrap: wrap;
@@ -4256,19 +4140,19 @@ body:has(.mobile-nav) footer {
   font-size: 11px;
 }
 @media (max-width: 1279px) {
-  :is(.pass-report-table, .office-register),
-  :is(.pass-report-table, .office-register) :is(tbody, tr) {
+  .pass-report-table,
+  .pass-report-table :is(tbody, tr) {
     display: block;
     min-width: 0;
     width: 100%;
   }
-  :is(.pass-report-table, .office-register) thead {
+  .pass-report-table thead {
     display: none;
   }
-  :is(.pass-report-table, .office-register) tr {
+  .pass-report-table tr {
     padding: 12px 16px;
   }
-  :is(.pass-report-table, .office-register) td[data-label] {
+  .pass-report-table td[data-label] {
     display: block;
     max-width: none;
     min-width: 0;
@@ -4277,7 +4161,7 @@ body:has(.mobile-nav) footer {
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  :is(.pass-report-table, .office-register) td[data-label]::before {
+  .pass-report-table td[data-label]::before {
     content: attr(data-label);
     position: absolute;
     left: 0;
@@ -4287,30 +4171,6 @@ body:has(.mobile-nav) footer {
     font-family: inherit;
     font-size: 12px;
     color: var(--muted);
-  }
-  .office-register td:last-child[data-label] {
-    padding-left: 0;
-  }
-  .office-register td:last-child[data-label]::before {
-    content: none;
-  }
-  .office-register td:last-child > div {
-    flex-wrap: wrap;
-    justify-content: flex-start;
-  }
-  .office-register td:last-child button {
-    min-width: 44px;
-    min-height: 44px;
-    display: grid;
-    place-items: center;
-  }
-  .office-register tbody {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
-    gap: 8px;
-  }
-  .admin-users-table .admin-users-table__open {
-    min-height: 44px;
   }
 }
 @media (max-width: 767px) {
