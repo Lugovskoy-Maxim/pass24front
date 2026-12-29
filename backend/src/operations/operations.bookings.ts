@@ -36,6 +36,15 @@ import {
   textValue,
 } from './operations.rules';
 
+const CUSTOMER_CANCELLABLE = new Set([
+  'hold',
+  'guest_request',
+  'awaiting_confirmation',
+  'awaiting_payment',
+  'confirmed',
+  'paid',
+]);
+
 const METHODS = [
   'cash',
   'invoice',
@@ -232,6 +241,7 @@ export class OperationsBookings {
             id: 1,
             number: 1,
             room: 1,
+            revision: 1,
             office_id: 1,
             office_number: 1,
             segments: 1,
@@ -284,6 +294,13 @@ export class OperationsBookings {
         id: row.id,
         number: row.number,
         roomTitle: row.room?.title,
+        ...(kioskRoomId === undefined && {
+          revision: row.revision,
+          cancelBeforeMs:
+            row.room?.type === 'meeting' && CUSTOMER_CANCELLABLE.has(row.status)
+              ? bookingCancellationDeadline(row)
+              : null,
+        }),
         officeId: row.office_id,
         officeNumber: row.office_number,
         segments: (row.segments || []).map(
@@ -1339,6 +1356,7 @@ export class OperationsBookings {
     id: number,
     input: any,
     key: string,
+    meetingOnly = false,
   ) {
     await this.identities.assertBooking(
       actor,
@@ -1356,15 +1374,11 @@ export class OperationsBookings {
         await this.identities.assertBooking(actor, row, session);
         if (input.revision != null) checkVersion(row, input.revision);
         if (
-          ![
-            'hold',
-            'guest_request',
-            'awaiting_confirmation',
-            'awaiting_payment',
-            'confirmed',
-            'paid',
-            'cancelled',
-          ].includes(row.status)
+          (!CUSTOMER_CANCELLABLE.has(row.status) &&
+            row.status !== 'cancelled') ||
+          (meetingOnly &&
+            (row.room?.type !== 'meeting' ||
+              bookingCancellationDeadline(row) === null))
         )
           fail('invalid_state', 'Эту бронь нельзя отменить.');
         this.assertCancellationAllowed(row);

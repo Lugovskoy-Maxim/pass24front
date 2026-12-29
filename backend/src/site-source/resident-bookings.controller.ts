@@ -302,6 +302,32 @@ export class ResidentBookingsController {
       req.user.kioskRoomId,
     );
   }
+  @Post(':id/cancel')
+  @Header('Cache-Control', 'no-store')
+  async cancel(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() body: { officeId: string; revision: number },
+    @Headers('idempotency-key') key: string,
+  ) {
+    const user = req.user;
+    if (user.kioskRoomId !== undefined || canManageBookings(user))
+      fail('forbidden', 'Отмена доступна только арендаторам.', 403);
+    this.assertBookingAccess(user, body?.officeId);
+    if ((await this.ownershipMode()) !== 'pass')
+      fail('cancel_unavailable', 'Для отмены обратитесь к администратору.');
+    const { actor } = await this.context(user, body.officeId);
+    const bookingId = integer(id, 'id', 1);
+    await this.bookings.customerCancel(
+      actor,
+      bookingId,
+      { revision: integer(body.revision, 'revision', 1) },
+      key,
+      true,
+    );
+    return { id: bookingId, status: 'cancelled' };
+  }
+
   @Get(':id/resume-payment')
   @Header('Cache-Control', 'no-store')
   async resumePayment(@Req() req: any, @Param('id') id: string) {

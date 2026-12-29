@@ -1334,6 +1334,44 @@ describe('Operations with real replica-set transactions', () => {
       await store.collection('hours_ledger').countDocuments({ type: 'credit' }),
     ).toBe(1);
   });
+  it('checks meeting cancellation from resident history and accepts only before the cutoff', async () => {
+    const { booking } = await bookings.create(
+      resident,
+      input,
+      'cancel-history-create',
+    );
+    const history = await bookings.residentHistory(resident, 1);
+    const item = history.items.find((row) => row.id === booking.id)!;
+    const cutoff = Date.parse('2099-10-20T08:00:00+03:00');
+    expect(item.cancelBeforeMs).toBe(cutoff);
+    const cancel = (key: string) =>
+      bookings.customerCancel(
+        resident,
+        booking.id,
+        { revision: item.revision },
+        key,
+        true,
+      );
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(cutoff);
+    try {
+      await expect(cancel('cancel-at-deadline')).rejects.toMatchObject({
+        response: { error: { code: 'cancellation_deadline_passed' } },
+      });
+      clock.mockReturnValue(cutoff - 1);
+      await expect(cancel('cancel-in-time')).resolves.toMatchObject({
+        booking: { status: 'cancelled' },
+      });
+      await expect(cancel('cancel-in-time')).resolves.toMatchObject({
+        booking: { status: 'cancelled' },
+      });
+      expect(
+        (await bookings.residentHistory(resident, 1)).items[0].cancelBeforeMs,
+      ).toBeNull();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('allows only an administrator to cancel after the resident cutoff', async () => {
     const a = await bookings.create(
       resident,

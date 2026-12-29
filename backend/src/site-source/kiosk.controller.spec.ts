@@ -454,6 +454,7 @@ describe('meeting room kiosk access', () => {
           return $setOnInsert;
         },
       };
+      const customerCancel = jest.fn().mockResolvedValue({});
       const create = jest.fn().mockResolvedValue({ booking: { id: 5 } });
       const quote = jest.fn().mockResolvedValue({ total_amount_minor: 0 });
       const api = new ResidentBookingsController(
@@ -461,6 +462,7 @@ describe('meeting room kiosk access', () => {
         {
           ...bookings,
           store: { collection: () => sessionStore },
+          customerCancel,
           create,
           quote,
           pricedCatalog: jest.fn().mockResolvedValue(catalog),
@@ -593,7 +595,42 @@ describe('meeting room kiosk access', () => {
       await expect(api.create(req, draft, 'paused')).rejects.toMatchObject({
         status: 409,
       });
+      const cancellation = { officeId: 'own', revision: 3 };
+      mode = 'pass';
+      await expect(
+        api.cancel(
+          req,
+          '5',
+          { ...cancellation, officeId: 'other' },
+          'cancel-1',
+        ),
+      ).rejects.toMatchObject(denied);
+      await expect(
+        api.cancel(
+          { user: { ...user, kioskRoomId: 301 } },
+          '5',
+          cancellation,
+          'cancel-1',
+        ),
+      ).rejects.toMatchObject(denied);
+      await expect(
+        api.cancel(req, '5', cancellation, 'cancel-1'),
+      ).resolves.toEqual({
+        id: 5,
+        status: 'cancelled',
+      });
+      expect(customerCancel).toHaveBeenCalledWith(
+        actor,
+        5,
+        { revision: 3 },
+        'cancel-1',
+        true,
+      );
       mode = 'mstyle';
+      await expect(
+        api.cancel(req, '5', cancellation, 'cancel-2'),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(customerCancel).toHaveBeenCalledTimes(1);
       for (const roomId of [302, 303]) {
         const invalid = { ...draft, roomId };
         const tablet = { user: { ...user, kioskRoomId: roomId } };
